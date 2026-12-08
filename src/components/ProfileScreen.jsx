@@ -463,7 +463,9 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
     setLoading(true); setErr("");
     try {
       const [v, m, c] = await Promise.all([listVoices(key.trim()), listModels(key.trim()).catch(() => null), credits(key.trim())]);
-      setVoices(v); setModels(m); setCredit(c);
+      // Default (premade) voices first: they're the only ones a free plan can use through the API.
+      setVoices([...v].sort((a, b) => (a.category === "premade" ? 0 : 1) - (b.category === "premade" ? 0 : 1)));
+      setModels(m); setCredit(c);
     } catch (e) {
       setErr(`${e.message}${e.detail ? ` (${e.detail})` : ""}`);
     }
@@ -481,6 +483,9 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
     onSave({ elevenKey: key.trim(), elevenVoiceId: voiceId, elevenVoiceName: voiceName, elevenModel: model, elevenSpeed: Number(speed) || 1 });
     setSaved(true); setTimeout(() => setSaved(false), 2000);
   };
+  const freePlan = !!(credit && credit.tier === "free");
+  const chosen = voices && voices.find((v) => v.id === voiceId);
+  const chosenLocked = freePlan && chosen && chosen.category !== "premade";
   const field = { backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary };
 
   return (
@@ -502,10 +507,12 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
           </p>
           {err && <p style={{ color: "#F08A8A" }} className="text-xs" data-testid="eleven-error">{err}</p>}
           {voiceName && !voices && <p style={{ color: COLORS.textPrimary }} className="text-sm">Voice in use: <b>{voiceName}</b>. Load voices to change it.</p>}
+          {chosenLocked && <p style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid="eleven-chosen-locked">The voice in use ({chosen.name}) needs a paid plan, so audio will fail. Pick a default voice and save.</p>}
           {voices && (
             <div className="flex flex-col gap-1.5 max-h-80 overflow-y-auto" data-testid="eleven-voices">
               {voices.length === 0 && <p style={{ color: COLORS.textMuted }} className="text-sm">No voices on this account yet.</p>}
-              {voices.map((v) => (
+              {freePlan && <p style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed" data-testid="eleven-free-note">This account is on ElevenLabs' free plan. The free plan can only use the default voices through the API, so voices you added from the Voice Library are marked and won't work until the plan is upgraded.</p>}
+              {voices.map((v) => { const locked = freePlan && v.category !== "premade"; return (
                 <div key={v.id} style={{ backgroundColor: COLORS.bgElevated, borderColor: voiceId === v.id ? COLORS.teal : COLORS.border }} className="rounded-xl border px-3 py-2 flex items-center gap-3">
                   <button type="button" onClick={() => preview(v)} disabled={!v.preview} aria-label={playing === v.id ? "Stop" : `Play a sample of ${v.name}`}
                     style={{ backgroundColor: "#1C2028", color: COLORS.textPrimary }} className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 disabled:opacity-30">
@@ -514,12 +521,13 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
                   <span className="flex-1 min-w-0 flex flex-col">
                     <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold truncate">{v.name}</span>
                     {v.desc && <span style={{ color: COLORS.textMuted }} className="text-xs truncate">{v.desc}</span>}
+                    {locked && <span style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid={`eleven-locked-${v.id}`}>Needs a paid plan</span>}
                   </span>
                   <button type="button" onClick={() => { setVoiceId(v.id); setVoiceName(v.name); }} aria-pressed={voiceId === v.id} data-testid={`eleven-use-${v.id}`}
                     style={voiceId === v.id ? { backgroundColor: COLORS.tealSoft, color: COLORS.teal } : { borderColor: COLORS.border, color: COLORS.textPrimary }}
                     className={`rounded-lg px-3 py-1.5 text-xs font-bold shrink-0 ${voiceId === v.id ? "" : "border"}`}>{voiceId === v.id ? "In use" : "Use this voice"}</button>
                 </div>
-              ))}
+              ); })}
             </div>
           )}
           <div className="grid grid-cols-2 gap-2">

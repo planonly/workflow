@@ -8,6 +8,7 @@ const BASE = "https://api.elevenlabs.io/v1";
 function failure(status, detail) {
   let msg = "Couldn't make the audio. Try again in a minute.";
   if (status === 401) msg = "The voice-over service rejected the key. An admin needs to check it in settings.";
+  else if (/library voice|upgrade your subscription|not available on (the )?free/i.test(detail || "")) msg = "This voice needs a paid ElevenLabs plan. An admin needs to pick one of the default voices in Profile, or upgrade the plan.";
   else if (status === 402 || /quota|credit/i.test(detail || "")) msg = "The voice-over service is out of credits. Tell an admin.";
   else if (status === 429) msg = "The voice-over service is busy. Wait a moment and try again.";
   else if (status === 0) msg = "Couldn't connect. Check your internet and try again.";
@@ -37,7 +38,7 @@ export async function listVoices(key) {
   const res = await call("/voices", key);
   const j = await res.json();
   return (j.voices || []).map((v) => ({
-    id: v.voice_id, name: v.name, preview: v.preview_url || "",
+    id: v.voice_id, name: v.name, preview: v.preview_url || "", category: v.category || "",
     desc: [v.labels && v.labels.accent, v.labels && v.labels.gender, v.labels && (v.labels.description || v.labels.use_case), v.category].filter(Boolean).join(" · "),
   }));
 }
@@ -53,7 +54,7 @@ export async function credits(key) {
   try {
     const res = await call("/user/subscription", key);
     const j = await res.json();
-    return { used: j.character_count || 0, limit: j.character_limit || 0, resetsAt: j.next_character_count_reset_unix ? j.next_character_count_reset_unix * 1000 : null };
+    return { tier: j.tier || "", used: j.character_count || 0, limit: j.character_limit || 0, resetsAt: j.next_character_count_reset_unix ? j.next_character_count_reset_unix * 1000 : null };
   } catch (e) {
     return null;
   }
