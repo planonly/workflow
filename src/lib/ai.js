@@ -1482,7 +1482,7 @@ const VOICEOVER_RULES = `THIS ASSIGNMENT IS A VOICE-OVER VIDEO, NOT A CLIP PACKA
 The source is a news video — very often another outlet's broadcast segment — and the channel is making its OWN video from it: a cold open taken straight from the source, then the channel's own narration (read by a synthetic voice) with short source clips cut in between. Every rule in the system instructions about accuracy, names, attribution, titles, thumbnail text, nameplates, description, tags and ad suitability still applies in full. Ignore the system instructions' rules about splitting into several videos, notUsed, shorts and the anchor, interview and reaction scripts — they are for a different deliverable. Return the shape at the end of this message, not the usual schema.
 
 WHAT THE VIDEO IS
-  1. COLD OPEN — the single strongest moment in the source, 5 to 25 seconds, word for word. It must land with no setup: a sharp exchange, an admission, a refusal, a striking claim. It should come from a newsmaker (an official, lawmaker, witness, spokesperson, candidate) — never the original outlet's anchor, host, reporter or panel guest.
+  1. COLD OPEN — ALWAYS a stretch of the source video itself, 5 to 25 seconds, word for word. Never narration, never an empty field, never skipped: every voice-over video opens on the source. Pick the moment that lands hardest with no setup — a sharp exchange, an admission, a refusal, a striking claim or line. It can be anyone in the source: a newsmaker, a witness, or the outlet's own anchor, host, reporter or guest. When a newsmaker and an anchor are equally strong, take the newsmaker.
   2. Then the body: voice-over blocks and source clips in the order the story is best told, which need not be the source's order. Start with a voice-over block that tells the viewer who, where and why it matters. End with a voice-over block that closes the story.
 
 LENGTH
@@ -1490,7 +1490,8 @@ As long as the material genuinely needs — no padding, no artificial brevity. E
 
 THE CHANNEL'S OWN VOICE MUST CARRY THE VIDEO
 This matters for the channel's standing on YouTube, which penalises re-uploaded footage with little added. Voice-over should be the larger share of the running time — aim for at least 55 to 60 percent. Source clips are evidence, not the video itself:
-  - Prefer the newsmaker's own words. Never use a stretch where the original outlet's anchor, host, reporter or pundits are talking as a clip; rewrite whatever they established in the channel's own words instead, and attribute it.
+  - Any part of the source can be a clip: a newsmaker, a witness, or the outlet's own anchor, host, reporter or guest. Use whatever moment best carries the story; when a newsmaker says it as well as the anchor does, prefer the newsmaker. When the clip is the outlet's own presenter or reporter, the voice-over leading into it names them and the outlet ("NBC's Hallie Jackson reported…"), so the viewer knows whose reporting it is.
+  - Every voice-over video has source clips. A video that is all narration is not what this assignment is for.
   - Keep each clip tight: usually 8 to 45 seconds, never more than about 75. Cut in on the line that matters, not on the preamble.
   - Never place two clips back to back without narration between them unless it is one continuous exchange.
 
@@ -1499,7 +1500,8 @@ WRITING THE VOICE-OVER
   - Full name and role on first mention; surname after that.
   - Describe and explain. Attribute every claim to whoever made it ("she said", "according to the department"). Facts the original outlet's own reporting established are attributed to that reporting, never presented as the channel's own discovery. Do not characterise motives, predict consequences, or take sides — the same rules as everywhere else.
   - Each voice-over block that leads into a clip ends with a line that hands into it, so the cut feels natural.
-  - Never invent a quote, figure, date or event. If context from search is used, it must be verified, and recent enough to still be true.
+  - Never invent a quote, figure, date or event.
+  - The source is the story. Search to confirm names, titles, dates and facts the source mentions, not to bring in new developments or other outlets' reporting that the source does not cover. If the source gets something wrong, say so in "caution"; do not rebuild the story around other reporting.
   - No requests to like, subscribe or comment.
 
 FOR EACH VOICE-OVER BLOCK, ALSO SAY WHAT GOES ON SCREEN
@@ -1517,7 +1519,7 @@ Give exactly one entry in "videos", with the same fields as one video in the sys
 Return ONLY this JSON object. Begin your reply with { and end it with }. No code fence.
 
 {
-  "caution": "anything unverified, any speaker label you could not confirm, any rule you could not meet — empty string if nothing",
+  "caution": "short: one to three sentences on anything unverified, any speaker label you could not confirm, any rule you could not meet — empty string if nothing",
   "voiceover": {
     "angle": "one line: the story this video tells",
     "coldOpen": { "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: why this opens the video" },

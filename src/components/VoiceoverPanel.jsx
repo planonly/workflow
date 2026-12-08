@@ -179,6 +179,8 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
       {vo.angle && <p style={{ color: "#C9CED8" }} className="text-sm leading-relaxed">{vo.angle}</p>}
       {!ready && <p style={{ color: COLORS.orange }} className="text-xs" data-testid="vo-not-ready">{isSupervisor ? "Add the ElevenLabs key and pick a voice in Profile → Voice-over audio to make audio." : "Voice-over audio isn't set up yet. Tell an admin."}</p>}
       {!packageId && <p style={{ color: COLORS.orange }} className="text-xs">This package isn't saved yet, so audio you make now stays on this device only. Download it before you leave.</p>}
+      {!items.some((i) => i.type === "open") && <p style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid="vo-no-open">No cold open from the source was picked. Ask for one with the refine box, or generate again.</p>}
+      {!items.some((i) => i.type === "clip") && <p style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid="vo-no-clips">No source clips in this video. Ask for clips with the refine box, or generate again.</p>}
       {plan.voShare < 50 && <p style={{ color: COLORS.orange }} className="text-xs">Source clips are more than half the running time. Videos that are mostly another outlet's footage risk YouTube's reused-content rules.</p>}
     </div>
   );

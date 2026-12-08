@@ -2439,11 +2439,7 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
                 <p style={{ color: WS.text }} className="text-[13px] leading-relaxed">
                   <strong style={{ color: COLORS.orange }}>Check before publishing.</strong> Every name, title and figure against the footage.
                 </p>
-                {result.caution && (
-                  <p style={{ color: WS.soft }} className="text-[13px] leading-relaxed mt-1.5 whitespace-pre-line" data-testid="ws-caution">
-                    <strong style={{ color: COLORS.orange }}>Flagged by this run:</strong> {result.caution}
-                  </p>
-                )}
+                {result.caution && <CautionText text={result.caution} color={WS.soft} />}
               </div>
               {(activeVideo.segmentStartsWith || activeVideo.segmentEndsWith) && (
                 <div className="grid sm:grid-cols-2 gap-x-4">
@@ -2627,6 +2623,21 @@ function findContainingBlock(transcript, index) {
 // The stretch of transcript from one exact phrase through another, widened
 // back to the start of its paragraph so the speaker label and timestamp that
 // introduce it come along. null when either phrase can't be found.
+// A long "flagged by this run" note shows two lines, with the rest one click away.
+function CautionText({ text, color }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 220;
+  return (
+    <div className="mt-1.5" data-testid="ws-caution">
+      <p style={{ color, display: !open && long ? "-webkit-box" : "block", WebkitLineClamp: !open && long ? 2 : "unset", WebkitBoxOrient: "vertical", overflow: !open && long ? "hidden" : "visible" }}
+        className="text-[13px] leading-relaxed whitespace-pre-line">
+        <strong style={{ color: COLORS.orange }}>Flagged by this run:</strong> {text}
+      </p>
+      {long && <button type="button" onClick={() => setOpen((o) => !o)} style={{ color: COLORS.orange }} className="text-xs font-semibold mt-1" data-testid="ws-caution-more">{open ? "Show less" : "Show more"}</button>}
+    </div>
+  );
+}
+
 function sliceBetween(transcript, startsWith, endsWith) {
   if (!transcript || !startsWith || !endsWith) return null;
   const a = transcript.indexOf(startsWith);
