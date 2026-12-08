@@ -618,6 +618,14 @@ export function buildPrompt(transcript, task) {
       if (spokespeople.length) {
         rows.push(`  Spokespeople appearing (use these names and titles exactly):\n${spokespeople.map((w) => `    - ${w}`).join("\n")}`);
       }
+    } else if (type === "news") {
+      rows.push(`  Source type: NEWS SEGMENT — another outlet's broadcast, not an official proceeding`);
+      if (ev.organization) rows.push(`  Outlet: ${ev.organization}`);
+      if (ev.title) rows.push(`  Programme or segment: ${ev.title}`);
+      const participants = peopleList(ev.participants);
+      if (participants.length) {
+        rows.push(`  People appearing (use these names and titles exactly):\n${participants.map((w) => `    - ${w}`).join("\n")}`);
+      }
     } else if (type === "other") {
       rows.push(`  Source type: OTHER — ${ev.otherEventType || "unspecified, use your own judgment from the transcript"}`);
       const participants = peopleList(ev.participants);

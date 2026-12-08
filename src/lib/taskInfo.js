@@ -40,6 +40,7 @@ export function eventLine(task) {
   const bits = [];
   if (ev.sourceType === "floor") { if (ev.chamber) bits.push(`${ev.chamber} floor`); if (ev.measure) bits.push(ev.measure); }
   else if (ev.sourceType === "briefing") { if (ev.organization || ev.title) { bits.push("Press briefing"); if (ev.organization) bits.push(ev.organization); } }
+  else if (ev.sourceType === "news") { if (ev.organization || ev.title) { bits.push("News segment"); if (ev.organization) bits.push(ev.organization); } }
   else if (ev.sourceType === "other") { if (ev.otherEventType) bits.push(ev.otherEventType); }
   else if (ev.committee || ev.subcommittee) {
     bits.push(ev.hearingType === "nomination" ? "Nomination hearing" : ev.hearingType === "markup" ? "Markup" : "Hearing");

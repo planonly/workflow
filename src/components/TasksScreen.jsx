@@ -49,6 +49,11 @@ function summarizeEvent(ev) {
     if (ev.organization) bits.push(ev.organization);
     const n = peopleCount(ev.spokespeople);
     if (n) bits.push(`${n} spokesperson${n === 1 ? "" : "s"}`);
+  } else if (ev.sourceType === "news") {
+    if (ev.organization) bits.push(ev.organization);
+    if (ev.title) bits.push(ev.title);
+    const n = peopleCount(ev.participants);
+    if (n) bits.push(`${n} ${n === 1 ? "person" : "people"}`);
   } else if (ev.sourceType === "other") {
     if (ev.otherEventType) bits.push(ev.otherEventType);
     const n = peopleCount(ev.participants);
@@ -924,8 +929,8 @@ function PersonListBox({ list, setList, placeholder }) {
     <div className="flex flex-col gap-1.5">
       {list.map((v, i) => (
         <div key={i} className="flex items-center gap-1.5">
-          <input value={v} onChange={(e) => update(i, e.target.value)} placeholder={i === 0 ? placeholder : "Name — Title, Organization"}
-            style={field} className="flex-1 rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2" />
+          <input value={v} onChange={(e) => update(i, e.target.value)} placeholder={i === 0 ? placeholder : "Name — title"}
+            style={field} className="flex-1 min-h-[42px] rounded-xl border px-3.5 text-sm outline-none focus:ring-2" />
           <button type="button" onClick={() => remove(i)} aria-label="Remove" style={{ color: COLORS.danger }} className="p-1.5 hover:opacity-70 shrink-0">
             <X size={14} />
           </button>
@@ -934,6 +939,169 @@ function PersonListBox({ list, setList, placeholder }) {
       <button type="button" onClick={add} style={{ color: COLORS.violet }} className="text-xs font-semibold text-left hover:opacity-80 mt-0.5">
         + Add another
       </button>
+    </div>
+  );
+}
+
+
+// ---- Event details ---------------------------------------------------------
+// The official record a task is tied to. Every field has a label that stays
+// visible, and each type shows only the fields it uses.
+const EVENT_TYPES = [
+  ["committee", "Committee", "Hearing, nomination or markup"],
+  ["floor", "Floor", "Debate or vote in the chamber"],
+  ["briefing", "Press briefing", "White House, a department, an agency"],
+  ["news", "News segment", "Another outlet's report or interview"],
+  ["other", "Other", "Rally, town hall, court, panel…"],
+];
+const evInput = { backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary };
+const evInputCls = "w-full min-h-[42px] rounded-xl border px-3.5 text-sm outline-none focus:ring-2";
+
+function EvField({ label, optional, hint, children }) {
+  return (
+    <label className="flex flex-col gap-1.5 min-w-0">
+      <span style={{ color: COLORS.textMuted }} className="text-xs font-semibold">{label}{optional ? <span className="font-normal"> (optional)</span> : null}</span>
+      {children}
+      {hint && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">{hint}</span>}
+    </label>
+  );
+}
+function EvGroup({ label, hint, children }) {
+  return (
+    <div className="flex flex-col gap-1.5 min-w-0">
+      <span style={{ color: COLORS.textMuted }} className="text-xs font-semibold">{label}</span>
+      {children}
+      {hint && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">{hint}</span>}
+    </div>
+  );
+}
+function EvChoice({ options, value, onPick, testid }) {
+  return (
+    <div className="flex gap-1.5" role="radiogroup">
+      {options.map(([val, label]) => (
+        <button key={val} type="button" role="radio" aria-checked={value === val} onClick={() => onPick(val)} data-testid={testid ? `${testid}-${val}` : undefined}
+          style={{ backgroundColor: value === val ? COLORS.violetSoft : COLORS.bgElevated, color: value === val ? COLORS.violet : COLORS.textMuted, borderColor: value === val ? COLORS.violet : COLORS.border }}
+          className="flex-1 min-h-[40px] rounded-xl border px-3 text-[13px] font-semibold transition-all">{label}</button>
+      ))}
+    </div>
+  );
+}
+
+function EventFields({ ev, setEv, usLegislature }) {
+  const type = ev.sourceType || "committee";
+  const set = (k) => (e) => setEv({ ...ev, [k]: e.target.value });
+  const people = (key, placeholder) => <PersonListBox list={ev[key]} setList={(list) => setEv({ ...ev, [key]: list })} placeholder={placeholder} />;
+  const two = "grid gap-3"; const twoStyle = { gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" };
+  return (
+    <div className="flex flex-col gap-4" data-testid="event-fields">
+      <p style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">
+        Copy these from the official page. Clip Studio treats them as fact and won't second-guess them. Leave the section empty if the video isn't tied to one event.
+      </p>
+
+      <div role="radiogroup" aria-label="Type of event" className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
+        {EVENT_TYPES.map(([val, name, desc]) => (
+          <button key={val} type="button" role="radio" aria-checked={type === val} onClick={() => setEv({ ...ev, sourceType: val })} data-testid={`ev-type-${val}`}
+            style={{ backgroundColor: type === val ? "rgba(45,212,196,0.10)" : COLORS.bgElevated, borderColor: type === val ? COLORS.teal : COLORS.border }}
+            className="rounded-xl border px-3 py-2.5 text-left flex flex-col gap-0.5 transition-all">
+            <span style={{ color: type === val ? COLORS.teal : COLORS.textPrimary }} className="text-sm font-bold">{name}</span>
+            <span style={{ color: COLORS.textMuted }} className="text-[11px] leading-snug">{desc}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className={two} style={twoStyle}>
+        <EvField label="Source credit" optional hint="Used in Clip Studio exactly as typed.">
+          <input value={ev.source} onChange={set("source")} placeholder={type === "news" ? "e.g. CNN" : "e.g. @CSPAN"} style={evInput} className={evInputCls} data-testid="ev-source" />
+        </EvField>
+        <EvField label="Official page" optional hint="The page you copied these details from.">
+          <input value={ev.url} onChange={set("url")} placeholder="https://…" style={evInput} className={evInputCls} data-testid="ev-url" />
+        </EvField>
+      </div>
+
+      {type === "committee" && (
+        <React.Fragment>
+          <EvGroup label="Kind">
+            <EvChoice options={[["other", "Hearing"], ["nomination", "Nomination"], ["markup", "Markup"]]} value={ev.hearingType || "other"} onPick={(v) => setEv({ ...ev, hearingType: v })} testid="ev-kind" />
+          </EvGroup>
+          <EvField label={ev.hearingType === "markup" ? "Markup title" : "Hearing title"}>
+            <input value={ev.title} onChange={set("title")} placeholder="As it appears on the committee's page" style={evInput} className={evInputCls} data-testid="ev-title" />
+          </EvField>
+          <div className={two} style={twoStyle}>
+            <EvField label="Committee"><input value={ev.committee} onChange={set("committee")} placeholder="e.g. Senate Judiciary Committee" style={evInput} className={evInputCls} data-testid="ev-committee" /></EvField>
+            <EvField label="Subcommittee" optional><input value={ev.subcommittee} onChange={set("subcommittee")} style={evInput} className={evInputCls} /></EvField>
+          </div>
+          {ev.hearingType === "markup" ? (
+            <EvField label="Bill or resolution being marked up" hint="A markup is members debating and voting among themselves, so there are no witnesses.">
+              <input value={ev.measure} onChange={set("measure")} placeholder="e.g. S. 1234, Airspace Safety Act" style={evInput} className={evInputCls} />
+            </EvField>
+          ) : (
+            <EvGroup label={ev.hearingType === "nomination" ? "Nominees appearing" : "Witnesses"}
+              hint={ev.hearingType === "nomination" ? "Only the nominees who speak in your clip. Name, then title." : "Name, then title and organisation, as the hearing page gives them."}>
+              {people("witnesses", ev.hearingType === "nomination" ? "Brian Johnson — Director Designate, CFPB" : "Maria Chen — Air Traffic Manager, FAA")}
+            </EvGroup>
+          )}
+        </React.Fragment>
+      )}
+
+      {type === "floor" && (
+        <React.Fragment>
+          <EvGroup label="Chamber">
+            {usLegislature
+              ? <EvChoice options={[["Senate", "Senate"], ["House", "House"]]} value={ev.chamber} onPick={(v) => setEv({ ...ev, chamber: v })} testid="ev-chamber" />
+              : <input value={ev.chamber} onChange={set("chamber")} placeholder="e.g. House of Commons" style={evInput} className={evInputCls} data-testid="ev-chamber-text" />}
+          </EvGroup>
+          <EvField label="Bill or resolution" optional>
+            <input value={ev.measure} onChange={set("measure")} placeholder="e.g. S. 1234, Airspace Safety Act" style={evInput} className={evInputCls} />
+          </EvField>
+        </React.Fragment>
+      )}
+
+      {type === "briefing" && (
+        <React.Fragment>
+          <div className={two} style={twoStyle}>
+            <EvField label="Briefing"><input value={ev.title} onChange={set("title")} placeholder="e.g. White House Press Briefing" style={evInput} className={evInputCls} /></EvField>
+            <EvField label="Organisation"><input value={ev.organization} onChange={set("organization")} placeholder="e.g. Department of State" style={evInput} className={evInputCls} /></EvField>
+          </div>
+          <EvGroup label="Spokespeople" hint="Their title and the organisation they speak for. No party or state on a spokesperson's nameplate.">
+            {people("spokespeople", "Jane Rivera — Press Secretary, The White House")}
+          </EvGroup>
+        </React.Fragment>
+      )}
+
+      {type === "news" && (
+        <React.Fragment>
+          <div className={two} style={twoStyle}>
+            <EvField label="Outlet"><input value={ev.organization} onChange={set("organization")} placeholder="e.g. CNN" style={evInput} className={evInputCls} data-testid="ev-outlet" /></EvField>
+            <EvField label="Programme or segment" optional><input value={ev.title} onChange={set("title")} placeholder="e.g. State of the Union" style={evInput} className={evInputCls} data-testid="ev-programme" /></EvField>
+          </div>
+          <EvGroup label="People in it" hint="Newsmakers and guests, with their title. The outlet's own anchors don't need to be listed.">
+            {people("participants", "Jane Rivera — U.S. Senator (D-CA)")}
+          </EvGroup>
+        </React.Fragment>
+      )}
+
+      {type === "other" && (
+        <React.Fragment>
+          <EvField label="What kind of event">
+            <input value={ev.otherEventType} onChange={set("otherEventType")} placeholder="e.g. campaign rally, book talk, Supreme Court oral argument" style={evInput} className={evInputCls} data-testid="ev-other-type" />
+          </EvField>
+          <EvGroup label="Who's speaking" hint="Name, then what they are, as you'd want it on a nameplate.">
+            {people("participants", 'John Alden — author, "The Long Road"')}
+          </EvGroup>
+        </React.Fragment>
+      )}
+
+      <div className={two} style={{ gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))" }}>
+        <EvField label={type === "news" ? "Air date" : "Date"}>
+          <input type="date" value={ev.date} onChange={set("date")} style={evInput} className={evInputCls} data-testid="ev-date" />
+        </EvField>
+        {type !== "news" && (
+          <EvField label="Location" optional><input value={ev.location} onChange={set("location")} placeholder="e.g. Dirksen Senate Office Building" style={evInput} className={evInputCls} /></EvField>
+        )}
+        {(type === "committee" || type === "floor") && usLegislature && (
+          <EvField label="Congress" optional><input value={ev.congress} onChange={set("congress")} placeholder="e.g. 119th" style={evInput} className={evInputCls} data-testid="ev-congress" /></EvField>
+        )}
+      </div>
     </div>
   );
 }
@@ -1081,8 +1249,6 @@ function FormSection({ title, summary, filled, open = true, onToggle, testid, ch
 
 function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, queueCount, onDiscard }) {
   const [position, setPosition] = useState("end");
-  const evField = { backgroundColor: COLORS.bgCard, borderColor: COLORS.border, color: COLORS.textPrimary };
-  const evCls = "rounded-lg border px-3 py-2 text-xs outline-none focus:ring-2";
   const [title, setTitle] = useState(initial?.title || "");
   const [description, setDescription] = useState(initial?.description || "");
   const [editorNote, setEditorNote] = useState(initial?.editorNote || "");
@@ -1130,13 +1296,14 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
   // to a real array either way so the UI can give each person their own box
   // instead of one shared text area to paste a whole list into.
   const toList = (v) => (Array.isArray(v) ? (v.length ? v : [""]) : (v || "").split("\n").map((s) => s.trim()).filter(Boolean).length ? (v || "").split("\n").map((s) => s.trim()).filter(Boolean) : [""]);
+  const formChannelEarly = channels.find((c) => c.id === (initial?.channelId || (channels[0] ? channels[0].id : "")));
   const [ev, setEv] = useState(() => {
     const e = initial?.event || {};
     return {
       sourceType: e.sourceType || "committee", hearingType: e.hearingType || "other",
       title: e.title || "", congress: e.congress || "", committee: e.committee || "", subcommittee: e.subcommittee || "",
       witnesses: toList(e.witnesses),
-      chamber: e.chamber || "Senate", measure: e.measure || "",
+      chamber: e.chamber || (formChannelEarly && formChannelEarly.country && !/^(us|usa|united states( of america)?)$/i.test(formChannelEarly.country.trim()) ? "" : "Senate"), measure: e.measure || "",
       organization: e.organization || "", spokespeople: toList(e.spokespeople),
       otherEventType: e.otherEventType || "", participants: toList(e.participants),
       date: e.date || "", location: e.location || "", url: e.url || "", source: e.source || "",
@@ -1179,7 +1346,10 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
       pending = [linkWithClip(clip)];
     }
     // Drop any empty boxes left over from adding-then-not-filling-in a person entry.
+    const legislative = (ev.sourceType === "committee" || ev.sourceType === "floor") && usChannel;
     const cleanEv = { ...ev,
+      // Fields from a type that isn't selected don't travel with the task.
+      congress: legislative ? (ev.congress || "").trim() : "",
       witnesses: (ev.witnesses || []).map((w) => w.trim()).filter(Boolean),
       spokespeople: (ev.spokespeople || []).map((w) => w.trim()).filter(Boolean),
       participants: (ev.participants || []).map((w) => w.trim()).filter(Boolean),
@@ -1204,6 +1374,9 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
 
   const canSubmit = !!(title.trim() && assignedToUid && channelId);
   const evSummary = summarizeEvent(ev);
+  // Congress numbers and a Senate/House switch only make sense for the US.
+  const formChannel = channels.find((c) => c.id === channelId);
+  const usChannel = !formChannel || !formChannel.country || /^(us|usa|united states( of america)?)$/i.test(formChannel.country.trim());
   const evFilled = evSummary !== EVENT_EMPTY;
   const noteFilled = !!(editorNote.trim() || editorNoteImages.length);
   const lbl = (text, extra) => <span style={{ color: COLORS.textMuted }} className="text-xs font-semibold">{text}{extra}</span>;
@@ -1347,130 +1520,7 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
 
         <FormSection title="3 · Event details" summary={evFilled ? evSummary : "The hearing, floor session, briefing or other event this video is from"} filled={evFilled}
           open={eventOpen} onToggle={() => setEventOpen((o) => !o)} testid="sec-event">
-          <div className="flex flex-col gap-2">
-            <p style={{ color: COLORS.textMuted }} className="text-[11px] leading-relaxed">
-              Only for an official record to attach — a hearing, a floor vote, a press briefing, or any other named event. Skip this entirely for a plain video that isn't tied to one. Copy what you fill in from the official page; it's treated as fact, so the studio won't guess or second-guess it.
-            </p>
-
-            <div className="flex gap-1.5">
-              {[["committee", "Committee"], ["floor", "Floor"], ["briefing", "Briefing"], ["other", "Other"]].map(([val, lbl]) => (
-                <button key={val} type="button" onClick={() => setEv({ ...ev, sourceType: val })}
-                  style={{
-                    backgroundColor: (ev.sourceType || "committee") === val ? COLORS.tealSoft : COLORS.bgCard,
-                    color: (ev.sourceType || "committee") === val ? COLORS.teal : COLORS.textMuted,
-                    borderColor: (ev.sourceType || "committee") === val ? COLORS.teal : COLORS.border,
-                  }}
-                  className="flex-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition-all">
-                  {lbl}
-                </button>
-              ))}
-            </div>
-
-            {(ev.sourceType || "committee") === "committee" ? (
-              <>
-                <div className="flex gap-1.5">
-                  {[["other", "Hearing"], ["nomination", "Nomination"], ["markup", "Markup"]].map(([val, lbl]) => (
-                    <button key={val} type="button" onClick={() => setEv({ ...ev, hearingType: val })}
-                      style={{
-                        backgroundColor: (ev.hearingType || "other") === val ? COLORS.violetSoft : COLORS.bgCard,
-                        color: (ev.hearingType || "other") === val ? COLORS.violet : COLORS.textMuted,
-                        borderColor: (ev.hearingType || "other") === val ? COLORS.violet : COLORS.border,
-                      }}
-                      className="flex-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition-all">
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-                <input value={ev.title} onChange={(e) => setEv({ ...ev, title: e.target.value })}
-                  placeholder={ev.hearingType === "markup" ? "Markup / business meeting title" : "Hearing title"} style={evField} className={evCls} />
-                <input value={ev.committee} onChange={(e) => setEv({ ...ev, committee: e.target.value })}
-                  placeholder="Committee" style={evField} className={evCls} />
-                <input value={ev.subcommittee} onChange={(e) => setEv({ ...ev, subcommittee: e.target.value })}
-                  placeholder="Subcommittee (if any)" style={evField} className={evCls} />
-                {ev.hearingType === "markup" ? (
-                  <>
-                    <input value={ev.measure} onChange={(e) => setEv({ ...ev, measure: e.target.value })}
-                      placeholder="Bill or resolution being marked up — e.g. S. 1234, Airspace Safety Act" style={evField} className={evCls} />
-                    <p style={{ color: COLORS.textMuted }} className="text-[11px] leading-relaxed">
-                      A markup is members debating and voting on amendments among themselves — no outside witnesses the way a hearing has.
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <Label>{ev.hearingType === "nomination" ? "Nominees appearing" : "Witnesses"}</Label>
-                    <PersonListBox list={ev.witnesses} setList={(list) => setEv({ ...ev, witnesses: list })}
-                      placeholder={ev.hearingType === "nomination"
-                        ? "Brian Johnson — Director Designate, Consumer Financial Protection Bureau"
-                        : "Maria Chen — Air Traffic Manager, FAA"} />
-                    <p style={{ color: COLORS.textMuted }} className="text-[11px] leading-relaxed">
-                      {ev.hearingType === "nomination"
-                        ? "Only those who actually appear in your clip — a hearing may cover more nominees than the ones who speak."
-                        : "Copy straight from the hearing page, including their title and organisation."}
-                    </p>
-                  </>
-                )}
-              </>
-            ) : (ev.sourceType || "committee") === "floor" ? (
-              <>
-                <div className="flex gap-1.5">
-                  {["Senate", "House"].map((c) => (
-                    <button key={c} type="button" onClick={() => setEv({ ...ev, chamber: c })}
-                      style={{
-                        backgroundColor: ev.chamber === c ? COLORS.tealSoft : COLORS.bgCard,
-                        color: ev.chamber === c ? COLORS.teal : COLORS.textMuted,
-                        borderColor: ev.chamber === c ? COLORS.teal : COLORS.border,
-                      }}
-                      className="flex-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition-all">
-                      {c}
-                    </button>
-                  ))}
-                </div>
-                <input value={ev.measure} onChange={(e) => setEv({ ...ev, measure: e.target.value })}
-                  placeholder="Bill or resolution, if any — e.g. S. 1234, Airspace Safety Act"
-                  style={evField} className={evCls} />
-              </>
-            ) : (ev.sourceType || "committee") === "briefing" ? (
-              <>
-                <input value={ev.title} onChange={(e) => setEv({ ...ev, title: e.target.value })}
-                  placeholder="Briefing title — e.g. White House Press Briefing" style={evField} className={evCls} />
-                <input value={ev.organization} onChange={(e) => setEv({ ...ev, organization: e.target.value })}
-                  placeholder="Organization — e.g. The White House, Department of State" style={evField} className={evCls} />
-                <Label>Spokespeople</Label>
-                <PersonListBox list={ev.spokespeople} setList={(list) => setEv({ ...ev, spokespeople: list })}
-                  placeholder="Jane Rivera — Press Secretary, The White House" />
-                <p style={{ color: COLORS.textMuted }} className="text-[11px] leading-relaxed">
-                  Not a legislative hearing — no committee, no party affiliation on the nameplate. Just the person's title and the organization they speak for.
-                </p>
-              </>
-            ) : (
-              <>
-                <input value={ev.otherEventType} onChange={(e) => setEv({ ...ev, otherEventType: e.target.value })}
-                  placeholder="What kind of event — e.g. campaign rally, book talk, Supreme Court oral argument, panel discussion"
-                  style={evField} className={evCls} />
-                <Label>Who's speaking</Label>
-                <PersonListBox list={ev.participants} setList={(list) => setEv({ ...ev, participants: list })}
-                  placeholder={'John Alden — author, "The Long Road"'} />
-                <p style={{ color: COLORS.textMuted }} className="text-[11px] leading-relaxed">
-                  Anything that isn't a hearing, floor proceeding, or press briefing — a rally, a town hall, a book talk, a panel, oral arguments, whatever it actually is. Describe the event and who's in it; the studio will use good judgment on titles and nameplates from there rather than forcing a format that doesn't fit.
-                </p>
-              </>
-            )}
-
-            <div className="flex gap-2">
-              <input type="date" value={ev.date} onChange={(e) => setEv({ ...ev, date: e.target.value })}
-                style={evField} className={`${evCls} flex-1`} />
-              <input value={ev.congress} onChange={(e) => setEv({ ...ev, congress: e.target.value })}
-                placeholder="119th Congress" style={evField} className={`${evCls} flex-1`} />
-            </div>
-            <input value={ev.location} onChange={(e) => setEv({ ...ev, location: e.target.value })}
-              placeholder="Location" style={evField} className={evCls} />
-            <p style={{ color: COLORS.textMuted }} className="font-mono text-[10px] tracking-[0.15em] uppercase mt-1">Link</p>
-            <input value={ev.url} onChange={(e) => setEv({ ...ev, url: e.target.value })}
-              placeholder="Official page URL (for reference)" style={evField} className={evCls} />
-            <p style={{ color: COLORS.textMuted }} className="font-mono text-[10px] tracking-[0.15em] uppercase mt-1">Source credit (shown in Clip Studio)</p>
-            <input value={ev.source} onChange={(e) => setEv({ ...ev, source: e.target.value })}
-              placeholder="e.g. @AtlanticCouncilUS — used exactly as typed" style={evField} className={evCls} />
-          </div>
+          <EventFields ev={ev} setEv={setEv} usLegislature={usChannel} />
         </FormSection>
 
         <FormSection title="4 · Note to editor" summary={noteFilled ? (editorNote.trim() || `${editorNoteImages.length} reference photo${editorNoteImages.length === 1 ? "" : "s"}`) : "Instructions and reference photos the editor sees first"} filled={noteFilled}
