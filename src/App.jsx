@@ -1491,7 +1491,7 @@ function WorkflowController({ user }) {
 
   const saveAiConfig = (cfg) => {
     if (!canManageUsers) return;
-    setAiConfig(cfg);
+    setAiConfig((prev) => ({ ...prev, ...cfg }));
     aiConfigRef().set(cfg, { merge: true })
       .catch((err) => window.alert("Couldn't save that: " + ((err && err.message) || "unknown error")));
   };
@@ -1514,6 +1514,27 @@ function WorkflowController({ user }) {
     try {
       const ref = await clipPackagesCol().add(doc);
       return ref.id;
+    } catch (e) {
+      return null;
+    }
+  };
+
+  // Small changes to a saved package — a voice-over block's audio record or an
+  // edited script. Dotted paths ("voAudio.b3") touch only that one entry.
+  const updateClipPackage = async (packageId, fields) => {
+    if (!packageId || !fields) return false;
+    try {
+      await clipPackagesCol().doc(packageId).update(fields);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
+  // Voice-over audio goes to storage; the package keeps only its link and length.
+  const uploadVoAudio = async (packageId, blockId, blob) => {
+    try {
+      const snap = await firebase.storage().ref(`voiceover/${packageId}/${blockId}-${Date.now()}.mp3`).put(blob, { contentType: "audio/mpeg" });
+      return await snap.ref.getDownloadURL();
     } catch (e) {
       return null;
     }
@@ -2092,6 +2113,7 @@ function WorkflowController({ user }) {
           profiles={profiles} onCreateShortsTask={createShortsTask} onCreateScriptTask={createScriptTask}
           layoutPref={(profiles[user.uid] && profiles[user.uid].studioLayout) || "classic"} onSetLayoutPref={setStudioLayout}
           onSetVideoDone={setClipVideoDone}
+          onUpdatePackage={updateClipPackage} onUploadVoAudio={uploadVoAudio}
           onStudioBeat={tracksTime ? dayApi.studioBeat : null}
         />
       ) : mode === "messages" ? (

@@ -1,9 +1,10 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { COLORS, displayNameFor } from "../lib/core";
 import { LogOut, Plus, X } from "./Icon";
 import { ScreenHeader } from "./shared";
 import firebase from "../lib/firebase";
 import { getKeys, setKeys } from "../lib/ai";
+import { listVoices, listModels, credits } from "../lib/eleven";
 
 const ROLES = [
   ["editor", "Editor"],
@@ -294,6 +295,8 @@ export default function ProfileScreen({ user, profiles, myRole, isAdmin, channel
         )}
       </div>
 
+      <VoiceSettings isAdmin={isAdmin} aiConfig={aiConfig} onSave={onSaveAiConfig} />
+
       <div style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-2xl border p-5 mb-5">
         <p style={{ color: COLORS.textFaint }} className="font-mono text-[11px] tracking-[0.2em] uppercase mb-3">Change password</p>
         <form onSubmit={changePassword} className="flex flex-col gap-2.5">
@@ -430,6 +433,119 @@ function TeamMemberRow({ member, isSelf, channels, onUpdateUserRole, onUpdateUse
           <p style={{ color: COLORS.textFaint }} className="text-[10px] leading-relaxed">
             Sign-in email can't be changed here — they can change it themselves, or you can reset it from the Firebase console.
           </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+// Voice-over audio for Clip Studio's voice-over videos. Admins set the key and
+// pick a voice from their ElevenLabs account; everyone else sees whether it's ready.
+export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
+  const cfg = aiConfig || {};
+  const [key, setKey] = useState(cfg.elevenKey || "");
+  const [voiceId, setVoiceId] = useState(cfg.elevenVoiceId || "");
+  const [voiceName, setVoiceName] = useState(cfg.elevenVoiceName || "");
+  const [model, setModel] = useState(cfg.elevenModel || "eleven_multilingual_v2");
+  const [speed, setSpeed] = useState(String(cfg.elevenSpeed || 1));
+  const [voices, setVoices] = useState(null);
+  const [models, setModels] = useState(null);
+  const [credit, setCredit] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [playing, setPlaying] = useState(null);
+  const audioRef = React.useRef(null);
+  useEffect(() => () => { if (audioRef.current) audioRef.current.pause(); }, []);
+
+  const load = async () => {
+    setLoading(true); setErr("");
+    try {
+      const [v, m, c] = await Promise.all([listVoices(key.trim()), listModels(key.trim()).catch(() => null), credits(key.trim())]);
+      setVoices(v); setModels(m); setCredit(c);
+    } catch (e) {
+      setErr(`${e.message}${e.detail ? ` (${e.detail})` : ""}`);
+    }
+    setLoading(false);
+  };
+  const preview = (v) => {
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+    if (playing === v.id || !v.preview) { setPlaying(null); return; }
+    const a = new Audio(v.preview);
+    a.onended = () => setPlaying(null);
+    a.play().catch(() => setPlaying(null));
+    audioRef.current = a; setPlaying(v.id);
+  };
+  const save = () => {
+    onSave({ elevenKey: key.trim(), elevenVoiceId: voiceId, elevenVoiceName: voiceName, elevenModel: model, elevenSpeed: Number(speed) || 1 });
+    setSaved(true); setTimeout(() => setSaved(false), 2000);
+  };
+  const field = { backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary };
+
+  return (
+    <div style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-2xl border p-5 mb-5" data-testid="voice-settings">
+      <p style={{ color: COLORS.textMuted }} className="font-mono text-[11px] tracking-[0.2em] uppercase mb-2">Voice-over audio</p>
+      {!isAdmin ? (
+        <p style={{ color: COLORS.textMuted }} className="text-sm">{cfg.elevenKey && cfg.elevenVoiceId ? `Ready to use${cfg.elevenVoiceName ? ` · voice: ${cfg.elevenVoiceName}` : ""}.` : "Not set up yet — ask your admin."}</p>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <p style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">Used by Clip Studio to read voice-over scripts aloud, through ElevenLabs.</p>
+          <div className="flex gap-2">
+            <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="ElevenLabs API key" aria-label="ElevenLabs API key" data-testid="eleven-key"
+              style={field} className="flex-1 min-w-0 rounded-xl border px-4 py-2.5 text-sm outline-none focus:ring-2" />
+            <button type="button" onClick={load} disabled={!key.trim() || loading} data-testid="eleven-load"
+              style={{ borderColor: COLORS.border, color: COLORS.textPrimary }} className="rounded-xl border px-4 text-sm font-semibold disabled:opacity-40">{loading ? "Loading…" : "Load voices"}</button>
+          </div>
+          <p style={{ backgroundColor: "rgba(242,120,75,0.10)", borderColor: "#7A3A22", color: COLORS.textPrimary }} className="rounded-xl border px-3 py-2.5 text-xs leading-relaxed">
+            The key is used from the browser, so anyone signed in to the app can read it. Give it a monthly credit limit in ElevenLabs.
+          </p>
+          {err && <p style={{ color: "#F08A8A" }} className="text-xs" data-testid="eleven-error">{err}</p>}
+          {voiceName && !voices && <p style={{ color: COLORS.textPrimary }} className="text-sm">Voice in use: <b>{voiceName}</b>. Load voices to change it.</p>}
+          {voices && (
+            <div className="flex flex-col gap-1.5 max-h-80 overflow-y-auto" data-testid="eleven-voices">
+              {voices.length === 0 && <p style={{ color: COLORS.textMuted }} className="text-sm">No voices on this account yet.</p>}
+              {voices.map((v) => (
+                <div key={v.id} style={{ backgroundColor: COLORS.bgElevated, borderColor: voiceId === v.id ? COLORS.teal : COLORS.border }} className="rounded-xl border px-3 py-2 flex items-center gap-3">
+                  <button type="button" onClick={() => preview(v)} disabled={!v.preview} aria-label={playing === v.id ? "Stop" : `Play a sample of ${v.name}`}
+                    style={{ backgroundColor: "#1C2028", color: COLORS.textPrimary }} className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 disabled:opacity-30">
+                    {playing === v.id ? "■" : "▶"}
+                  </button>
+                  <span className="flex-1 min-w-0 flex flex-col">
+                    <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold truncate">{v.name}</span>
+                    {v.desc && <span style={{ color: COLORS.textMuted }} className="text-xs truncate">{v.desc}</span>}
+                  </span>
+                  <button type="button" onClick={() => { setVoiceId(v.id); setVoiceName(v.name); }} aria-pressed={voiceId === v.id} data-testid={`eleven-use-${v.id}`}
+                    style={voiceId === v.id ? { backgroundColor: COLORS.tealSoft, color: COLORS.teal } : { borderColor: COLORS.border, color: COLORS.textPrimary }}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold shrink-0 ${voiceId === v.id ? "" : "border"}`}>{voiceId === v.id ? "In use" : "Use this voice"}</button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex flex-col gap-1 text-xs" style={{ color: COLORS.textMuted }}>Model
+              {models && models.length ? (
+                <select value={model} onChange={(e) => setModel(e.target.value)} style={field} className="rounded-xl border px-3 py-2.5 text-sm outline-none">
+                  {!models.some((m) => m.id === model) && <option value={model}>{model}</option>}
+                  {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              ) : <input value={model} onChange={(e) => setModel(e.target.value)} style={field} className="rounded-xl border px-3 py-2.5 text-sm outline-none" />}
+            </label>
+            <label className="flex flex-col gap-1 text-xs" style={{ color: COLORS.textMuted }}>Speed
+              <select value={speed} onChange={(e) => setSpeed(e.target.value)} style={field} className="rounded-xl border px-3 py-2.5 text-sm outline-none">
+                {["0.8", "0.9", "1", "1.1", "1.2"].map((v) => <option key={v} value={v}>{v === "1" ? "Normal" : `${v}×`}</option>)}
+              </select>
+            </label>
+          </div>
+          {credit && credit.limit > 0 && (
+            <p style={{ color: COLORS.textMuted }} className="text-xs" data-testid="eleven-credit">
+              Characters left this period: {(credit.limit - credit.used).toLocaleString("en-US")} of {credit.limit.toLocaleString("en-US")}
+            </p>
+          )}
+          <button type="button" onClick={save} disabled={!key.trim() || !voiceId} data-testid="eleven-save"
+            style={{ backgroundColor: COLORS.tealSoft, color: COLORS.teal }} className="rounded-xl py-2.5 text-sm font-semibold hover:brightness-110 transition-all disabled:opacity-40">
+            {saved ? "Saved for everyone" : !voiceId ? "Load voices and pick one to save" : "Save"}
+          </button>
         </div>
       )}
     </div>

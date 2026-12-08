@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { COLORS, displayNameFor, formatDuration } from "../lib/core";
 import { HomeIcon } from "./Icon";
 import { pickerGroups } from "../lib/taskOrder";
-import { getKeys, setKeys, generatePackage, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, estimateCost, buildActivityReport } from "../lib/ai";
+import VoiceoverPanel from "./VoiceoverPanel";
+import { getKeys, setKeys, generatePackage, generateVoiceover, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, estimateCost, buildActivityReport } from "../lib/ai";
 
 // "00:14:22 - 00:14:51" -> 29. Returns null if the range can't be parsed.
 function parseTimecodeSeconds(range) {
@@ -296,7 +297,7 @@ const errorText = (e, isSupervisor) => {
   return isSupervisor && e && e.detail ? `${base}\n\nAdmin detail: ${e.detail}` : base;
 };
 
-export default function StudioScreen({ tasks, channels, workflows, aiConfig, clipPackages, onSavePackage, onSaveTranscript, onFetchTranscript, onFetchTaskPackages, isSupervisor, onBack, profiles, onCreateShortsTask, onCreateScriptTask, layoutPref, onSetLayoutPref, onSetVideoDone, onStudioBeat }) {
+export default function StudioScreen({ tasks, channels, workflows, aiConfig, clipPackages, onSavePackage, onSaveTranscript, onFetchTranscript, onFetchTaskPackages, isSupervisor, onBack, profiles, onCreateShortsTask, onCreateScriptTask, layoutPref, onSetLayoutPref, onSetVideoDone, onStudioBeat, onUpdatePackage, onUploadVoAudio }) {
   // Two layouts over the same logic: "classic" is the original two-column
   // screen; "workspace" puts the videos in a list down the left. Everything
   // underneath — generating, saving, history, regenerating — is shared, so a
@@ -452,6 +453,11 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
       country: (ch && ch.country) || null,
       event: t.event || null,
       links: t.links || [],
+      // The task form's "Extra context for Clip Studio" — it was saved on the
+      // task but never reached the prompt until now.
+      aiContext: t.aiContext || "",
+      outputType: t.outputType || "package",
+      voAngle: t.voAngle || "",
     };
   }, [taskId, tasks, channels, workflows]);
 
@@ -467,6 +473,7 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
   const [olderPackages, setOlderPackages] = useState({});
   const selectedTask = (tasks || []).find((x) => x.id === taskId);
   const selectedDone = !!(selectedTask && selectedTask.status === "done");
+  const isVoTask = !!(selectedTask && selectedTask.outputType === "voiceover");
   useEffect(() => {
     if (!taskId || !selectedDone || !onFetchTaskPackages || olderPackages[taskId]) return;
     let cancelled = false;
@@ -597,7 +604,9 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
   const scriptsOn = wantAnchorScript || wantInterviewScript || wantReactionScript;
   const noSearch = !webSearch && !scriptsOn;
 
-  const run = async (message, prior) => {
+  // A voice-over task, or a refinement of a voice-over result, uses the
+  // voice-over generator; everything else is the normal clip package.
+  const run = async (message, prior, voRun = !!(liveResult && liveResult.kind === "voiceover" && prior.length)) => {
     setBusy(true); setError(""); setViewedPkg(null); setCurrentStatus(null); setSourcesChecked(0); // a new generation is always "current"
     runStartRef.current = Date.now();
     setShowHome(false);
@@ -611,9 +620,9 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
     abortControllerRef.current = controller;
     try {
       const next = [...prior, { role: "user", content: message }];
-      const out = await generatePackage({
+      const out = await (voRun ? generateVoiceover : generatePackage)({
         history: next, apiKey: keys.anthropic, model: keys.model,
-        signal: controller.signal, wantReactionScript, noSearch,
+        signal: controller.signal, wantReactionScript: voRun ? false : wantReactionScript, noSearch,
         onStatus: (s) => {
           lastStatusAtRef.current = Date.now();
           if (s.phase === "searching") {
@@ -757,6 +766,10 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
   const generate = () => {
     if (!transcript.trim()) return;
     setLiveHistory([]);
+    if (isVoTask) {
+      run(buildVoiceoverPrompt(transcript, { ...(taskContext || {}), verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions }), [], true);
+      return;
+    }
     run(buildPrompt(transcript, { ...(taskContext || {}), verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions, wantShorts, wantMultipleVideos, wantAnchorScript, anchorScriptWordTarget, anchorScriptCustomInstructions, wantInterviewScript, wantReactionScript, reactionScriptWantOutro }), []);
   };
 
@@ -1308,6 +1321,12 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
                 </div>
               )}
 
+              {result.kind === "voiceover" && result.voiceover && (
+                <VoiceoverPanel result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""}
+                  packageId={viewedPkg ? viewedPkg.id : savedPkgId}
+                  serverPkg={(clipPackages || []).find((p) => p.id === (viewedPkg ? viewedPkg.id : savedPkgId)) || viewedPkg || null}
+                  aiConfig={aiConfig} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} />
+              )}
               {!ws && (
                 <div className="cs-glass rounded-lg px-3 py-2 cs-rise" style={{ borderColor: "rgba(242,120,75,0.4)" }}>
                   <p style={{ color: COLORS.orange }} className="text-[11px] leading-relaxed">
@@ -1930,7 +1949,7 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
     if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
   }, [ws, selectedVideoIndex, result]);
   const wordCount = transcript.trim() ? transcript.trim().split(/\s+/).length : 0;
-  const optionsSummary = [
+  const optionsSummary = isVoTask ? `Voice-over video · ${!noSearch ? "Search" : "No search"}${taskContext && taskContext.voAngle ? " · angle set" : ""}` : [
     wantMultipleVideos ? "Split" : null, wantShorts ? "Shorts" : null, !noSearch ? "Search" : "No search",
     wantAnchorScript ? "Anchor" : null, wantInterviewScript ? "Interview" : null, wantReactionScript ? "Reaction" : null,
   ].filter(Boolean).join(" · ");
@@ -2045,7 +2064,7 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
           <button onClick={() => { setOptionsOpen(false); generate(); }} disabled={!transcript.trim() || missingKey} data-testid="ws-generate"
             style={{ ...wsBtn, background: COLORS.teal, color: "#04211D", borderColor: COLORS.teal, fontWeight: 700, padding: "0 20px", opacity: (!transcript.trim() || missingKey) ? 0.4 : 1 }}
             className="disabled:cursor-not-allowed">
-            {liveResult ? "Generate again" : "Generate package"}
+            {liveResult ? "Generate again" : isVoTask ? "Generate voice-over video" : "Generate package"}
           </button>
         )}
         {onSetLayoutPref && (
@@ -2329,7 +2348,7 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
                   <div className="flex flex-wrap gap-2 mt-auto">
                     <button onClick={() => { setOptionsOpen(false); generate(); }} disabled={!transcript.trim() || missingKey} data-testid="ws-home-generate"
                       style={{ ...wsBtn, background: COLORS.teal, color: "#04211D", borderColor: COLORS.teal, fontWeight: 700, opacity: (!transcript.trim() || missingKey) ? 0.4 : 1 }}
-                      className="disabled:cursor-not-allowed">Generate package</button>
+                      className="disabled:cursor-not-allowed">{isVoTask ? "Generate voice-over video" : "Generate package"}</button>
                     <button onClick={() => setOptionsOpen(true)} style={wsBtn}>Change options</button>
                   </div>
                   {!transcript.trim() && <p style={{ color: WS.muted }} className="text-xs">Add a transcript first.</p>}
@@ -2547,7 +2566,7 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
             <button onClick={generate} disabled={busy || !transcript.trim() || missingKey}
               style={{ color: COLORS.teal, opacity: (busy || !transcript.trim() || missingKey) ? 0.4 : 1 }}
               className="cs-glass cs-glass-hover cs-spring w-full rounded-xl py-3.5 text-sm font-bold disabled:cursor-not-allowed mt-2">
-              {busy ? "Working…" : "Generate package"}
+              {busy ? "Working…" : isVoTask ? "Generate voice-over video" : "Generate package"}
             </button>
           </div>
 

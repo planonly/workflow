@@ -1,0 +1,124 @@
+// Turns a generated voice-over video into a running order the editor can cut
+// from: every block with its length, where it sits on the edit, and — for
+// source clips — where to find it in the source. Pure functions, no React.
+
+import { cleanTranscript } from "./ai";
+
+const WORDS_PER_SEC = 2.5;
+const MARK = /\[(\d{2}:\d{2}:\d{2})-(\d{2}:\d{2}:\d{2})\]/g;
+
+export const toSec = (hms) => {
+  const m = (hms || "").match(/^(\d{1,2}):(\d{2}):(\d{2})$/);
+  return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : null;
+};
+export function parseRange(tc) {
+  const m = (tc || "").match(/(\d{1,2}:\d{2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2}:\d{2})/);
+  if (!m) return null;
+  const a = toSec(m[1]), b = toSec(m[2]);
+  return a != null && b != null && b > a ? [a, b] : null;
+}
+// 0:45, 3:13, 1:02:05
+export function clock(sec) {
+  const s = Math.max(0, Math.round(sec || 0));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
+}
+// 00:28:05 as the source's own timecode
+export const srcClock = (sec) => [Math.floor(sec / 3600), Math.floor((sec % 3600) / 60), sec % 60].map((n) => String(n).padStart(2, "0")).join(":");
+// "31s", "1m 04s"
+export function len(sec) {
+  const s = Math.max(0, Math.round(sec || 0));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+}
+export const words = (t) => (t || "").trim().split(/\s+/).filter(Boolean).length;
+
+// Short fingerprint of a script, so audio made from an older wording is spotted.
+export function textHash(t) {
+  let h = 5381;
+  const s = (t || "").trim();
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+// A searchable version of the transcript: lowercase letters and digits with
+// single spaces, timestamps dropped, and a map back to the real positions —
+// so a phrase still matches when the model's punctuation or spacing differs.
+function index(text) {
+  const norm = [];
+  const pos = [];
+  let lastSpace = true;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "[" && /^\[\d{2}:\d{2}:\d{2}-\d{2}:\d{2}:\d{2}\]/.test(text.slice(i, i + 19))) { i += 18; continue; }
+    const c = text[i].toLowerCase();
+    if (/[a-z0-9]/.test(c)) { norm.push(c); pos.push(i); lastSpace = false; }
+    else if (!lastSpace && c !== "'" && c !== "’") { norm.push(" "); pos.push(i); lastSpace = true; }
+  }
+  return { norm: norm.join(""), pos };
+}
+const normPhrase = (p) => index(p || "").norm.trim();
+
+function blockAt(text, idx) {
+  let last = null;
+  MARK.lastIndex = 0;
+  let m;
+  while ((m = MARK.exec(text)) && m.index <= idx) last = m;
+  return last ? { start: toSec(last[1]), end: toSec(last[2]) } : null;
+}
+
+// Where a clip is in the source, and how long it runs.
+export function locateClip(transcript, clip) {
+  const text = transcript || "";
+  const ix = index(text);
+  const a = normPhrase(clip.startsWith), b = normPhrase(clip.endsWith);
+  const ai = a ? ix.norm.indexOf(a) : -1;
+  const bi = b && ai !== -1 ? ix.norm.indexOf(b, ai) : -1;
+  const model = parseRange(clip.timecode);
+  if (ai !== -1 && bi !== -1) {
+    const spoken = ix.norm.slice(ai, bi + b.length);
+    const startAt = ix.pos[ai], endAt = ix.pos[Math.min(bi + b.length - 1, ix.pos.length - 1)];
+    const s = blockAt(text, startAt), e = blockAt(text, endAt);
+    const seconds = Math.max(1, Math.round(words(spoken) / WORDS_PER_SEC));
+    return { found: true, seconds, sourceIn: s ? s.start : model ? model[0] : null, sourceOut: e ? e.end : model ? model[1] : null };
+  }
+  return {
+    found: false,
+    seconds: model ? model[1] - model[0] : Math.max(1, Math.round(words(clip.quote) / WORDS_PER_SEC)),
+    sourceIn: model ? model[0] : null, sourceOut: model ? model[1] : null,
+  };
+}
+
+// The whole running order. audio: { [blockId]: { seconds, textHash, url } };
+// edits: { [blockId]: text }; speed: the voice's speaking speed (1 = normal).
+export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed = 1 } = {}) {
+  if (!voiceover) return null;
+  const clean = cleanTranscript(transcript || "");
+  const items = [];
+  const co = voiceover.coldOpen;
+  if (co && (co.startsWith || co.quote)) items.push({ id: "open", type: "open", label: "Cold open", ...co, ...locateClip(clean, co) });
+  let n = { vo: 0, clip: 0 };
+  (voiceover.blocks || []).forEach((b) => {
+    if (b.type === "clip") {
+      n.clip += 1;
+      items.push({ ...b, number: n.clip, ...locateClip(clean, b) });
+    } else {
+      n.vo += 1;
+      const text = edits[b.id] != null ? edits[b.id] : b.text;
+      const au = audio[b.id] || null;
+      const stale = !!(au && au.textHash !== textHash(text));
+      const estimate = Math.max(1, Math.round(words(text) / WORDS_PER_SEC / (speed || 1)));
+      items.push({ ...b, number: n.vo, text, edited: edits[b.id] != null && edits[b.id] !== b.text, audio: au, stale,
+        seconds: au && !stale && au.seconds ? au.seconds : estimate, estimated: !(au && !stale && au.seconds) });
+    }
+  });
+  let at = 0;
+  items.forEach((it) => { it.at = at; at += it.seconds; });
+  const vo = items.filter((i) => i.type === "vo");
+  const voSeconds = vo.reduce((s, i) => s + i.seconds, 0);
+  return {
+    items, total: at, voSeconds, clipSeconds: at - voSeconds,
+    voShare: at ? Math.round((voSeconds / at) * 100) : 0,
+    voCount: vo.length, withAudio: vo.filter((i) => i.audio && !i.stale).length,
+    hasTimecodes: /\[\d{2}:\d{2}:\d{2}-\d{2}:\d{2}:\d{2}\]/.test(clean),
+    otherClips: (voiceover.otherClips || []).filter((o) => o && o.what),
+  };
+}

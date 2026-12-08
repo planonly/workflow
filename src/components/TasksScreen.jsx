@@ -91,6 +91,7 @@ function chipsFor(task, act, due) {
   const lv = act.live;
   if (lv) out.push({ key: "live", tone: lv.paused ? "orange" : "teal", text: `${lv.paused ? "Paused" : "Being edited"} · step ${lv.stepIndex} of ${lv.stepCount}` });
   if (task.taskType === "record") out.push({ key: "script", tone: "violet", text: task.recordingLink ? "Script · recorded" : "Script" });
+  if (task.outputType === "voiceover") out.push({ key: "vo", tone: "teal", text: "Voice-over video" });
   if (act.pkg && !lv && task.status !== "done") out.push({ key: "pkg", tone: "violet", text: "Package ready" });
   if (act.posted > 0) out.push({ key: "posted", tone: "grey", text: `${act.posted} posted` });
   if (due) out.push({ key: "due", tone: due.tone, text: due.text });
@@ -795,7 +796,7 @@ function TaskDetail({ task, act, due, rank, profiles, channels, teamMembers, wor
               {dlStatusEl}
             </div>
             <div style={box} className={stepCard} data-testid="step-studio">
-              <SectionLabel>2 · Titles and descriptions</SectionLabel>
+              <SectionLabel>{task.outputType === "voiceover" ? "2 · Voice-over script and audio" : "2 · Titles and descriptions"}</SectionLabel>
               <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">{act.pkg ? "Package ready" : "No package yet"}</span>
               <span style={{ color: COLORS.textMuted }} className="text-xs">{act.pkg ? pkgText : "Add the transcript in Clip Studio to generate one."}</span>
               <StudioLink task={task} style={TONE.violet} className="mt-auto min-h-[44px] rounded-xl text-[13px] font-bold inline-flex items-center justify-center hover:brightness-110 transition-all" />
@@ -1096,6 +1097,10 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
   const [imageErr, setImageErr] = useState("");
   const MAX_NOTE_IMAGES = 6;
   const [aiContext, setAiContext] = useState(initial?.aiContext || "");
+  // What Clip Studio makes for this task: the usual clip package, or a
+  // voice-over video (cold open, our narration, source clips in between).
+  const [outputType, setOutputType] = useState(initial?.outputType === "voiceover" ? "voiceover" : "package");
+  const [voAngle, setVoAngle] = useState(initial?.voAngle || "");
   const [originalLink, setOriginalLink] = useState(initial?.originalLink || "");
   const [assignedToUid, setAssignedToUid] = useState(initial?.assignedToUid || "");
   const [channelId, setChannelId] = useState(initial?.channelId || (channels[0] ? channels[0].id : ""));
@@ -1188,6 +1193,7 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
       // at least the first photo instead of nothing.
       editorNoteImage: editorNoteImages[0] || null,
       aiContext: aiContext.trim(), assignedToUid,
+      outputType, voAngle: outputType === "voiceover" ? voAngle.trim() : "",
       originalLink: originalLink.trim(),
       channelId, dueDate: dueDate || null,
       links: [...links, ...pending],
@@ -1222,6 +1228,28 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
         style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }}
         className="rounded-xl border px-4 py-2.5 text-sm outline-none focus:ring-2" />
           </label>
+          <div role="radiogroup" aria-label="What should Clip Studio make?" className="flex flex-col gap-2" data-testid="form-output">
+            {lbl("What should Clip Studio make?")}
+            <div className="grid gap-2.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
+              {[["package", "Clip package", "Cut the source into videos, with titles, thumbnail text and shorts."],
+                ["voiceover", "Voice-over video", "A cold open from the source, then our own voice-over with source clips in between."]].map(([val, name, desc]) => (
+                <button key={val} type="button" role="radio" aria-checked={outputType === val} onClick={() => setOutputType(val)} data-testid={`form-output-${val}`}
+                  style={{ backgroundColor: outputType === val ? "rgba(45,212,196,0.10)" : COLORS.bg, borderColor: outputType === val ? COLORS.teal : COLORS.border }}
+                  className="rounded-xl border p-3.5 text-left flex flex-col gap-1">
+                  <span style={{ color: outputType === val ? COLORS.teal : COLORS.textPrimary }} className="text-[15px] font-bold">{name}</span>
+                  <span style={{ color: COLORS.textMuted }} className="text-[13px] leading-snug">{desc}</span>
+                </button>
+              ))}
+            </div>
+            {outputType === "voiceover" && (
+              <label className="flex flex-col gap-1.5">{lbl("Angle for the voice-over", " (optional)")}
+                <input value={voAngle} onChange={(e) => setVoAngle(e.target.value)} data-testid="form-vo-angle"
+                  placeholder="For example: focus on the funding cut, not the procedural fight"
+                  style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }}
+                  className="rounded-xl border px-4 py-2.5 text-sm outline-none focus:ring-2" />
+              </label>
+            )}
+          </div>
           <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
             <label className="flex flex-col gap-1.5 min-w-0">{lbl("Assign to")}
       <select data-testid="form-assignee" value={assignedToUid} onChange={(e) => setAssignedToUid(e.target.value)}
