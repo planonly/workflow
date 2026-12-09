@@ -72,7 +72,8 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
   const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed }), [vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), speed]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan) return null;
   const items = plan.items;
-  const sel = items.find((i) => i.id === selected) || items.find((i) => i.type === "clip") || items[0];
+  const selGfx = plan.graphics.find((g) => g.id === selected) || null;
+  const sel = (selGfx && items.find((i) => i.id === selGfx.blockId)) || items.find((i) => i.id === selected) || items.find((i) => i.type === "clip") || items[0];
   const pending = items.filter((i) => i.type === "vo" && (!i.audio || i.stale));
   const pendingChars = pending.reduce((s, i) => s + (i.text || "").length, 0);
   const ready = !!(cfg.elevenKey && cfg.elevenVoiceId);
@@ -288,34 +289,6 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
     </div>
   );
 
-  // Timeline: four tracks on one time scale. Every block takes its share of
-  // the width by length; the other tracks leave a gap there.
-  // Every block is placed by its own start time and length, so a block on one
-  // track always sits exactly over the same stretch on the others.
-  const span = Math.max(1, plan.total);
-  const place = (at, seconds) => ({ position: "absolute", top: 0, bottom: 0, left: `calc(${(at / span) * 100}% + 1px)`, width: `calc(${(Math.max(0.5, seconds) / span) * 100}% - 2px)` });
-  const cell = (it, on, content) => {
-    if (!on) return null;
-    const at = content.at != null ? content.at : it.at;
-    const seconds = content.seconds != null ? content.seconds : it.seconds;
-    const key = content.key || it.id;
-    const active = content.selectId ? selected === content.selectId : sel && sel.id === it.id;
-    return (
-      <button key={key} type="button" onClick={() => setSelected(content.selectId || it.id)} aria-label={`${content.text || nameOf(it)}, ${clock(at)}, ${len(seconds)}`} aria-pressed={!!active} title={content.text}
-        style={{ ...place(at, seconds), ...content.style, outline: active ? `2px solid ${COLORS.textPrimary}` : "none", outlineOffset: 1 }}
-        className="min-w-0 px-2 rounded-md text-xs font-semibold text-left truncate overflow-hidden" data-testid={content.testid}>{content.text}</button>
-    );
-  };
-  const ruler = [];
-  const step = plan.total > 1200 ? 120 : 60;
-  for (let s = 0; s < plan.total; s += step) ruler.push({ s, w: Math.min(step, plan.total - s) });
-  const tracks = [
-    ...(plan.graphics.length ? [["V3", "Animations", (it) => it.type === "vo" ? (it.graphics || []).map((g) => cell(it, true, { key: g.id, at: g.at, seconds: g.seconds, selectId: it.id, style: { backgroundColor: GFX.solid, color: GFX.ink }, text: gfxName(g), testid: `tl-gfx-${g.id}` })) : null]] : []),
-    ["V2", "Visuals over VO", (it) => cell(it, it.type === "vo" && !!it.visuals, { style: { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px solid ${TONE.vis.solid}` }, text: it.visuals, testid: `tl-vis-${it.id}` })],
-    ["V1", "Source video", (it) => cell(it, it.type !== "vo", { style: { backgroundColor: TONE[it.type].solid, color: TONE[it.type].ink }, text: nameOf(it), testid: `tl-v1-${it.id}` })],
-    ["A1", "Voice-over", (it) => cell(it, it.type === "vo", { style: it.estimated ? { backgroundColor: "rgba(45,212,196,0.08)", color: TONE.vo.text, border: `1px dashed ${TONE.vo.solid}` } : { backgroundColor: TONE.vo.solid, color: TONE.vo.ink }, text: `VO ${it.number} · ${it.estimated ? "~" : ""}${len(it.seconds)}`, testid: `tl-a1-${it.id}` })],
-    ["A2", "Source audio", (it) => cell(it, it.type !== "vo", { style: { backgroundColor: "rgba(167,139,250,0.28)", color: TONE.clip.text }, text: "Source audio", testid: `tl-a2-${it.id}` })],
-  ];
   const prev = sel ? items[items.indexOf(sel) - 1] : null;
   const next = sel ? items[items.indexOf(sel) + 1] : null;
   const timelineView = (
@@ -326,28 +299,17 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
         ))}
         <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, border: `1px dashed ${TONE.vo.solid}` }} />Voice-over with no audio yet (length estimated)</span>
       </div>
-      <div style={{ borderColor: COLORS.border, backgroundColor: "#0E1014" }} className="rounded-2xl border overflow-x-auto">
-        <div style={{ minWidth: Math.max(900, items.length * 70) }} className="flex flex-col">
-          <div style={{ borderColor: COLORS.border }} className="flex border-b">
-            <span style={{ borderColor: COLORS.border, color: COLORS.textMuted }} className="w-[110px] shrink-0 px-3 py-2 text-[11px] border-r">Time</span>
-            <div className="flex-1 flex">
-              <div className="relative flex-1 h-8">
-                {ruler.map((r) => <span key={r.s} style={{ ...place(r.s, r.w), left: `${(r.s / span) * 100}%`, width: `${(r.w / span) * 100}%`, borderColor: COLORS.border, color: COLORS.textMuted, fontVariantNumeric: "tabular-nums" }} className="px-1.5 py-2 text-[11px] border-l">{clock(r.s)}</span>)}
-              </div>
-            </div>
+      <Tracks plan={plan} selectedId={selGfx ? selGfx.id : sel && sel.id} onSelect={setSelected} />
+      {selGfx && (
+        <div style={{ ...box, borderColor: GFX.solid }} className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-3" data-testid="tl-selected-gfx">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Chip kind="gfx">{gfxName(selGfx)}</Chip>
+            <span style={{ color: COLORS.textMuted }} className="text-[13px]">Over {nameOf(sel)} · {clock(selGfx.at)} to {clock(selGfx.at + selGfx.seconds)}</span>
           </div>
-          {tracks.map(([code, name, render]) => (
-            <div key={code} style={{ borderColor: "#1C2028" }} className="flex border-b" data-testid={`tl-track-${code}`}>
-              <div style={{ borderColor: COLORS.border }} className="w-[110px] shrink-0 px-3 py-2 border-r flex flex-col justify-center">
-                <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-bold">{code}</span>
-                <span style={{ color: COLORS.textMuted }} className="text-[11px]">{name}</span>
-              </div>
-              <div className="flex-1 py-2"><div className="relative h-10">{items.map(render)}</div></div>
-            </div>
-          ))}
+          <MotionCard g={selGfx} />
         </div>
-      </div>
-      {sel && (
+      )}
+      {sel && !selGfx && (
         <div className="flex flex-wrap gap-4" data-testid="tl-selected">
           <div style={{ ...box, borderColor: TONE[sel.type].solid, flex: "999 1 440px" }} className="min-w-0 rounded-2xl border p-4 sm:p-5 flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -388,5 +350,145 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
       {header}
       {view === "timeline" ? timelineView : packageView}
     </section>
+  );
+}
+
+
+// The edit as tracks on one time scale. Zoomable; labels shrink to fit their
+// block; the selected stretch is highlighted down every track.
+const ZOOMS = [["fit", 1, "Fit"], ["2x", 2, "2×"], ["4x", 4, "4×"]];
+const HEAD = 124;
+function Tracks({ plan, selectedId, onSelect }) {
+  const items = plan.items;
+  const [zoom, setZoomState] = useState(() => { try { return Number(localStorage.getItem("vo-zoom")) || 1; } catch (e) { return 1; } });
+  const setZoom = (z) => { setZoomState(z); try { localStorage.setItem("vo-zoom", String(z)); } catch (e) { /* ignore */ } };
+  const boxRef = useRef(null);
+  const [width, setWidth] = useState(1000);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth || 1000);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const total = Math.max(1, plan.total);
+  const lane = Math.max(640, width - HEAD - 2) * zoom;
+  const pps = lane / total;
+  const x = (sec) => sec * pps;
+
+  // Ruler: minor ticks at least ~22px apart, labels at least ~80px apart.
+  const minor = [1, 2, 5, 10, 15, 30, 60].find((s) => s * pps >= 22) || 60;
+  const major = [5, 10, 15, 30, 60, 120, 300].find((s) => s * pps >= 80 && s % minor === 0) || 300;
+  const ticks = [];
+  for (let s = 0; s <= total; s += minor) ticks.push({ s, major: s % major === 0 });
+
+  const selItem = items.find((i) => i.id === selectedId);
+  const selG = plan.graphics.find((g) => g.id === selectedId);
+  const band = selG ? { at: selG.at, seconds: selG.seconds } : selItem ? { at: selItem.at, seconds: selItem.seconds } : null;
+
+  const block = ({ key, at, seconds, id, title, short, sub, style, testid }) => {
+    const w = Math.max(3, x(seconds) - 3);
+    const mode = w >= 96 ? "full" : w >= 40 ? "short" : "none";
+    const active = selectedId === id;
+    return (
+      <button key={key} type="button" onClick={() => onSelect(id)} title={`${title} · ${clock(at)}–${clock(at + seconds)} (${len(seconds)})`}
+        aria-label={`${title}, ${clock(at)} to ${clock(at + seconds)}`} aria-pressed={active} data-testid={testid}
+        style={{ position: "absolute", top: 0, bottom: 0, left: x(at) + 1.5, width: w, ...style, boxShadow: active ? `0 0 0 2px ${COLORS.textPrimary}` : "none" }}
+        className="rounded-md text-left overflow-hidden px-2 flex flex-col justify-center hover:brightness-110 transition-[filter]">
+        {mode === "full" && <React.Fragment>
+          <span className="text-[13px] font-bold truncate leading-tight">{title}</span>
+          {sub && <span className="text-[11px] font-medium truncate leading-tight opacity-75 mt-0.5" style={{ fontVariantNumeric: "tabular-nums" }}>{sub}</span>}
+        </React.Fragment>}
+        {mode === "short" && <span className="text-[12px] font-bold truncate">{short}</span>}
+      </button>
+    );
+  };
+
+  const voStyle = (it) => it.estimated
+    ? { backgroundColor: "rgba(45,212,196,0.08)", color: TONE.vo.text, border: `1px dashed ${TONE.vo.solid}` }
+    : { backgroundColor: TONE.vo.solid, color: TONE.vo.ink };
+  const tracks = [
+    ...(plan.graphics.length ? [["V3", "Animations", plan.graphics.map((g) => block({ key: g.id, id: g.id, at: g.at, seconds: g.seconds,
+      title: gfxName(g), short: ({ map: "Map", number: "Number", bars: "Chart", timeline: "Timeline" })[g.kind] || "Anim.", sub: len(g.seconds),
+      style: { backgroundColor: GFX.solid, color: GFX.ink }, testid: `tl-gfx-${g.id}` }))]] : []),
+    ["V2", "Visuals over VO", items.filter((it) => it.type === "vo" && it.visuals).map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
+      title: it.visuals, short: "Visuals", sub: `Over VO ${it.number}`,
+      style: { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px solid ${TONE.vis.border}` }, testid: `tl-vis-${it.id}` }))],
+    ["V1", "Source video", items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
+      title: it.speaker || nameOf(it), short: it.type === "open" ? "Open" : `Clip ${it.number}`,
+      sub: `${it.type === "open" ? "Cold open" : `Clip ${it.number}`} · ${len(it.seconds)}${it.sourceIn != null ? ` · from ${srcClock(it.sourceIn)}` : ""}${it.found === false ? " · not found" : ""}`,
+      style: { backgroundColor: TONE[it.type].solid, color: TONE[it.type].ink }, testid: `tl-v1-${it.id}` }))],
+    ["A1", "Voice-over", items.filter((it) => it.type === "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
+      title: `VO ${it.number}${it.label ? ` · ${it.label}` : ""}`, short: `VO ${it.number}`,
+      sub: `${it.estimated ? "~" : ""}${len(it.seconds)} · ${it.audio && !it.stale ? "audio ready" : "no audio yet"}`,
+      style: voStyle(it), testid: `tl-a1-${it.id}` }))],
+    ["A2", "Source audio", items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
+      title: it.speaker || "Source audio", short: "Audio", sub: len(it.seconds),
+      style: { backgroundColor: "rgba(167,139,250,0.22)", color: TONE.clip.text }, testid: `tl-a2-${it.id}` }))],
+  ];
+
+  // Left/right arrows step through the running order.
+  const order = items.map((i) => i.id);
+  const onKey = (e) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const cur = selG ? selG.blockId : selectedId;
+    const i = order.indexOf(cur);
+    const n = e.key === "ArrowRight" ? Math.min(order.length - 1, i + 1) : Math.max(0, i - 1);
+    if (n !== i && n >= 0) { e.preventDefault(); onSelect(order[n]); }
+  };
+  // keep the selected block in view when zoomed in
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el || !band || zoom === 1) return;
+    const left = HEAD + x(band.at), right = HEAD + x(band.at + band.seconds);
+    if (left < el.scrollLeft + HEAD || right > el.scrollLeft + el.clientWidth) el.scrollTo({ left: Math.max(0, left - HEAD - 40), behavior: "smooth" });
+  }, [selectedId, zoom]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rowBg = "#0E1014";
+  const grid = ticks.map((t) => <span key={t.s} aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, left: x(t.s), width: 1, backgroundColor: t.major ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.025)" }} />);
+  const bandEl = band && <span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, left: x(band.at), width: x(band.seconds), backgroundColor: "rgba(255,255,255,0.045)", borderLeft: "1px solid rgba(255,255,255,0.25)", borderRight: "1px solid rgba(255,255,255,0.25)" }} />;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span style={{ color: COLORS.textMuted }} className="text-xs">Click a block for details. Use ← → to step through.</span>
+        <div role="group" aria-label="Zoom" style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border }} className="inline-flex rounded-lg border p-0.5">
+          {ZOOMS.map(([k, z, l]) => (
+            <button key={k} type="button" onClick={() => setZoom(z)} aria-pressed={zoom === z} data-testid={`tl-zoom-${k}`}
+              style={zoom === z ? { backgroundColor: "#262B35", color: COLORS.textPrimary } : { color: COLORS.textMuted }}
+              className="px-3 py-1.5 rounded-md text-xs font-bold">{l}</button>
+          ))}
+        </div>
+      </div>
+      <div ref={boxRef} tabIndex={0} onKeyDown={onKey} style={{ borderColor: COLORS.border, backgroundColor: rowBg }} className="rounded-2xl border overflow-x-auto outline-none focus-visible:ring-2" data-testid="tl-scroller">
+        <div style={{ width: HEAD + lane }} className="flex flex-col">
+          <div style={{ borderColor: COLORS.border }} className="flex border-b">
+            <span style={{ width: HEAD, backgroundColor: rowBg, borderColor: COLORS.border, color: COLORS.textMuted }} className="sticky left-0 z-20 shrink-0 px-3 py-2 text-[11px] border-r">Time</span>
+            <div className="relative h-8" style={{ width: lane }}>
+              {ticks.map((t) => (
+                <span key={t.s} aria-hidden={!t.major} style={{ position: "absolute", left: x(t.s), bottom: 0, height: t.major ? 12 : 6, width: 1, backgroundColor: t.major ? "#4A5160" : "#2A2F39" }} />
+              ))}
+              {ticks.filter((t) => t.major).map((t) => (
+                <span key={`l${t.s}`} style={{ position: "absolute", left: x(t.s) + 4, top: 6, color: COLORS.textMuted, fontVariantNumeric: "tabular-nums" }} className="text-[11px]">{clock(t.s)}</span>
+              ))}
+            </div>
+          </div>
+          {tracks.map(([code, name, blocks]) => (
+            <div key={code} style={{ borderColor: "#1C2028" }} className="flex border-b last:border-b-0" data-testid={`tl-track-${code}`}>
+              <div style={{ width: HEAD, backgroundColor: rowBg, borderColor: COLORS.border }} className="sticky left-0 z-20 shrink-0 px-3 py-2 border-r flex flex-col justify-center">
+                <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-bold">{code}</span>
+                <span style={{ color: COLORS.textMuted }} className="text-[11px] leading-tight">{name}</span>
+              </div>
+              <div className="relative py-2" style={{ width: lane }}>
+                <div className="absolute inset-0">{grid}{bandEl}</div>
+                <div className="relative h-12">{blocks}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }

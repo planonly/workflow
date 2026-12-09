@@ -261,10 +261,11 @@ export async function prepareMap(spec) {
     // a lone city or a tiny country: frame a sensible area around it
     const [[a, b], [c, d]] = d3.geoBounds(fc);
     const spanX = Math.abs(c - a), spanY = Math.abs(d - b);
-    const minSpan = region === "us" ? 0 : 14;
+    const minSpan = region === "us" ? 0 : 9;
     if (spanX < minSpan && spanY < minSpan) {
       const cx = (a + c) / 2, cy = (b + d) / 2, h = minSpan / 2;
-      fc = { type: "Feature", geometry: { type: "Polygon", coordinates: [[[cx - h, cy - h * 0.6], [cx + h, cy - h * 0.6], [cx + h, cy + h * 0.6], [cx - h, cy + h * 0.6], [cx - h, cy - h * 0.6]]] } };
+      // corners as points: a small polygon's winding would make d3 read it as the whole globe minus the box
+      fc = { type: "Feature", geometry: { type: "MultiPoint", coordinates: [[cx - h, cy - h * 0.6], [cx + h, cy - h * 0.6], [cx + h, cy + h * 0.6], [cx - h, cy + h * 0.6]] } };
     }
     if (region === "us") projection.fitExtent(frame, { type: "FeatureCollection", features });
     else if (spanX > 150) {
@@ -273,7 +274,7 @@ export async function prepareMap(spec) {
     } else {
       projection.fitExtent(frame, fc);
       // zoom out a little around the frame's centre so neighbours show
-      const k = 0.72, cx = (frame[0][0] + frame[1][0]) / 2, cy = (frame[0][1] + frame[1][1]) / 2;
+      const k = spanX < 9 && spanY < 9 ? 0.9 : 0.75, cx = (frame[0][0] + frame[1][0]) / 2, cy = (frame[0][1] + frame[1][1]) / 2;
       const [tx, ty] = projection.translate();
       projection.scale(projection.scale() * k).translate([cx + (tx - cx) * k, cy + (ty - cy) * k]);
     }

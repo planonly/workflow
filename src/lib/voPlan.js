@@ -140,6 +140,12 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
       const seconds = Math.max(3, (to - from) * it.seconds);
       return { ...g, id: `${it.id}-g${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds, found: !!spanOf };
     });
+    // two animations on the same line play one after the other, not on top
+    it.graphics.sort((a, b) => a.at - b.at).forEach((g, i, arr) => {
+      if (i === 0) return;
+      const prev = arr[i - 1];
+      if (g.at < prev.at + prev.seconds) g.at = Math.min(prev.at + prev.seconds, it.at + it.seconds - 3);
+    });
     graphics.push(...it.graphics);
   });
   const vo = items.filter((i) => i.type === "vo");
