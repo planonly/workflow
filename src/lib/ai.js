@@ -1507,6 +1507,18 @@ WRITING THE VOICE-OVER
 FOR EACH VOICE-OVER BLOCK, ALSO SAY WHAT GOES ON SCREEN
 "visuals" tells the editor what to show while it plays: footage from the source (name the moment), a document, a map, a photo of someone mentioned, an on-screen quote. "searchTerms" follows the same rules as the thumbnail search terms in the system instructions: zero to three image or footage searches, only for what is not already in the source footage, never for someone who appears in it, never with an invented specific.
 
+ANIMATIONS OVER THE VOICE-OVER
+Where a line of narration is about a place, a number, a comparison or a sequence of events, an animation explains it better than footage. Mark those in the block's "graphics" list; the app draws each one and the editor downloads it as a video. Use them where they genuinely help, not to decorate: most videos need two to five, a short one may need none, and never more than one per sentence.
+  - "covers" is the exact sentence or sentences of this block's "text" that the animation plays over, copied character for character. The animation runs for exactly that stretch of the narration.
+  - Four kinds, and only these:
+    { "kind": "map", "covers": "", "title": "short heading", "region": "world" or "us", "highlight": ["countries (world) or US states (us), by their common English name"], "points": [ { "name": "city or site", "lat": 0, "lon": 0 } ], "arrow": { "from": "a highlighted place or point name", "to": "another" } or null, "caption": "one short line or empty" }
+    { "kind": "number", "covers": "", "value": 0, "prefix": "e.g. $ or empty", "suffix": "e.g. billion, %, troops — or empty", "label": "what the number is, in a few words", "source": "who the figure comes from" }
+    { "kind": "bars", "covers": "", "title": "", "unit": "e.g. $bn, %, votes — or empty", "items": [ { "label": "", "value": 0 } ], "source": "" }
+    { "kind": "timeline", "covers": "", "title": "", "events": [ { "date": "short date", "text": "a few words" } ] }
+  - bars: two to six items. timeline: three to six events, in order. map: highlight the one to four places the line is about; points only for cities or sites the narration names, with their real coordinates.
+  - Every figure, date and place must come from the source or be verified by search, exactly as stated. Never round a figure into something the source did not say, never invent a value to complete a chart, and give the source of every number. If you cannot verify it, leave the animation out.
+  - The text on screen is short: headings and labels of a few words, in plain English.
+
 FOR EACH CLIP
 "startsWith" and "endsWith" are the exact first and last 6 to 10 words of the stretch, copied character for character from the transcript, so the editor can find them. "quote" is the whole stretch, word for word. "speaker" is the person actually speaking — check the label against what is said, as the system instructions require. "timecode" is "HH:MM:SS - HH:MM:SS" if the transcript carries timestamps, else an empty string.
 
@@ -1524,7 +1536,7 @@ Return ONLY this JSON object. Begin your reply with { and end it with }. No code
     "angle": "one line: the story this video tells",
     "coldOpen": { "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: why this opens the video" },
     "blocks": [
-      { "type": "vo", "label": "a few words naming this block", "text": "the narration, exactly as it should be read", "visuals": "what to show while it plays", "searchTerms": [] },
+      { "type": "vo", "label": "a few words naming this block", "text": "the narration, exactly as it should be read", "visuals": "what to show while it plays", "searchTerms": [], "graphics": [] },
       { "type": "clip", "label": "a few words naming this clip", "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: what it shows" }
     ],
     "otherClips": [ { "what": "what it is and why it helps", "search": "where or how to find it" } ]

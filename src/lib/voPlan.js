@@ -30,6 +30,24 @@ export function len(sec) {
   const s = Math.max(0, Math.round(sec || 0));
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
 }
+// Where an animation sits inside a voice-over block: the share of the block's
+// words before and through the line it covers. Null when the line isn't found.
+const norm = (t) => (t || "").toLowerCase().replace(/[^a-z0-9$%.\s]/g, " ").replace(/\s+/g, " ").trim();
+export function coverSpan(text, covers) {
+  const all = norm(text).split(" ").filter(Boolean);
+  const want = norm(covers).split(" ").filter(Boolean);
+  if (!all.length || !want.length) return null;
+  const head = want.slice(0, Math.min(6, want.length)).join(" ");
+  for (let i = 0; i + Math.min(6, want.length) <= all.length; i++) {
+    if (all.slice(i, i + Math.min(6, want.length)).join(" ") === head) {
+      const end = Math.min(all.length, i + want.length);
+      return { from: i / all.length, to: end / all.length };
+    }
+  }
+  return null;
+}
+const GRAPHIC_KINDS = ["map", "number", "bars", "timeline"];
+
 export const words = (t) => (t || "").trim().split(/\s+/).filter(Boolean).length;
 
 // Short fingerprint of a script, so audio made from an older wording is spotted.
@@ -112,6 +130,18 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   });
   let at = 0;
   items.forEach((it) => { it.at = at; at += it.seconds; });
+  // Animations: each one placed over the line of narration it covers.
+  const graphics = [];
+  items.forEach((it) => {
+    if (it.type !== "vo") return;
+    it.graphics = (Array.isArray(it.graphics) ? it.graphics : []).filter((g) => g && GRAPHIC_KINDS.includes(g.kind)).map((g, i) => {
+      const spanOf = coverSpan(it.text, g.covers);
+      const from = spanOf ? spanOf.from : 0, to = spanOf ? spanOf.to : 1;
+      const seconds = Math.max(3, (to - from) * it.seconds);
+      return { ...g, id: `${it.id}-g${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds, found: !!spanOf };
+    });
+    graphics.push(...it.graphics);
+  });
   const vo = items.filter((i) => i.type === "vo");
   const voSeconds = vo.reduce((s, i) => s + i.seconds, 0);
   return {
@@ -119,6 +149,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     voShare: at ? Math.round((voSeconds / at) * 100) : 0,
     voCount: vo.length, withAudio: vo.filter((i) => i.audio && !i.stale).length,
     hasTimecodes: /\[\d{2}:\d{2}:\d{2}-\d{2}:\d{2}:\d{2}\]/.test(clean),
+    graphics,
     otherClips: (voiceover.otherClips || []).filter((o) => o && o.what),
   };
 }

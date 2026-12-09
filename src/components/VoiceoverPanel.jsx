@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
 import { buildPlan, clock, srcClock, len, textHash, words } from "../lib/voPlan";
 import { speak, audioSeconds } from "../lib/eleven";
+import MotionCard, { GFX, gfxName } from "./MotionCard";
 
 // The voice-over video Clip Studio wrote: a cold open, narration blocks and
 // source clips, shown as a running order (Package) or as edit tracks
@@ -13,6 +14,7 @@ const TONE = {
   open: { solid: "#F2784B", soft: "rgba(242,120,75,0.16)", text: "#F7A27F", ink: "#2A1200", border: "#7A3A22" },
   vo: { solid: "#2DD4C4", soft: "rgba(45,212,196,0.16)", text: "#2DD4C4", ink: "#04211D", border: "#1F5F59" },
   clip: { solid: "#A78BFA", soft: "rgba(167,139,250,0.18)", text: "#C9B8FB", ink: "#14101F", border: "#4C3F78" },
+  gfx: GFX,
   vis: { solid: "#60A5FA", soft: "rgba(96,165,250,0.16)", text: "#93C5FD", ink: "#06182E", border: "#2F5687" },
 };
 const nameOf = (it) => (it.type === "open" ? "Cold open" : it.type === "vo" ? `Voice-over ${it.number}` : `Source clip ${it.number}`);
@@ -238,6 +240,12 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
             )}
           </div>
         )}
+        {(it.graphics || []).length > 0 && (
+          <div className="flex flex-col gap-2" data-testid={`vo-gfx-${it.id}`}>
+            <Label color={GFX.text}>Animation{it.graphics.length > 1 ? "s" : ""} over this voice-over</Label>
+            {it.graphics.map((g) => <MotionCard key={g.id} g={g} />)}
+          </div>
+        )}
       </div>
     );
   };
@@ -282,19 +290,27 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
 
   // Timeline: four tracks on one time scale. Every block takes its share of
   // the width by length; the other tracks leave a gap there.
+  // Every block is placed by its own start time and length, so a block on one
+  // track always sits exactly over the same stretch on the others.
+  const span = Math.max(1, plan.total);
+  const place = (at, seconds) => ({ position: "absolute", top: 0, bottom: 0, left: `calc(${(at / span) * 100}% + 1px)`, width: `calc(${(Math.max(0.5, seconds) / span) * 100}% - 2px)` });
   const cell = (it, on, content) => {
-    const grow = { flex: `${Math.max(1, it.seconds)} 1 0` };
-    if (!on) return <span key={it.id} style={grow} className="min-w-0" />;
+    if (!on) return null;
+    const at = content.at != null ? content.at : it.at;
+    const seconds = content.seconds != null ? content.seconds : it.seconds;
+    const key = content.key || it.id;
+    const active = content.selectId ? selected === content.selectId : sel && sel.id === it.id;
     return (
-      <button key={it.id} type="button" onClick={() => setSelected(it.id)} aria-label={`${nameOf(it)}, ${clock(it.at)}, ${len(it.seconds)}`} aria-pressed={sel && sel.id === it.id}
-        style={{ ...grow, ...content.style, outline: sel && sel.id === it.id ? `2px solid ${COLORS.textPrimary}` : "none", outlineOffset: 1 }}
-        className="min-w-0 h-10 px-2 rounded-md text-xs font-semibold text-left truncate" data-testid={content.testid}>{content.text}</button>
+      <button key={key} type="button" onClick={() => setSelected(content.selectId || it.id)} aria-label={`${content.text || nameOf(it)}, ${clock(at)}, ${len(seconds)}`} aria-pressed={!!active} title={content.text}
+        style={{ ...place(at, seconds), ...content.style, outline: active ? `2px solid ${COLORS.textPrimary}` : "none", outlineOffset: 1 }}
+        className="min-w-0 px-2 rounded-md text-xs font-semibold text-left truncate overflow-hidden" data-testid={content.testid}>{content.text}</button>
     );
   };
   const ruler = [];
   const step = plan.total > 1200 ? 120 : 60;
   for (let s = 0; s < plan.total; s += step) ruler.push({ s, w: Math.min(step, plan.total - s) });
   const tracks = [
+    ...(plan.graphics.length ? [["V3", "Animations", (it) => it.type === "vo" ? (it.graphics || []).map((g) => cell(it, true, { key: g.id, at: g.at, seconds: g.seconds, selectId: it.id, style: { backgroundColor: GFX.solid, color: GFX.ink }, text: gfxName(g), testid: `tl-gfx-${g.id}` })) : null]] : []),
     ["V2", "Visuals over VO", (it) => cell(it, it.type === "vo" && !!it.visuals, { style: { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px solid ${TONE.vis.solid}` }, text: it.visuals, testid: `tl-vis-${it.id}` })],
     ["V1", "Source video", (it) => cell(it, it.type !== "vo", { style: { backgroundColor: TONE[it.type].solid, color: TONE[it.type].ink }, text: nameOf(it), testid: `tl-v1-${it.id}` })],
     ["A1", "Voice-over", (it) => cell(it, it.type === "vo", { style: it.estimated ? { backgroundColor: "rgba(45,212,196,0.08)", color: TONE.vo.text, border: `1px dashed ${TONE.vo.solid}` } : { backgroundColor: TONE.vo.solid, color: TONE.vo.ink }, text: `VO ${it.number} · ${it.estimated ? "~" : ""}${len(it.seconds)}`, testid: `tl-a1-${it.id}` })],
@@ -305,7 +321,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
   const timelineView = (
     <div className="flex flex-col gap-4" data-testid="vo-timeline">
       <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs" style={{ color: COLORS.textMuted }}>
-        {[["open", "Cold open"], ["clip", "Source clip"], ["vo", "Voice-over"], ["vis", "Visuals"]].map(([k, l]) => (
+        {[["open", "Cold open"], ["clip", "Source clip"], ["vo", "Voice-over"], ["vis", "Visuals"], ...(plan.graphics.length ? [["gfx", "Animation"]] : [])].map(([k, l]) => (
           <span key={k} className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: TONE[k].solid }} />{l}</span>
         ))}
         <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, border: `1px dashed ${TONE.vo.solid}` }} />Voice-over with no audio yet (length estimated)</span>
@@ -315,7 +331,9 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
           <div style={{ borderColor: COLORS.border }} className="flex border-b">
             <span style={{ borderColor: COLORS.border, color: COLORS.textMuted }} className="w-[110px] shrink-0 px-3 py-2 text-[11px] border-r">Time</span>
             <div className="flex-1 flex">
-              {ruler.map((r) => <span key={r.s} style={{ flex: `${r.w} 1 0`, borderColor: COLORS.border, color: COLORS.textMuted, fontVariantNumeric: "tabular-nums" }} className="min-w-0 px-1.5 py-2 text-[11px] border-l">{clock(r.s)}</span>)}
+              <div className="relative flex-1 h-8">
+                {ruler.map((r) => <span key={r.s} style={{ ...place(r.s, r.w), left: `${(r.s / span) * 100}%`, width: `${(r.w / span) * 100}%`, borderColor: COLORS.border, color: COLORS.textMuted, fontVariantNumeric: "tabular-nums" }} className="px-1.5 py-2 text-[11px] border-l">{clock(r.s)}</span>)}
+              </div>
             </div>
           </div>
           {tracks.map(([code, name, render]) => (
@@ -324,7 +342,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
                 <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-bold">{code}</span>
                 <span style={{ color: COLORS.textMuted }} className="text-[11px]">{name}</span>
               </div>
-              <div className="flex-1 flex gap-[2px] py-2">{items.map(render)}</div>
+              <div className="flex-1 py-2"><div className="relative h-10">{items.map(render)}</div></div>
             </div>
           ))}
         </div>
