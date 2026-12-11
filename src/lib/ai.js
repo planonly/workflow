@@ -1,3 +1,4 @@
+import ICONS from "./icons.json";
 // Claude client for turning a clip transcript into a publishing package.
 //
 // The API key is held in this browser only — never committed, never synced to
@@ -1477,6 +1478,9 @@ export async function generatePackage({ history = [], apiKey, model = "claude-so
 // applies, and the prompt cache is shared); the voice-over rules and the
 // different output shape travel in the user message.
 
+// Icon names Clip Studio may use in a designed scene (drawn by src/lib/motion.js).
+const ICON_LIST = Object.keys(ICONS).join(", ");
+
 const VOICEOVER_RULES = `THIS ASSIGNMENT IS A VOICE-OVER VIDEO, NOT A CLIP PACKAGE.
 
 The source is a news video — very often another outlet's broadcast segment — and the channel is making its OWN video from it: a cold open taken straight from the source, then the channel's own narration (read by a synthetic voice) with short source clips cut in between. Every rule in the system instructions about accuracy, names, attribution, titles, thumbnail text, nameplates, description, tags and ad suitability still applies in full. Ignore the system instructions' rules about splitting into several videos, notUsed, shorts and the anchor, interview and reaction scripts — they are for a different deliverable. Return the shape at the end of this message, not the usual schema.
@@ -1519,15 +1523,46 @@ SHOTS — footage and photos only:
 ANIMATIONS (graphics) — the app draws each one and the editor downloads it as a video:
   - Use one where a sentence is about a place, a figure, a comparison, a sequence of events or a single fact worth holding on screen. Usually one per block at most; real footage of the story is better than an animation when it exists.
   - "covers" is the exact sentence or sentences of this block's "text" that the animation plays over, copied character for character. The animation runs for exactly that stretch of the narration.
-  - Five kinds, and only these:
+  - Six kinds. The first five are ready-made layouts; "scene" is one you design yourself (described below):
     { "kind": "map", "covers": "", "title": "short heading", "region": "world" or "us", "highlight": ["countries (world) or US states (us), by their common English name"], "points": [ { "name": "city or site", "lat": 0, "lon": 0 } ], "arrow": { "from": "a highlighted place or point name", "to": "another" } or null, "caption": "one short line or empty" }
     { "kind": "number", "covers": "", "value": 0, "prefix": "e.g. $ or empty", "suffix": "e.g. billion, %, troops — or empty", "label": "what the number is, in a few words", "source": "who the figure comes from" }
     { "kind": "bars", "covers": "", "title": "", "unit": "e.g. $bn, %, votes — or empty", "items": [ { "label": "", "value": 0 } ], "source": "" }
     { "kind": "timeline", "covers": "", "title": "", "events": [ { "date": "short date", "text": "a few words" } ] }
     { "kind": "card", "covers": "", "kicker": "two or three words above, e.g. THE SENTENCE", "text": "the fact itself, at most ten words, e.g. 30 years for the 2019 murder of her ex-husband", "source": "who says so, or empty" }
+    { "kind": "scene", ... } — see DESIGNING A SCENE
+  - Use a ready-made layout when it says exactly what the line needs. Design a scene whenever the moment calls for anything else, or would be clearer composed for this story: two people set against each other, a document with the key line highlighted, a vote split, a route across a map, a few icons for the points being listed, a number beside the thing it measures, a map with a fact beside it. Across a video, vary them; do not make every animation the same shape.
   - bars: two to six items. timeline: three to six events, in order. map: highlight the one to four places the line is about; points only for cities or sites the narration names, with their real coordinates.
   - Every figure, date and place must come from the source or be verified by search, exactly as stated. Never round a figure into something the source did not say, never invent a value to complete a chart, and give the source of every number. If you cannot verify it, leave the animation out.
   - The text on screen is short: headings and labels of a few words, in plain English.
+
+DESIGNING A SCENE
+A scene is a 1920x1080 frame you compose from elements. The app supplies the Founding Press look (near-black background, film grain, red and blue light, the logo), so you only decide what is on screen, where, and when it appears.
+  { "kind": "scene", "covers": "", "title": "a few words naming it for the editor", "source": "who the figures come from, or empty",
+    "glows": [ { "x": 0, "y": 0, "color": "red" | "blue" | "peach", "size": "s" | "m" | "l" } ],
+    "elements": [ ... ] }
+Every element has:
+  "type", "box": [x, y, width, height] in percent of the frame (keep inside 5–95, leave room, never overlap another element's box), "cue": the word or short phrase from "covers" at which it appears (so it lands as the narrator says it), and optionally "enter": "fade" | "rise" | "slide-left" | "slide-right" | "pop" | "wipe" | "draw" | "type", and "exitCue" to leave on a later word.
+Colours are names only: "white", "soft", "red", "blue", "peach".
+Element types and their own fields:
+  text — "text", "size": "xl" | "l" | "m" | "s" | "kicker", "align": "left" | "center" | "right", "color", optional "highlight" (words within the text to colour) and "highlightColor".
+  number — "value" (a number), "prefix", "suffix", "size", "align", "color"; counts up as it appears.
+  icon — "name" from this list only: ${ICON_LIST}; "color".
+  shape — "shape": "rect" | "circle" | "line", "fill": "solid" | "outline" | "fade" | "glass", "color", "dashed" (lines).
+  arrow — "from": [x, y], "to": [x, y] in percent, "curve" (-1 to 1, 0 straight), "color", "dashed".
+  person — "name", "role", "color" (shows initials in a coloured circle; never a photo).
+  quote — "text" (the exact words, as said in the source), "speaker", optional "highlight".
+  document — "title" (the real document's name), "lines" (its real wording, a few short lines), "highlight": index of the line to mark.
+  splitbar — "title", "parts": [ { "label", "value", "color" } ], "unit"; for votes, shares, splits.
+  list — "items": ["short", "points"], "numbered" true/false.
+  map — "region": "world" | "us", "highlight": [places], "points": [ { "name", "lat", "lon" } ], "arrow": { "from", "to" } or null, "route": [point names in order] for a journey.
+  bars — "items": [ { "label", "value" } ], "unit".
+  timeline — "events": [ { "date", "text" } ].
+Design rules:
+  - Two to seven elements. One idea per scene, readable in a second: a clear headline or focal point, then what supports it.
+  - Elements arrive in the order the narrator says them; give each a cue from "covers".
+  - Text on screen is short. Large text for the point, small for context. Nothing smaller than "s".
+  - Same rules for facts as every animation: names, quotes, document wording, figures, places and dates only from the source or verified, never invented to fill the design. A document's lines are its actual words; if you do not have them, do not show a document.
+  - Example: { "kind": "scene", "covers": "The Senate passed the bill fifty-two to forty-eight, with two Democrats crossing over.", "title": "Senate vote", "source": "Senate roll call", "elements": [ { "type": "icon", "name": "ballot", "box": [8, 14, 5, 9], "cue": "the senate" }, { "type": "text", "text": "Senate passes the bill", "size": "l", "box": [15, 15, 70, 10], "cue": "the senate" }, { "type": "splitbar", "parts": [ { "label": "Yes", "value": 52, "color": "red" }, { "label": "No", "value": 48, "color": "blue" } ], "box": [8, 36, 84, 40], "cue": "fifty-two" }, { "type": "text", "text": "Two Democrats voted yes", "highlight": "Two Democrats", "highlightColor": "blue", "size": "s", "color": "soft", "box": [8, 78, 84, 8], "cue": "two democrats" } ] }
 
 FOR EACH CLIP
 "startsWith" and "endsWith" are the exact first and last 6 to 10 words of the stretch, copied character for character from the transcript, so the editor can find them. "quote" is the whole stretch, word for word. "speaker" is the person actually speaking — check the label against what is said, as the system instructions require. "timecode" is "HH:MM:SS - HH:MM:SS" if the transcript carries timestamps, else an empty string.

@@ -6,6 +6,7 @@
 // bars that fade up into a bright edge, and a dashed arc for timelines.
 
 import quillUrl from "../assets/fp-quill.png";
+import ICONS from "./icons.json";
 import f400 from "@fontsource/figtree/files/figtree-latin-400-normal.woff2";
 import f500 from "@fontsource/figtree/files/figtree-latin-500-normal.woff2";
 import f600 from "@fontsource/figtree/files/figtree-latin-600-normal.woff2";
@@ -393,7 +394,7 @@ function mainland(f, d3) {
 }
 
 // Everything a map needs that doesn't change frame to frame.
-export async function prepareMap(spec) {
+export async function prepareMap(spec, box) {
   const region = spec.region === "us" ? "us" : "world";
   const { d3, features } = await geo(region);
   const highlights = (spec.highlight || []).map((n) => ({ name: n, f: findFeature(features, n, region) }));
@@ -403,7 +404,9 @@ export async function prepareMap(spec) {
   let projection;
   if (region === "us") projection = d3.geoAlbersUsa();
   else projection = d3.geoMercator();
-  const frame = [[140, 250], [W - 140, H - 150]];
+  // the area the map fills: the whole screen, or a box inside a scene
+  const frame = box ? [[box.x + 20, box.y + 20], [box.x + box.w - 20, box.y + box.h - 20]] : [[140, 250], [W - 140, H - 150]];
+  const zc = box ? [box.x + box.w / 2, box.y + box.h / 2] : [W / 2, (H + 100) / 2];
   if (fitParts.length) {
     let fc = { type: "FeatureCollection", features: fitParts };
     // a lone city or a tiny country: frame a sensible area around it
@@ -433,7 +436,7 @@ export async function prepareMap(spec) {
   const path = (ctx) => d3.geoPath(projection, ctx);
   const labelAt = (f) => { const c = projection(d3.geoCentroid(mainland(f, d3))); return c && isFinite(c[0]) ? c : null; };
   const out = {
-    region, features, projection, path, d3,
+    region, features, projection, path, d3, zc, box: box || null,
     highlights: found.map((h) => ({ ...h, label: labelAt(h.f) })),
     missing: highlights.filter((h) => !h.f).map((h) => h.name),
     points: points.map((p) => ({ ...p, xy: projection(p.coords) })).filter((p) => p.xy),
@@ -470,8 +473,23 @@ function placeLabels(prep) {
 function drawMap(ctx, spec, t, dur, prep) {
   base(ctx);
   if (!prep) return;
+  mapLayer(ctx, spec, t, dur, prep);
+  title(ctx, t, spec.title);
+  if (spec.caption) {
+    ctx.save();
+    ctx.globalAlpha = easeOut(step(t, 1.6, 0.6));
+    ctx.font = font(400, 40); ctx.fillStyle = T.soft; ctx.textBaseline = "alphabetic";
+    ctx.fillText(spec.caption, 120, H - 80);
+    ctx.restore();
+  }
+}
+
+// The map itself — land, highlights, arrow or route, markers and labels —
+// filling either the whole screen or a box inside a scene.
+function mapLayer(ctx, spec, t, dur, prep) {
+  const [zx, zy] = prep.zc;
   const zoom = 1 + 0.05 * easeInOut(t / Math.max(1, dur));
-  const toScreen = ([x, y]) => [(x - W / 2) * zoom + W / 2, (y - (H + 100) / 2) * zoom + (H + 100) / 2];
+  const toScreen = ([x, y]) => [(x - zx) * zoom + zx, (y - zy) * zoom + zy];
   // light under the places the story is about
   prep.highlights.forEach((h, i) => {
     if (!h.label) return;
@@ -479,7 +497,7 @@ function drawMap(ctx, spec, t, dur, prep) {
     glow(ctx, x, y, 320, T.glows[i % 3], easeOut(step(t, 0.5 + i * 0.3, 1.0)) * 0.9, 0.8);
   });
   ctx.save();
-  ctx.translate(W / 2, (H + 100) / 2); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -(H + 100) / 2);
+  ctx.translate(zx, zy); ctx.scale(zoom, zoom); ctx.translate(-zx, -zy);
   ctx.globalAlpha = easeOut(step(t, 0, 0.8));
   const path = prep.path(ctx);
   ctx.fillStyle = T.land; ctx.strokeStyle = T.landEdge; ctx.lineWidth = 1.2 / zoom;
@@ -520,6 +538,25 @@ function drawMap(ctx, spec, t, dur, prep) {
       ctx.restore();
     }
   }
+  // route: a dashed path through several named places in order
+  const route = (spec.route || []).map(where).filter(Boolean);
+  if (route.length >= 2) {
+    const p = easeInOut(step(t, 1.2, 0.8 + route.length * 0.6));
+    const segs = route.length - 1, along = p * segs;
+    ctx.save();
+    ctx.setLineDash([10 / zoom, 12 / zoom]); ctx.strokeStyle = T.dash; ctx.lineWidth = 4 / zoom; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(route[0][0], route[0][1]);
+    let head = route[0];
+    for (let i = 0; i < segs; i++) {
+      const f = Math.max(0, Math.min(1, along - i));
+      if (f <= 0) break;
+      head = [route[i][0] + (route[i + 1][0] - route[i][0]) * f, route[i][1] + (route[i + 1][1] - route[i][1]) * f];
+      ctx.lineTo(head[0], head[1]);
+    }
+    ctx.stroke(); ctx.setLineDash([]);
+    if (p > 0) { ctx.fillStyle = T.text; ctx.beginPath(); ctx.arc(head[0], head[1], 11 / zoom, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
+  }
   // city / site markers
   prep.points.forEach((pt, i) => {
     const p = easeOut(step(t, 1.0 + i * 0.25, 0.5));
@@ -552,20 +589,358 @@ function drawMap(ctx, spec, t, dur, prep) {
     ctx.restore();
   };
   (prep.labels || []).forEach((l) => label(l.text, l.xy, easeOut(step(t, l.at, 0.5)), l.big, l.inside));
-  title(ctx, t, spec.title);
-  if (spec.caption) {
-    ctx.save();
-    ctx.globalAlpha = easeOut(step(t, 1.6, 0.6));
-    ctx.font = font(400, 40); ctx.fillStyle = T.soft; ctx.textBaseline = "alphabetic";
-    ctx.fillText(spec.caption, 120, H - 80);
-    ctx.restore();
+}
+
+// ---------- scene: an animation Clip Studio composes itself ----------
+// A scene is a list of elements, each placed in a box (percent of the frame)
+// and brought in on a cue word from the narration it plays over.
+
+export const ICON_NAMES = Object.keys(ICONS);
+export const SCENE_TYPES = ["text", "number", "icon", "shape", "arrow", "person", "quote", "document", "splitbar", "list", "map", "bars", "timeline"];
+
+const pathCache = {};
+function iconPaths(name) {
+  if (typeof Path2D === "undefined") return [];
+  if (!pathCache[name]) pathCache[name] = (ICONS[name] || []).map((d) => new Path2D(d));
+  return pathCache[name];
+}
+const toneOf = (c) => ({ white: T.text, soft: T.soft, red: T.glows[0], blue: T.glows[1], peach: T.glows[2] })[c] || T.text;
+const SIZES = { xl: 112, l: 76, m: 52, s: 36, kicker: 28 };
+const boxPx = (b) => {
+  const [x, y, w, h] = (Array.isArray(b) && b.length === 4 ? b : [10, 10, 80, 80]).map((v) => Math.max(0, Math.min(100, Number(v) || 0)));
+  return { x: (x / 100) * W, y: (y / 100) * H, w: Math.max(20, (w / 100) * W), h: Math.max(20, (h / 100) * H) };
+};
+
+// When each element arrives: at its cue word, read at the narration's pace.
+function sceneTimes(spec, dur) {
+  const cov = String(spec.covers || "").toLowerCase().replace(/[^a-z0-9$%.' ]/g, " ").split(/\s+/).filter(Boolean);
+  const els = spec.elements || [];
+  return els.map((el, i) => {
+    const find = (cue) => {
+      const want = String(cue || "").toLowerCase().replace(/[^a-z0-9$%.' ]/g, " ").split(/\s+/).filter(Boolean);
+      if (!want.length || !cov.length) return null;
+      for (let k = 0; k + want.length <= cov.length; k++) if (want.every((w, j) => cov[k + j] === w)) return Math.max(0, (k / cov.length) * dur - 0.25);
+      return null;
+    };
+    const start = find(el.cue) ?? (isFinite(+el.at) ? Math.min(dur - 0.5, +el.at) : Math.min(dur - 0.5, 0.2 + i * 0.35));
+    const end = find(el.exitCue);
+    return { start, end: end != null && end > start ? end : null };
+  });
+}
+
+function fitLines(ctx, text, box, size, weight, minSize = 22) {
+  let s = size, lines;
+  for (;;) {
+    ctx.font = font(weight, s);
+    lines = wrap(ctx, text, box.w);
+    if ((lines.length * s * 1.15 <= box.h && lines.every((l) => ctx.measureText(l).width <= box.w)) || s <= minSize) break;
+    s = Math.max(minSize, Math.floor(s * 0.92));
   }
+  return { lines, size: s };
+}
+
+function textIn(ctx, text, box, { size = "m", weight = 500, align = "left", color = "white", valign = "top", reveal = 1, highlight, highlightColor = "red" } = {}) {
+  const kicker = size === "kicker";
+  const str = kicker ? String(text || "").toUpperCase() : String(text || "");
+  const { lines, size: s } = fitLines(ctx, str, box, SIZES[size] || (isFinite(+size) ? +size : 52), kicker ? 600 : weight);
+  ctx.font = font(kicker ? 600 : weight, s);
+  if (kicker && "letterSpacing" in ctx) ctx.letterSpacing = "5px";
+  ctx.textBaseline = "top"; ctx.textAlign = "left";
+  const lh = s * 1.15, total = lines.length * lh;
+  let y = valign === "middle" ? box.y + (box.h - total) / 2 : valign === "bottom" ? box.y + box.h - total : box.y;
+  let shown = Math.floor(str.length * reveal), used = 0;
+  const hl = highlight ? String(highlight).toLowerCase() : null;
+  lines.forEach((l) => {
+    const part = l.slice(0, Math.max(0, shown - used)); used += l.length + 1;
+    const w = ctx.measureText(l).width;
+    const x = align === "center" ? box.x + (box.w - w) / 2 : align === "right" ? box.x + box.w - w : box.x;
+    // colour the highlighted words, if any
+    if (hl && l.toLowerCase().includes(hl)) {
+      const i = l.toLowerCase().indexOf(hl);
+      const pre = part.slice(0, i), mid = part.slice(i, i + hl.length), post = part.slice(i + hl.length);
+      let cx = x;
+      ctx.fillStyle = toneOf(color); ctx.fillText(pre, cx, y); cx += ctx.measureText(l.slice(0, i)).width;
+      ctx.fillStyle = toneOf(highlightColor); ctx.fillText(mid, cx, y); cx += ctx.measureText(l.slice(i, i + hl.length)).width;
+      ctx.fillStyle = toneOf(color); ctx.fillText(post, cx, y);
+    } else { ctx.fillStyle = toneOf(color); ctx.fillText(part, x, y); }
+    y += lh;
+  });
+  if (kicker && "letterSpacing" in ctx) ctx.letterSpacing = "0px";
+}
+
+const ENTERS = ["fade", "rise", "slide-left", "slide-right", "pop", "wipe", "draw", "type", "none"];
+function drawElement(ctx, el, lt, box, scene) {
+  const p = el.enter === "none" ? 1 : easeOut(step(lt, 0, el.type === "arrow" || el.enter === "draw" ? 1.0 : 0.6));
+  const c = toneOf(el.color || (el.type === "icon" ? "white" : "white"));
+  switch (el.type) {
+    case "text":
+      textIn(ctx, el.text, box, { size: el.size, weight: el.weight || 500, align: el.align, color: el.color || "white", valign: el.valign, reveal: el.enter === "type" ? clamp01(lt / Math.max(0.6, String(el.text || "").length * 0.035)) : 1, highlight: el.highlight, highlightColor: el.highlightColor });
+      break;
+    case "number": {
+      const v = Number(el.value) || 0, d = decimalsOf(el.value);
+      const cp = easeOut(step(lt, 0, 1.4));
+      textIn(ctx, `${el.prefix || ""}${formatNumber(v * cp, d)}${el.suffix || ""}`, box, { size: el.size || "xl", weight: 500, align: el.align || "left", color: el.color || "white", valign: el.valign || "middle" });
+      break;
+    }
+    case "icon": {
+      const sz = Math.min(box.w, box.h), k = sz / 24;
+      ctx.save();
+      ctx.translate(box.x + (box.w - sz) / 2, box.y + (box.h - sz) / 2); ctx.scale(k, k);
+      ctx.strokeStyle = c; ctx.lineWidth = Math.max(1.2, 2 * (el.weight === "bold" ? 1.3 : 1)); ctx.lineCap = "round"; ctx.lineJoin = "round";
+      iconPaths(el.name).forEach((pth) => ctx.stroke(pth));
+      ctx.restore();
+      break;
+    }
+    case "shape": {
+      const dp = el.enter === "draw" ? easeInOut(step(lt, 0, 1.0)) : 1;
+      ctx.save();
+      if (el.shape === "circle") {
+        const r = Math.min(box.w, box.h) / 2, cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+        ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * dp);
+        if (el.fill === "solid") { ctx.fillStyle = c; ctx.fill(); } else { ctx.strokeStyle = c; ctx.lineWidth = 4; ctx.stroke(); }
+      } else if (el.shape === "line") {
+        ctx.strokeStyle = c; ctx.lineWidth = el.thickness || 3; if (el.dashed) ctx.setLineDash([10, 12]);
+        ctx.beginPath(); ctx.moveTo(box.x, box.y + box.h / 2); ctx.lineTo(box.x + box.w * dp, box.y + box.h / 2); ctx.stroke();
+      } else {
+        const w = box.w * (el.enter === "draw" ? dp : 1);
+        if (el.fill === "fade") {
+          const g = ctx.createLinearGradient(0, box.y, 0, box.y + box.h);
+          g.addColorStop(0, hexA(c.startsWith("#") ? c : "#FFFFFF", 0)); g.addColorStop(1, hexA(c.startsWith("#") ? c : "#FFFFFF", 0.9));
+          ctx.fillStyle = g; ctx.fillRect(box.x, box.y, w, box.h);
+          ctx.fillStyle = c; ctx.fillRect(box.x, box.y + box.h - 4, w, 4);
+        } else if (el.fill === "glass") {
+          ctx.fillStyle = "rgba(255,255,255,0.06)"; roundRect(ctx, box.x, box.y, w, box.h, 18); ctx.fill();
+          ctx.strokeStyle = "rgba(255,255,255,0.14)"; ctx.lineWidth = 1.5; ctx.stroke();
+        } else if (el.fill === "solid") { ctx.fillStyle = c; roundRect(ctx, box.x, box.y, w, box.h, 12); ctx.fill(); }
+        else { ctx.strokeStyle = c; ctx.lineWidth = 3; roundRect(ctx, box.x, box.y, w, box.h, 12); ctx.stroke(); }
+      }
+      ctx.restore();
+      break;
+    }
+    case "arrow": {
+      const pt = (v) => [(Number(v && v[0]) / 100) * W, (Number(v && v[1]) / 100) * H];
+      const a = pt(el.from), b = pt(el.to);
+      const bend = Number(el.curve) || 0;
+      const mx = (a[0] + b[0]) / 2 - (b[1] - a[1]) * bend * 0.5, my = (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend * 0.5;
+      const q = (u) => [(1 - u) * (1 - u) * a[0] + 2 * (1 - u) * u * mx + u * u * b[0], (1 - u) * (1 - u) * a[1] + 2 * (1 - u) * u * my + u * u * b[1]];
+      const dp = easeInOut(step(lt, 0, 1.0));
+      ctx.save();
+      ctx.strokeStyle = c; ctx.lineWidth = 4; ctx.lineCap = "round"; if (el.dashed !== false) ctx.setLineDash([10, 12]);
+      ctx.beginPath(); for (let i = 0; i <= 50 * dp; i++) { const [x, y] = q(i / 50); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); } ctx.stroke();
+      ctx.setLineDash([]);
+      const [hx, hy] = q(dp), [px, py] = q(Math.max(0, dp - 0.02));
+      if (dp >= 0.98) {
+        const ang = Math.atan2(hy - py, hx - px);
+        ctx.fillStyle = c; ctx.beginPath();
+        ctx.moveTo(hx + Math.cos(ang) * 16, hy + Math.sin(ang) * 16);
+        ctx.lineTo(hx + Math.cos(ang + 2.5) * 18, hy + Math.sin(ang + 2.5) * 18);
+        ctx.lineTo(hx + Math.cos(ang - 2.5) * 18, hy + Math.sin(ang - 2.5) * 18); ctx.closePath(); ctx.fill();
+      } else if (dp > 0) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(hx, hy, 9, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+      break;
+    }
+    case "person": {
+      const r = Math.min(box.h * 0.32, box.w * 0.3);
+      const cx = box.x + box.w / 2, cy = box.y + r + 4;
+      const initials = String(el.initials || el.name || "").split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+      ctx.save();
+      const g = ctx.createLinearGradient(0, cy - r, 0, cy + r);
+      g.addColorStop(0, hexA(toneOf(el.color || "red"), 0.15)); g.addColorStop(1, hexA(toneOf(el.color || "red"), 0.75));
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.font = font(500, r * 0.8); ctx.fillStyle = T.text; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(initials, cx, cy + 2);
+      ctx.restore();
+      const rest = { x: box.x, y: cy + r + 24, w: box.w, h: box.y + box.h - (cy + r + 24) };
+      textIn(ctx, el.name, { ...rest, h: Math.min(rest.h, 70) }, { size: "m", weight: 600, align: "center" });
+      if (el.role) textIn(ctx, el.role, { ...rest, y: rest.y + 66, h: Math.max(30, rest.h - 66) }, { size: "s", weight: 400, align: "center", color: "soft" });
+      break;
+    }
+    case "quote": {
+      ctx.save();
+      ctx.font = font(500, 160); ctx.fillStyle = toneOf(el.color || "red"); ctx.textBaseline = "top";
+      ctx.fillText("“", box.x - 8, box.y - 40);
+      ctx.restore();
+      const body = { x: box.x, y: box.y + 90, w: box.w, h: box.h - 160 };
+      textIn(ctx, el.text, body, { size: el.size || "l", weight: 500, reveal: el.enter === "type" ? clamp01(lt / Math.max(0.8, String(el.text || "").length * 0.03)) : 1, highlight: el.highlight, highlightColor: el.highlightColor });
+      if (el.speaker) {
+        ctx.save(); ctx.globalAlpha *= easeOut(step(lt, 0.8, 0.5));
+        textIn(ctx, `— ${el.speaker}`, { x: box.x, y: box.y + box.h - 56, w: box.w, h: 56 }, { size: "s", weight: 500, color: "soft" });
+        ctx.restore();
+      }
+      break;
+    }
+    case "document": {
+      ctx.save();
+      ctx.fillStyle = "rgba(255,255,255,0.92)"; roundRect(ctx, box.x, box.y, box.w, box.h, 14); ctx.fill();
+      ctx.restore();
+      const pad = 44, inner = { x: box.x + pad, y: box.y + pad, w: box.w - pad * 2, h: box.h - pad * 2 };
+      let y = inner.y;
+      if (el.title) {
+        ctx.save(); ctx.font = font(700, 34); ctx.fillStyle = "#151218"; ctx.textBaseline = "top";
+        wrap(ctx, el.title, inner.w).slice(0, 2).forEach((l) => { ctx.fillText(l, inner.x, y); y += 42; });
+        ctx.restore(); y += 18;
+      }
+      const hlSet = new Set([].concat(el.highlight == null ? [] : el.highlight).map(Number));
+      (el.lines || []).slice(0, 10).forEach((ln, i) => {
+        ctx.save(); ctx.font = font(400, 30); ctx.textBaseline = "top";
+        const ls = wrap(ctx, ln, inner.w).slice(0, 3);
+        if (hlSet.has(i)) {
+          const hp = easeInOut(step(lt, 0.7, 0.8));
+          ctx.fillStyle = hexA(toneOf(el.highlightColor || "red"), 0.35);
+          ls.forEach((l, k) => ctx.fillRect(inner.x - 6, y + k * 40 - 4, (ctx.measureText(l).width + 12) * hp, 40));
+        }
+        ctx.fillStyle = hlSet.size && !hlSet.has(i) ? "rgba(21,18,24,0.45)" : "#151218";
+        ls.forEach((l, k) => ctx.fillText(l, inner.x, y + k * 40));
+        y += ls.length * 40 + 14;
+        ctx.restore();
+      });
+      break;
+    }
+    case "splitbar": {
+      const parts = (el.parts || []).filter((x) => x && isFinite(+x.value) && +x.value > 0).slice(0, 5);
+      const total = parts.reduce((a, x) => a + +x.value, 0) || 1;
+      const bh = Math.min(90, box.h * 0.35), by = box.y + (el.title ? 70 : 0) + 60;
+      if (el.title) textIn(ctx, el.title, { x: box.x, y: box.y, w: box.w, h: 60 }, { size: "m", weight: 500 });
+      const gp = easeInOut(step(lt, 0.2, 1.2));
+      let x = box.x;
+      parts.forEach((pt, i) => {
+        const w = (box.w * +pt.value) / total;
+        const col = toneOf(pt.color || ["red", "blue", "soft", "peach", "white"][i]);
+        ctx.save();
+        const g = ctx.createLinearGradient(0, by, 0, by + bh);
+        g.addColorStop(0, hexA(col.startsWith("#") ? col : "#FFFFFF", 0.15)); g.addColorStop(1, hexA(col.startsWith("#") ? col : "#FFFFFF", 0.95));
+        ctx.fillStyle = g; ctx.fillRect(x + 2, by, Math.max(0, w * gp - 4), bh);
+        ctx.globalAlpha *= easeOut(step(lt, 1.0 + i * 0.15, 0.5));
+        ctx.font = font(600, 44); ctx.fillStyle = T.text; ctx.textBaseline = "top";
+        const align = i === parts.length - 1 && parts.length > 1 ? "right" : "left";
+        ctx.textAlign = align;
+        const tx = align === "right" ? x + w - 4 : x + 4;
+        ctx.fillText(formatNumber(+pt.value, decimalsOf(pt.value)) + (el.unit || ""), tx, by + bh + 18);
+        ctx.font = font(400, 30); ctx.fillStyle = T.soft;
+        ctx.fillText(pt.label || "", tx, by + bh + 72);
+        ctx.restore();
+        x += w;
+      });
+      break;
+    }
+    case "list": {
+      const items = (el.items || []).slice(0, 7).map((it) => (typeof it === "string" ? { text: it } : it));
+      const rowH = Math.min(110, box.h / Math.max(1, items.length));
+      items.forEach((it, i) => {
+        const ip = easeOut(step(lt, i * 0.45, 0.5));
+        if (ip <= 0) return;
+        ctx.save(); ctx.globalAlpha *= ip; ctx.translate(-24 * (1 - ip), 0);
+        const y = box.y + i * rowH;
+        ctx.fillStyle = toneOf(el.color || "red");
+        if (el.numbered) { ctx.font = font(600, 40); ctx.textBaseline = "top"; ctx.fillText(String(i + 1), box.x, y + 4); }
+        else { ctx.beginPath(); ctx.arc(box.x + 10, y + rowH * 0.32, 8, 0, Math.PI * 2); ctx.fill(); }
+        textIn(ctx, it.text, { x: box.x + 56, y, w: box.w - 56, h: rowH - 10 }, { size: el.size || "m", weight: 400 });
+        ctx.restore();
+      });
+      break;
+    }
+    case "map": {
+      const mp = scene.maps && scene.maps[el._i];
+      if (!mp) break;
+      ctx.save();
+      roundRect(ctx, box.x, box.y, box.w, box.h, el.frame === false ? 0 : 20); ctx.clip();
+      mapLayer(ctx, el, lt, scene.dur, mp);
+      ctx.restore();
+      break;
+    }
+    case "bars": {
+      const items = (el.items || []).filter((i) => i && i.label != null).slice(0, 6);
+      const max = Math.max(...items.map((i) => Math.max(0, Number(i.value) || 0)), 1);
+      const order = items.map((it, i) => [Math.max(0, Number(it.value) || 0), i]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+      const rowH = box.h / Math.max(1, items.length), bh = rowH * 0.62, lw = box.w * 0.3, vw = 200, mw = box.w - lw - vw;
+      const unit = String(el.unit || "");
+      items.forEach((it, i) => {
+        const y = box.y + i * rowH, v = Math.max(0, Number(it.value) || 0), bp = easeInOut(step(lt, 0.2 + i * 0.15, 1.0));
+        const col = T.bars[Math.min(T.bars.length - 1, order.indexOf(i))];
+        textIn(ctx, it.label, { x: box.x, y, w: lw - 20, h: bh }, { size: "s", weight: 500, valign: "middle" });
+        const g = ctx.createLinearGradient(0, y, 0, y + bh);
+        g.addColorStop(0, hexA(col, 0)); g.addColorStop(0.55, hexA(col, 0.35)); g.addColorStop(1, hexA(col, 0.95));
+        const w = Math.max(6, (v / max) * mw * bp);
+        ctx.fillStyle = g; ctx.fillRect(box.x + lw, y, w, bh); ctx.fillStyle = col; ctx.fillRect(box.x + lw, y + bh - 4, w, 4);
+        const num = formatNumber(v * bp, decimalsOf(it.value));
+        textIn(ctx, unit.startsWith("$") ? `$${num}${unit.slice(1)}` : `${num}${unit.length <= 2 ? unit : unit ? " " + unit : ""}`, { x: box.x + lw + w + 16, y, w: vw, h: bh }, { size: "s", weight: 600, valign: "middle" });
+      });
+      break;
+    }
+    case "timeline": {
+      const ev = (el.events || []).filter((e) => e && (e.date || e.text)).slice(0, 6);
+      if (!ev.length) break;
+      const slot = box.w / ev.length, y = box.y + box.h * 0.42;
+      const lp = easeInOut(step(lt, 0.2, 0.4 + ev.length * 0.45));
+      const xs = ev.map((_, i) => box.x + slot * (i + 0.5));
+      ctx.save(); ctx.setLineDash([10, 12]); ctx.strokeStyle = T.dash; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(xs[0], y); ctx.lineTo(xs[0] + (xs[xs.length - 1] - xs[0]) * lp, y); ctx.stroke(); ctx.restore();
+      ev.forEach((e, i) => {
+        const u = ev.length > 1 ? i / (ev.length - 1) : 0;
+        const ep = easeOut(step(lt, 0.2 + u * (0.4 + ev.length * 0.45) - 0.05, 0.5));
+        if (ep <= 0) return;
+        ctx.save(); ctx.globalAlpha *= ep;
+        ctx.fillStyle = T.text; ctx.beginPath(); ctx.arc(xs[i], y, i === ev.length - 1 ? 13 : 9, 0, Math.PI * 2); ctx.fill();
+        textIn(ctx, e.date, { x: xs[i] - slot / 2 + 10, y: y - 90, w: slot - 20, h: 60 }, { size: "s", weight: 600, align: "center", valign: "bottom" });
+        textIn(ctx, e.text, { x: xs[i] - slot / 2 + 10, y: y + 34, w: slot - 20, h: box.y + box.h - y - 34 }, { size: 30, weight: 400, align: "center", color: "soft" });
+        ctx.restore();
+      });
+      break;
+    }
+    default:
+  }
+}
+
+function drawScene(ctx, spec, t, dur, prep) {
+  base(ctx);
+  const els = (spec.elements || []).slice(0, 16);
+  const times = (prep && prep.times) || sceneTimes(spec, dur);
+  // light: given by the scene, or behind the first big element
+  const firstAt = times.length ? Math.min(...times.map((x) => x.start)) : 0;
+  const glows = Array.isArray(spec.glows) && spec.glows.length ? spec.glows : [{ x: 62, y: 52, color: "red", size: "l" }, { x: 36, y: 48, color: "blue", size: "m" }];
+  glows.slice(0, 4).forEach((g, i) => glow(ctx, (Number(g.x) / 100) * W + Math.sin(t * 0.4 + i) * 14, (Number(g.y) / 100) * H, ({ s: 200, m: 300, l: 420 })[g.size] || 300, toneOf(g.color || "red"), easeOut(step(t, firstAt, 1.4)) * (g.strength || 1), 0.7));
+  // camera: a slow push in
+  const push = spec.camera === "none" ? 0 : 0.04 * easeInOut(t / Math.max(1, dur));
+  ctx.save();
+  ctx.translate(W / 2, H / 2); ctx.scale(1 + push, 1 + push); ctx.translate(-W / 2, -H / 2);
+  els.forEach((el, i) => {
+    const { start, end } = times[i] || { start: 0, end: null };
+    const lt = t - start;
+    if (lt < 0) return;
+    const box = boxPx(el.box);
+    const enter = ENTERS.includes(el.enter) ? el.enter : el.type === "arrow" || el.type === "shape" && el.shape === "line" ? "draw" : "rise";
+    const p = enter === "none" ? 1 : easeOut(step(lt, 0, 0.6));
+    const out = end != null ? 1 - easeOut(step(t, end, 0.4)) : 1;
+    if (out <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = (enter === "draw" || enter === "wipe" ? Math.min(1, p * 3) : p) * out;
+    if (enter === "rise") ctx.translate(0, 28 * (1 - p));
+    if (enter === "slide-left") ctx.translate(-70 * (1 - p), 0);
+    if (enter === "slide-right") ctx.translate(70 * (1 - p), 0);
+    if (enter === "pop") { const k = 0.8 + 0.2 * p + Math.sin(p * Math.PI) * 0.04; ctx.translate(box.x + box.w / 2, box.y + box.h / 2); ctx.scale(k, k); ctx.translate(-(box.x + box.w / 2), -(box.y + box.h / 2)); }
+    if (enter === "wipe") { ctx.beginPath(); ctx.rect(box.x - 10, box.y - 10, (box.w + 20) * easeInOut(step(lt, 0, 0.8)), box.h + 20); ctx.clip(); }
+    drawElement(ctx, { ...el, _i: i, enter }, lt, box, { maps: prep && prep.maps, dur });
+    ctx.restore();
+  });
+  ctx.restore();
+  if (spec.source) sourceLine(ctx, t, spec.source);
+}
+
+export async function prepareScene(spec) {
+  const maps = {};
+  await Promise.all((spec.elements || []).map(async (el, i) => {
+    if (el && el.type === "map") { try { maps[i] = await prepareMap(el, boxPx(el.box)); } catch (e) { /* map left out */ } }
+  }));
+  const missing = Object.values(maps).flatMap((m) => m.missing || []);
+  return { maps, missing };
 }
 
 // ---------- public ----------
 
 export async function prepare(spec) {
   if (spec && spec.kind === "map") return prepareMap(spec);
+  if (spec && spec.kind === "scene") return prepareScene(spec);
   return null;
 }
 
@@ -577,6 +952,7 @@ export function drawFrame(ctx, spec, t, dur, prep) {
   else if (spec.kind === "bars") drawBars(ctx, spec, t);
   else if (spec.kind === "timeline") drawTimeline(ctx, spec, t);
   else if (spec.kind === "card") drawCard(ctx, spec, t);
+  else if (spec.kind === "scene") drawScene(ctx, spec, t, dur, prep);
   else if (spec.kind === "map") drawMap(ctx, spec, t, dur, prep);
   else base(ctx);
   grain(ctx, t);
