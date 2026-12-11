@@ -1,32 +1,58 @@
 // Motion graphics for voice-over videos: maps, numbers, bar charts and
 // timelines, drawn on a 1920x1080 canvas and exported as an MP4 the editor can
 // drop straight onto the timeline. Everything runs in the browser.
+//
+// Look: Founding Press red and white, with film grain, soft light glows,
+// bars that fade up into a bright edge, and a dashed arc for timelines.
+
+import quillUrl from "../assets/fp-quill.png";
+import f400 from "@fontsource/figtree/files/figtree-latin-400-normal.woff2";
+import f500 from "@fontsource/figtree/files/figtree-latin-500-normal.woff2";
+import f600 from "@fontsource/figtree/files/figtree-latin-600-normal.woff2";
+import f700 from "@fontsource/figtree/files/figtree-latin-700-normal.woff2";
 
 export const W = 1920, H = 1080, FPS = 30;
 
-// Founding Press: deep red (#8B0000) with white, as in the quill logo.
-const C = {
-  bg: "#5C0000", bg2: "#8B0000", grid: "rgba(255,255,255,0.04)",
-  text: "#FFFFFF", soft: "rgba(255,255,255,0.78)", faint: "rgba(255,255,255,0.55)",
-  accent: "#FFFFFF", accent2: "#F0C4C4",
-  bar: "rgba(255,255,255,0.28)", line: "rgba(255,255,255,0.3)",
-  land: "#6A0000", landEdge: "#9A1A1A", hiEdge: "#FFFFFF", hiEdge2: "#FFFFFF",
-  ink: "#5C0000", labelBg: "rgba(60,0,0,0.85)",
+export const THEMES = {
+  // Founding Press red base
+  red: {
+    base: ["#7E0606", "#420000"], text: "#FFFFFF", soft: "rgba(255,255,255,0.74)", faint: "rgba(255,255,255,0.5)",
+    glows: ["#FF4B3A", "#FFB8A6", "#FFFFFF"], glowAlpha: 0.55, grain: 0.11,
+    bars: ["#FFFFFF", "#FFC9BD", "#FF9C8A", "#FF7A66", "#F45A48", "#E04434"],
+    land: "rgba(30,0,0,0.38)", landEdge: "rgba(255,255,255,0.13)", hi: ["#FFFFFF", "#FFC0B2"], dash: "rgba(255,255,255,0.75)", ink: "#4A0000",
+  },
+  // near-black base with red light
+  dark: {
+    base: ["#17131A", "#0B0A0D"], text: "#FFFFFF", soft: "rgba(255,255,255,0.72)", faint: "rgba(255,255,255,0.45)",
+    glows: ["#E3261E", "#FF7A4D", "#8B0000"], glowAlpha: 0.6, grain: 0.13,
+    bars: ["#FF4A3D", "#E8372C", "#CC2A22", "#AE1F19", "#921612", "#7A100D"],
+    land: "#1C181D", landEdge: "#2E282F", hi: ["#E3261E", "#FF8A66"], dash: "rgba(255,255,255,0.7)", ink: "#0B0A0D",
+  },
 };
-import quillUrl from "../assets/fp-quill.png";
+let T = THEMES.red;
+export function setTheme(name) { T = THEMES[name] || THEMES.red; }
+
+const FONT = '"FP Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+const font = (weight, size) => `${weight} ${size}px ${FONT}`;
+
 let quillImg = null;
 function quill() {
   if (quillImg || typeof Image === "undefined") return quillImg;
   quillImg = new Image(); quillImg.src = quillUrl;
   return quillImg;
 }
+let fontsLoading = null;
+function loadFonts() {
+  if (fontsLoading || typeof FontFace === "undefined" || typeof document === "undefined") return fontsLoading || Promise.resolve();
+  fontsLoading = Promise.all([[400, f400], [500, f500], [600, f600], [700, f700]].map(([w, url]) =>
+    new FontFace("FP Figtree", `url(${url})`, { weight: String(w) }).load().then((f) => document.fonts.add(f)).catch(() => {})));
+  return fontsLoading;
+}
 export function brandReady() {
   const img = quill();
-  if (!img || img.complete) return Promise.resolve();
-  return new Promise((r) => { img.onload = r; img.onerror = r; });
+  const pic = !img || img.complete ? Promise.resolve() : new Promise((r) => { img.onload = r; img.onerror = r; });
+  return Promise.all([pic, loadFonts()]);
 }
-const FONT = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-const font = (weight, size) => `${weight} ${size}px ${FONT}`;
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const easeOut = (x) => 1 - Math.pow(1 - clamp01(x), 3);
@@ -34,26 +60,70 @@ const easeInOut = (x) => { x = clamp01(x); return x < 0.5 ? 4 * x * x * x : 1 - 
 // progress of a step that starts at `a` seconds and lasts `d` seconds
 const step = (t, a, d) => clamp01((t - a) / d);
 
-// ---------- shared pieces ----------
+// ---------- texture ----------
 
-function background(ctx) {
-  const g = ctx.createRadialGradient(W * 0.35, H * 0.3, 100, W * 0.5, H * 0.5, W * 0.85);
-  g.addColorStop(0, C.bg2); g.addColorStop(1, C.bg);
+function base(ctx) {
+  const g = ctx.createRadialGradient(W * 0.42, H * 0.38, 60, W * 0.5, H * 0.5, W * 0.8);
+  g.addColorStop(0, T.base[0]); g.addColorStop(1, T.base[1]);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = C.grid; ctx.lineWidth = 1;
-  for (let x = 0; x <= W; x += 80) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); ctx.stroke(); }
-  for (let y = 0; y <= H; y += 80) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); ctx.stroke(); }
+}
+
+// A soft blob of light. `strength` 0..1.
+function glow(ctx, x, y, r, color, strength = 1, squash = 0.7) {
+  if (strength <= 0) return;
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  ctx.globalAlpha = T.glowAlpha * strength;
+  ctx.translate(x, y); ctx.scale(1, squash);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+  g.addColorStop(0, color); g.addColorStop(0.45, hexA(color, 0.45)); g.addColorStop(1, hexA(color, 0));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+// Film grain: a noise tile, shifted every frame so it shimmers like film.
+let grainTile = null;
+function grain(ctx, t) {
+  if (typeof document === "undefined") return;
+  if (!grainTile) {
+    const c = document.createElement("canvas"); c.width = c.height = 256;
+    const g = c.getContext("2d"); if (!g) return;
+    const img = g.createImageData(256, 256);
+    let seed = 1234567;
+    for (let i = 0; i < img.data.length; i += 4) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      const v = seed & 255;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    grainTile = c;
+  }
+  const f = Math.floor(t * FPS);
+  const ox = (f * 73) % 256, oy = (f * 151) % 256;
+  ctx.save();
+  ctx.globalCompositeOperation = "overlay";
+  ctx.globalAlpha = T.grain;
+  ctx.translate(-ox, -oy);
+  ctx.fillStyle = ctx.createPattern(grainTile, "repeat");
+  ctx.fillRect(0, 0, W + 256, H + 256);
+  ctx.restore();
 }
 
 // The quill, small in the bottom-right corner.
 function mark(ctx) {
   const img = quill();
   if (!img || !img.complete || !img.naturalWidth) return;
-  const h = 84, w = (img.naturalWidth / img.naturalHeight) * h;
-  ctx.save(); ctx.globalAlpha = 0.9;
-  ctx.drawImage(img, W - 90 - w, H - 60 - h, w, h);
+  const h = 76, w = (img.naturalWidth / img.naturalHeight) * h;
+  ctx.save(); ctx.globalAlpha = 0.85;
+  ctx.drawImage(img, W - 96 - w, H - 64 - h, w, h);
   ctx.restore();
 }
+
+// ---------- shared pieces ----------
 
 function wrap(ctx, text, maxWidth) {
   const out = []; let line = "";
@@ -65,24 +135,23 @@ function wrap(ctx, text, maxWidth) {
   return out;
 }
 
-function title(ctx, t, text, { x = 120, y = 120, size = 64, maxWidth = 1500 } = {}) {
+function title(ctx, t, text, { x = 120, y = 110, size = 60, maxWidth = 1500 } = {}) {
   if (!text) return 0;
-  const p = easeOut(step(t, 0.15, 0.6));
+  const p = easeOut(step(t, 0.15, 0.7));
   ctx.save();
   ctx.globalAlpha = p;
-  ctx.fillStyle = C.accent; ctx.fillRect(x, y, 10 * p, size * 1.05);
-  ctx.font = font(800, size); ctx.fillStyle = C.text; ctx.textBaseline = "top";
+  ctx.font = font(500, size); ctx.fillStyle = T.text; ctx.textBaseline = "top";
   const lines = wrap(ctx, text, maxWidth).slice(0, 2);
-  lines.forEach((l, i) => ctx.fillText(l, x + 36 - 30 * (1 - p), y + i * size * 1.15));
+  lines.forEach((l, i) => ctx.fillText(l, x, y + i * size * 1.18 + 16 * (1 - p)));
   ctx.restore();
-  return lines.length * size * 1.15;
+  return lines.length * size * 1.18;
 }
 
 function sourceLine(ctx, t, text) {
   if (!text) return;
   ctx.save();
   ctx.globalAlpha = easeOut(step(t, 1.0, 0.6));
-  ctx.font = font(500, 28); ctx.fillStyle = C.faint; ctx.textBaseline = "alphabetic";
+  ctx.font = font(400, 28); ctx.fillStyle = T.faint; ctx.textBaseline = "alphabetic";
   ctx.fillText(`Source: ${text}`, 120, H - 80);
   ctx.restore();
 }
@@ -93,86 +162,6 @@ function formatNumber(v, decimals) {
 }
 const decimalsOf = (v) => { const s = String(v); const i = s.indexOf("."); return i < 0 ? 0 : Math.min(2, s.length - i - 1); };
 
-// ---------- number ----------
-
-function drawNumber(ctx, spec, t) {
-  background(ctx);
-  const value = Number(spec.value) || 0;
-  const d = decimalsOf(spec.value);
-  const p = easeOut(step(t, 0.3, 1.6));
-  const shown = `${spec.prefix || ""}${formatNumber(value * p, d)}`;
-  const suffix = (spec.suffix || "").trim();
-  const shortSuffix = suffix.length <= 2; // %, k, m sit inside the number
-  ctx.save();
-  ctx.globalAlpha = easeOut(step(t, 0.2, 0.5));
-  ctx.textBaseline = "alphabetic";
-  let size = 260;
-  ctx.font = font(900, size);
-  const main = shortSuffix ? shown + suffix : shown;
-  const finalW = () => ctx.measureText(`${spec.prefix || ""}${formatNumber(value, d)}${shortSuffix ? suffix : ""}`).width;
-  while (finalW() > 1600 && size > 120) { size -= 10; ctx.font = font(900, size); }
-  const wNow = ctx.measureText(main).width;
-  const cy = H / 2 + size * 0.28;
-  ctx.fillStyle = C.text;
-  ctx.fillText(main, (W - finalW()) / 2 + (finalW() - wNow) / 2, cy - (suffix && !shortSuffix ? 40 : 0));
-  if (suffix && !shortSuffix) {
-    ctx.globalAlpha = easeOut(step(t, 1.2, 0.6));
-    ctx.font = font(800, 84); ctx.fillStyle = C.accent2;
-    const sw = ctx.measureText(suffix).width;
-    ctx.fillText(suffix, (W - sw) / 2, cy + 70);
-  }
-  ctx.restore();
-  // label under it, with an accent rule
-  ctx.save();
-  const lp = easeOut(step(t, 0.9, 0.7));
-  ctx.globalAlpha = lp;
-  ctx.font = font(600, 50); ctx.fillStyle = C.soft; ctx.textBaseline = "top";
-  const lines = wrap(ctx, spec.label, 1400).slice(0, 2);
-  const top = H / 2 + size * 0.28 + (suffix && !shortSuffix ? 140 : 60);
-  ctx.fillStyle = C.accent; ctx.fillRect((W - 160 * lp) / 2, top, 160 * lp, 6);
-  ctx.fillStyle = C.soft;
-  lines.forEach((l, i) => { const lw = ctx.measureText(l).width; ctx.fillText(l, (W - lw) / 2, top + 36 + i * 62); });
-  ctx.restore();
-  sourceLine(ctx, t, spec.source);
-}
-
-// ---------- bars ----------
-
-function drawBars(ctx, spec, t) {
-  background(ctx);
-  const head = title(ctx, t, spec.title);
-  const items = (spec.items || []).filter((i) => i && i.label != null).slice(0, 6);
-  if (!items.length) return;
-  const max = Math.max(...items.map((i) => Math.max(0, Number(i.value) || 0)), 1);
-  const d = Math.max(...items.map((i) => decimalsOf(i.value)));
-  const top = 120 + head + 90, bottom = H - 170;
-  const rowH = Math.min(140, (bottom - top) / items.length);
-  const barH = rowH * 0.56;
-  const labelW = 470, x0 = 120 + labelW, maxW = W - x0 - 330;
-  const unit = (spec.unit || "").trim();
-  items.forEach((it, i) => {
-    const y = top + i * rowH;
-    const p = easeInOut(step(t, 0.6 + i * 0.18, 1.1));
-    ctx.save();
-    ctx.globalAlpha = easeOut(step(t, 0.4 + i * 0.18, 0.4));
-    ctx.font = font(700, 40); ctx.fillStyle = C.text; ctx.textBaseline = "middle";
-    const lab = wrap(ctx, it.label, labelW - 40).slice(0, 2);
-    lab.forEach((l, k) => ctx.fillText(l, 120, y + barH / 2 + (k - (lab.length - 1) / 2) * 44));
-    const v = Math.max(0, Number(it.value) || 0);
-    const w = Math.max(6, (v / max) * maxW * p);
-    ctx.fillStyle = v === max ? C.accent : C.bar;
-    roundRect(ctx, x0, y, w, barH, 8); ctx.fill();
-    ctx.globalAlpha *= easeOut(step(t, 1.2 + i * 0.18, 0.5));
-    ctx.font = font(800, 44); ctx.fillStyle = C.text;
-    const num = formatNumber(v * p, d);
-    // "$bn" -> $66.5bn, "$" -> $66.5, "%" -> 62%, "votes" -> 212 votes
-    const valText = unit.startsWith("$") ? `$${num}${unit.slice(1)}` : unit && unit.length <= 2 ? `${num}${unit}` : `${num}${unit ? ` ${unit}` : ""}`;
-    ctx.fillText(valText, x0 + w + 24, y + barH / 2);
-    ctx.restore();
-  });
-  sourceLine(ctx, t, spec.source);
-}
-
 function roundRect(ctx, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
@@ -180,41 +169,149 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
-// ---------- timeline ----------
+// ---------- number ----------
 
-function drawTimeline(ctx, spec, t) {
-  background(ctx);
-  title(ctx, t, spec.title);
-  const ev = (spec.events || []).filter((e) => e && (e.date || e.text)).slice(0, 6);
-  if (!ev.length) return;
-  const slot = (W - 240) / ev.length;
-  const colW = Math.min(440, slot - 40);
-  const xs = ev.map((_, i) => 120 + slot * (i + 0.5));
-  const x0 = xs[0], x1 = ev.length > 1 ? xs[ev.length - 1] : xs[0] + 1, y = H / 2 + 40;
-  const lp = easeInOut(step(t, 0.4, 0.5 + ev.length * 0.45));
+function drawNumber(ctx, spec, t) {
+  base(ctx);
+  const value = Number(spec.value) || 0;
+  const d = decimalsOf(spec.value);
+  const p = easeOut(step(t, 0.3, 1.6));
+  const suffix = (spec.suffix || "").trim();
+  const inline = suffix.length <= 2;
+  const finalText = `${spec.prefix || ""}${formatNumber(value, d)}${inline ? suffix : ""}`;
+  const nowText = `${spec.prefix || ""}${formatNumber(value * p, d)}${inline ? suffix : ""}`;
+  let size = 250;
+  ctx.font = font(500, size);
+  while (ctx.measureText(finalText).width > 1500 && size > 120) { size -= 10; ctx.font = font(500, size); }
+  const fw = ctx.measureText(finalText).width;
+  const cy = H / 2 + size * 0.2 - (suffix && !inline ? 30 : 0);
+  // light gathering behind the right end of the figure, as it lands
+  const gl = easeOut(step(t, 0.4, 1.6));
+  const gx = W / 2 + fw * 0.3 + Math.sin(t * 0.6) * 16;
+  glow(ctx, gx - 160, cy - size * 0.3, 260, T.glows[2], gl * 0.6);
+  glow(ctx, gx, cy - size * 0.32, 300, T.glows[0], gl);
+  glow(ctx, gx + 190, cy - size * 0.25, 260, T.glows[1], gl * 0.8);
   ctx.save();
-  ctx.strokeStyle = C.line; ctx.lineWidth = 6; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + (x1 - x0) * lp, y); ctx.stroke();
+  ctx.globalAlpha = easeOut(step(t, 0.2, 0.5));
+  ctx.textBaseline = "alphabetic"; ctx.fillStyle = T.text;
+  ctx.fillText(nowText, (W - fw) / 2, cy);
+  if (suffix && !inline) {
+    ctx.globalAlpha = easeOut(step(t, 1.1, 0.6));
+    ctx.font = font(400, 80); ctx.fillStyle = T.soft;
+    const sw = ctx.measureText(suffix).width;
+    ctx.fillText(suffix, (W - sw) / 2, cy + 100);
+  }
   ctx.restore();
-  ev.forEach((e, i) => {
-    const x = xs[i];
-    const at = 0.5 + (ev.length > 1 ? (i / (ev.length - 1)) : 0) * (0.5 + ev.length * 0.45) * 0.92;
-    const p = easeOut(step(t, at, 0.5));
-    if (p <= 0) return;
-    const last = i === ev.length - 1;
+  ctx.save();
+  const lp = easeOut(step(t, 0.9, 0.7));
+  ctx.globalAlpha = lp;
+  ctx.font = font(400, 48); ctx.fillStyle = T.soft; ctx.textBaseline = "top";
+  const top = cy + (suffix && !inline ? 150 : 70);
+  wrap(ctx, spec.label, 1300).slice(0, 2).forEach((l, i) => { const lw = ctx.measureText(l).width; ctx.fillText(l, (W - lw) / 2, top + 10 * (1 - lp) + i * 60); });
+  ctx.restore();
+  sourceLine(ctx, t, spec.source);
+}
+
+// ---------- bars ----------
+// Each bar fades up from the background into a bright bottom edge.
+
+function drawBars(ctx, spec, t) {
+  base(ctx);
+  const head = title(ctx, t, spec.title);
+  const items = (spec.items || []).filter((i) => i && i.label != null).slice(0, 6);
+  if (!items.length) return;
+  const max = Math.max(...items.map((i) => Math.max(0, Number(i.value) || 0)), 1);
+  const d = Math.max(...items.map((i) => decimalsOf(i.value)));
+  const order = items.map((it, i) => [Math.max(0, Number(it.value) || 0), i]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+  const top = 110 + head + 80, bottom = H - 170;
+  const rowH = Math.min(150, (bottom - top) / items.length);
+  const barH = rowH * 0.7;
+  const labelW = 440, x0 = 120 + labelW, maxW = W - x0 - 320;
+  const unit = (spec.unit || "").trim();
+  items.forEach((it, i) => {
+    const y = top + i * rowH;
+    const p = easeInOut(step(t, 0.6 + i * 0.18, 1.1));
+    const v = Math.max(0, Number(it.value) || 0);
+    const w = Math.max(8, (v / max) * maxW * p);
+    const color = T.bars[Math.min(T.bars.length - 1, order.indexOf(i))];
     ctx.save();
-    ctx.globalAlpha = p;
-    ctx.fillStyle = last ? C.accent : C.accent2;
-    ctx.beginPath(); ctx.arc(x, y, 14 + 6 * (1 - p), 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = C.bg2; ctx.lineWidth = 5; ctx.stroke();
-    const tx = x;
-    ctx.textAlign = "center";
-    ctx.font = font(800, 44); ctx.fillStyle = last ? C.accent : C.text; ctx.textBaseline = "alphabetic";
-    ctx.fillText(e.date || "", tx, y - 48 - 12 * (1 - p));
-    ctx.font = font(500, 36); ctx.fillStyle = C.soft; ctx.textBaseline = "top";
-    wrap(ctx, e.text, colW).slice(0, 3).forEach((l, k) => ctx.fillText(l, tx, y + 48 + 12 * (1 - p) + k * 46));
+    ctx.globalAlpha = easeOut(step(t, 0.4 + i * 0.18, 0.4));
+    ctx.font = font(500, 38); ctx.fillStyle = T.text; ctx.textBaseline = "middle";
+    const lab = wrap(ctx, it.label, labelW - 40).slice(0, 2);
+    lab.forEach((l, k) => ctx.fillText(l, 120, y + barH * 0.62 + (k - (lab.length - 1) / 2) * 42));
+    const g = ctx.createLinearGradient(0, y, 0, y + barH);
+    g.addColorStop(0, hexA(color, 0)); g.addColorStop(0.55, hexA(color, 0.35)); g.addColorStop(1, hexA(color, 0.95));
+    ctx.fillStyle = g; ctx.fillRect(x0, y, w, barH);
+    ctx.fillStyle = color; ctx.fillRect(x0, y + barH - 4, w, 4);
+    ctx.globalAlpha *= easeOut(step(t, 1.2 + i * 0.18, 0.5));
+    ctx.font = font(600, 42); ctx.fillStyle = T.text;
+    const num = formatNumber(v * p, d);
+    const valText = unit.startsWith("$") ? `$${num}${unit.slice(1)}` : unit && unit.length <= 2 ? `${num}${unit}` : `${num}${unit ? ` ${unit}` : ""}`;
+    ctx.fillText(valText, x0 + w + 24, y + barH * 0.62);
     ctx.restore();
   });
+  sourceLine(ctx, t, spec.source);
+}
+
+// ---------- timeline ----------
+// Events on a dashed arc; a glow travels along it, the title sits in the middle.
+
+function drawTimeline(ctx, spec, t) {
+  base(ctx);
+  const ev = (spec.events || []).filter((e) => e && (e.date || e.text)).slice(0, 6);
+  const cx = W / 2, cy = 760, rx = 640, ry = 470;
+  const at = (u) => { const a = Math.PI + Math.PI * u; return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)]; };
+  const n = Math.max(1, ev.length);
+  const us = ev.map((_, i) => (n === 1 ? 0.5 : i / (n - 1)));
+  const travel = 0.5 + n * 0.5;
+  const lp = easeInOut(step(t, 0.4, travel));
+  // glow follows the head of the line, and lingers where it has been
+  const [hx, hy] = at(lp);
+  ev.forEach((_, i) => { const [x, y] = at(us[i]); if (us[i] <= lp) glow(ctx, x, y, 230, T.glows[i % 3], 0.45, 0.8); });
+  glow(ctx, hx, hy, 300, T.glows[0], easeOut(step(t, 0.3, 0.6)), 0.8);
+  // dashed arc, drawn as far as the head
+  ctx.save();
+  ctx.setLineDash([10, 12]); ctx.strokeStyle = T.dash; ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let k = 0; k <= 120 * lp; k++) { const [x, y] = at(k / 120); if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+  ctx.stroke();
+  ctx.restore();
+  ev.forEach((e, i) => {
+    const u = us[i];
+    const p = easeOut(step(t, 0.4 + u * travel - 0.05, 0.5));
+    if (p <= 0) return;
+    const [x, y] = at(u);
+    const last = i === ev.length - 1;
+    ctx.save();
+    ctx.globalAlpha = p * (last ? 1 : 0.85);
+    ctx.fillStyle = T.text;
+    ctx.beginPath(); ctx.arc(x, y, last ? 15 : 12, 0, Math.PI * 2); ctx.fill();
+    // label outside the arc; the two ends take theirs underneath
+    const a = Math.PI + Math.PI * u;
+    const end = u < 0.08 || u > 0.92;
+    let lx = x, ly = y, align = "center", baseline = "bottom";
+    if (end) { ly = y + 46; baseline = "top"; }
+    else { lx = x + Math.cos(a) * 44; ly = y + Math.sin(a) * 44; align = Math.cos(a) < -0.25 ? "right" : Math.cos(a) > 0.25 ? "left" : "center"; }
+    ctx.textAlign = align;
+    const colW = 380;
+    ctx.font = font(400, 32); const lines = wrap(ctx, e.text, colW).slice(0, 3);
+    const block = 50 + lines.length * 40;
+    let top = baseline === "top" ? ly : ly - block;
+    ctx.textBaseline = "top";
+    ctx.font = font(600, 42); ctx.fillStyle = T.text;
+    ctx.fillText(e.date || "", lx, top + 8 * (1 - p));
+    ctx.font = font(400, 32); ctx.fillStyle = T.soft;
+    lines.forEach((l, k) => ctx.fillText(l, lx, top + 54 + k * 40 + 8 * (1 - p)));
+    ctx.restore();
+  });
+  if (spec.title) {
+    ctx.save();
+    const p = easeOut(step(t, 0.2, 0.8));
+    ctx.globalAlpha = p;
+    ctx.font = font(500, 76); ctx.fillStyle = T.text; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    wrap(ctx, spec.title, 900).slice(0, 2).forEach((l, i, arr) => ctx.fillText(l, cx, cy - 40 - (arr.length - 1 - i) * 88 + 12 * (1 - p)));
+    ctx.restore();
+  }
 }
 
 // ---------- map ----------
@@ -322,7 +419,7 @@ export async function prepareMap(spec) {
 // Label positions, nudged so no two labels (or a label and a marker) overlap.
 function placeLabels(prep) {
   const m = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
-  const widthOf = (text, big) => { if (!m) return text.length * 20 + 36; m.font = font(800, big ? 40 : 34); return m.measureText(text).width + 36; };
+  const widthOf = (text, big) => { if (!m) return text.length * 20 + 36; m.font = font(600, big ? 40 : 34); return m.measureText(text).width + 24; };
   const want = [
     ...prep.points.map((p, i) => ({ text: p.name, anchor: p.xy, at: 1.2 + i * 0.25, big: false, dy: -50 })),
     ...prep.highlights.filter((h) => h.label).map((h, i) => ({ text: h.name, anchor: h.label, at: 0.9 + i * 0.3, big: true, dy: 0 })),
@@ -336,36 +433,42 @@ function placeLabels(prep) {
     for (const [ox, oy] of tries) {
       const x = l.anchor[0] + ox, y = l.anchor[1] + l.dy + oy;
       const b = { x0: x - w / 2 - 6, x1: x + w / 2 + 6, y0: y - 36, y1: y + 36 };
-      if (!hit(b)) { pick = { xy: [x, y], b }; break; }
+      if (!hit(b)) { pick = { xy: [x, y], b, inside: ox === 0 && oy === 0 }; break; }
     }
     if (!pick) { const x = l.anchor[0], y = l.anchor[1] + l.dy; pick = { xy: [x, y], b: { x0: x - w / 2, x1: x + w / 2, y0: y - 30, y1: y + 30 } }; }
     boxes.push(pick.b);
-    return { ...l, xy: pick.xy };
+    return { ...l, xy: pick.xy, inside: !!pick.inside };
   });
 }
 
 function drawMap(ctx, spec, t, dur, prep) {
-  background(ctx);
+  base(ctx);
   if (!prep) return;
   const zoom = 1 + 0.05 * easeInOut(t / Math.max(1, dur));
+  const toScreen = ([x, y]) => [(x - W / 2) * zoom + W / 2, (y - (H + 100) / 2) * zoom + (H + 100) / 2];
+  // light under the places the story is about
+  prep.highlights.forEach((h, i) => {
+    if (!h.label) return;
+    const [x, y] = toScreen(h.label);
+    glow(ctx, x, y, 320, T.glows[i % 3], easeOut(step(t, 0.5 + i * 0.3, 1.0)) * 0.9, 0.8);
+  });
   ctx.save();
   ctx.translate(W / 2, (H + 100) / 2); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -(H + 100) / 2);
   ctx.globalAlpha = easeOut(step(t, 0, 0.8));
   const path = prep.path(ctx);
-  ctx.fillStyle = C.land; ctx.strokeStyle = C.landEdge; ctx.lineWidth = 1.2 / zoom;
+  ctx.fillStyle = T.land; ctx.strokeStyle = T.landEdge; ctx.lineWidth = 1.2 / zoom;
   prep.features.forEach((f) => { ctx.beginPath(); path(f); ctx.fill(); ctx.stroke(); });
   ctx.globalAlpha = 1;
   prep.highlights.forEach((h, i) => {
     const p = easeOut(step(t, 0.5 + i * 0.3, 0.6));
     if (p <= 0) return;
     ctx.save();
-    ctx.globalAlpha = (0.25 + 0.7 * p) * (i === 0 ? 1 : 0.85);
-    ctx.fillStyle = i === 0 ? C.accent : C.accent2;
+    ctx.globalAlpha = (0.2 + 0.75 * p) * (i === 0 ? 1 : 0.85);
+    ctx.fillStyle = T.hi[i === 0 ? 0 : 1];
     ctx.beginPath(); path(h.f); ctx.fill();
-    ctx.globalAlpha = p; ctx.strokeStyle = C.hiEdge; ctx.lineWidth = 2.5 / zoom; ctx.stroke();
     ctx.restore();
   });
-  // arrow between two named places
+  // arrow: a dashed arc with a dot travelling to the destination
   const where = (name) => {
     const n = normName(name);
     const pt = prep.points.find((p) => normName(p.name) === n);
@@ -377,28 +480,17 @@ function drawMap(ctx, spec, t, dur, prep) {
     const a = where(spec.arrow.from), b = where(spec.arrow.to);
     const p = easeInOut(step(t, 1.4, 1.2));
     if (a && b && p > 0) {
-      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.25;
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.3;
+      const q = (u) => [(1 - u) * (1 - u) * a[0] + 2 * (1 - u) * u * mx + u * u * b[0], (1 - u) * (1 - u) * a[1] + 2 * (1 - u) * u * my + u * u * b[1]];
       ctx.save();
-      ctx.lineCap = "round";
+      ctx.setLineDash([10 / zoom, 12 / zoom]); ctx.strokeStyle = T.dash; ctx.lineWidth = 4 / zoom;
       ctx.beginPath();
-      let last = a, prev = a;
-      for (let i = 0; i <= 40 * p; i++) {
-        const u = i / 40;
-        const x = (1 - u) * (1 - u) * a[0] + 2 * (1 - u) * u * mx + u * u * b[0];
-        const y = (1 - u) * (1 - u) * a[1] + 2 * (1 - u) * u * my + u * u * b[1];
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-        prev = last; last = [x, y];
-      }
-      ctx.strokeStyle = C.ink; ctx.lineWidth = 13 / zoom; ctx.stroke();
-      ctx.strokeStyle = C.text; ctx.lineWidth = 7 / zoom; ctx.stroke();
-      if (p > 0.05) {
-        const ang = Math.atan2(last[1] - prev[1], last[0] - prev[0]);
-        ctx.fillStyle = C.text; ctx.beginPath();
-        ctx.moveTo(last[0] + Math.cos(ang) * 22, last[1] + Math.sin(ang) * 22);
-        ctx.lineTo(last[0] + Math.cos(ang + 2.5) * 26, last[1] + Math.sin(ang + 2.5) * 26);
-        ctx.lineTo(last[0] + Math.cos(ang - 2.5) * 26, last[1] + Math.sin(ang - 2.5) * 26);
-        ctx.closePath(); ctx.strokeStyle = C.ink; ctx.lineWidth = 6 / zoom; ctx.lineJoin = "round"; ctx.stroke(); ctx.fill();
-      }
+      for (let i = 0; i <= 60 * p; i++) { const [x, y] = q(i / 60); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const [hx, hy] = q(p);
+      ctx.fillStyle = T.text; ctx.beginPath(); ctx.arc(hx, hy, 11 / zoom, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.arc(a[0], a[1], 9 / zoom, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
   }
@@ -409,34 +501,36 @@ function drawMap(ctx, spec, t, dur, prep) {
     const [x, y] = pt.xy;
     const pulse = (t * 0.8 + i * 0.3) % 1;
     ctx.save();
-    ctx.globalAlpha = (1 - pulse) * 0.6 * p; ctx.strokeStyle = C.text; ctx.lineWidth = 3 / zoom;
-    ctx.beginPath(); ctx.arc(x, y, (12 + 36 * pulse) / zoom, 0, Math.PI * 2); ctx.stroke();
-    ctx.globalAlpha = p; ctx.fillStyle = C.ink;
-    ctx.beginPath(); ctx.arc(x, y, (15 * p) / zoom, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = C.text;
+    ctx.globalAlpha = (1 - pulse) * 0.55 * p; ctx.strokeStyle = T.text; ctx.lineWidth = 2.5 / zoom;
+    ctx.beginPath(); ctx.arc(x, y, (12 + 34 * pulse) / zoom, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = p; ctx.fillStyle = T.ink;
+    ctx.beginPath(); ctx.arc(x, y, (14 * p) / zoom, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = T.text;
     ctx.beginPath(); ctx.arc(x, y, (9 * p) / zoom, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   });
   ctx.restore();
-  // labels, drawn unzoomed so text stays crisp and readable
-  const toScreen = ([x, y]) => [(x - W / 2) * zoom + W / 2, (y - (H + 100) / 2) * zoom + (H + 100) / 2];
-  const label = (text, xy, p, big) => {
+  // labels: plain text with a soft shadow, drawn unzoomed so they stay crisp
+  const label = (text, xy, p, big, inside) => {
     if (!xy || p <= 0) return;
     const [x, y] = toScreen(xy);
     ctx.save();
     ctx.globalAlpha = p;
-    ctx.font = font(800, big ? 40 : 34); ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    const w = ctx.measureText(text).width + 36;
-    ctx.fillStyle = C.labelBg; roundRect(ctx, x - w / 2, y - 30, w, 60, 10); ctx.fill();
-    ctx.fillStyle = C.text; ctx.fillText(text, x, y + 1);
+    ctx.font = font(600, big ? 40 : 32); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.shadowColor = "rgba(0,0,0,0.55)"; ctx.shadowBlur = 14;
+    // a name sitting on a white country is written in red
+    const onWhite = big && inside && T === THEMES.red;
+    ctx.fillStyle = onWhite ? T.ink : T.text;
+    if (onWhite) ctx.shadowBlur = 0;
+    ctx.fillText(text, x, y + 4 * (1 - p));
     ctx.restore();
   };
-  (prep.labels || []).forEach((l) => label(l.text, l.xy, easeOut(step(t, l.at, 0.5)), l.big));
+  (prep.labels || []).forEach((l) => label(l.text, l.xy, easeOut(step(t, l.at, 0.5)), l.big, l.inside));
   title(ctx, t, spec.title);
   if (spec.caption) {
     ctx.save();
     ctx.globalAlpha = easeOut(step(t, 1.6, 0.6));
-    ctx.font = font(600, 40); ctx.fillStyle = C.soft; ctx.textBaseline = "alphabetic";
+    ctx.font = font(400, 40); ctx.fillStyle = T.soft; ctx.textBaseline = "alphabetic";
     ctx.fillText(spec.caption, 120, H - 80);
     ctx.restore();
   }
@@ -457,7 +551,8 @@ export function drawFrame(ctx, spec, t, dur, prep) {
   else if (spec.kind === "bars") drawBars(ctx, spec, t);
   else if (spec.kind === "timeline") drawTimeline(ctx, spec, t);
   else if (spec.kind === "map") drawMap(ctx, spec, t, dur, prep);
-  else background(ctx);
+  else base(ctx);
+  grain(ctx, t);
   mark(ctx);
   ctx.restore();
 }
