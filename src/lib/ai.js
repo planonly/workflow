@@ -1521,7 +1521,8 @@ SHOTS — footage and photos only:
   - One shot covers one to two sentences. A thirty-second block has three to five shots or graphics, not one.
 
 ANIMATIONS (graphics) — the app draws each one and the editor downloads it as a video:
-  - Use one where a sentence is about a place, a figure, a comparison, a sequence of events or a single fact worth holding on screen. Usually one per block at most; real footage of the story is better than an animation when it exists.
+  - How many: every voice-over block gets at least one animation, and longer blocks get more — about one for every fifteen to twenty seconds of narration. A video with two and a half minutes of voice-over has eight to ten. Footage from the source fills the rest.
+  - Use them for whatever a viewer would otherwise have to imagine: where something happened, how far apart two places are, a figure, a comparison, the order of events, who is on which side, the key line of a document, a fact worth holding on screen.
   - "covers" is the exact sentence or sentences of this block's "text" that the animation plays over, copied character for character. The animation runs for exactly that stretch of the narration.
   - Six kinds. The first five are ready-made layouts; "scene" is one you design yourself (described below):
     { "kind": "map", "covers": "", "title": "short heading", "region": "world" or "us", "highlight": ["countries (world) or US states (us), by their common English name"], "points": [ { "name": "city or site", "lat": 0, "lon": 0 } ], "arrow": { "from": "a highlighted place or point name", "to": "another" } or null, "caption": "one short line or empty" }
