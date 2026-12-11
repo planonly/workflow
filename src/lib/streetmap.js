@@ -53,8 +53,16 @@ function style() {
   };
 }
 
+// MapLibre does its tile work in a separate worker file; ship it as an asset
+// and point MapLibre at it, since a bundler can't follow how it finds it.
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+
 let libLoading = null;
-const lib = () => (libLoading = libLoading || import("maplibre-gl").then((m) => m.default || m));
+const lib = () => (libLoading = libLoading || import("maplibre-gl").then((m) => {
+  const ml = m.default || m;
+  if (ml.setWorkerUrl) ml.setWorkerUrl(new URL(workerUrl, location.href).href);
+  return ml;
+}));
 
 // Render the map for these places into an image the size of the frame (or of
 // a scene's box), with the places inside `pad`. Resolves to
