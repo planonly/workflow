@@ -1539,6 +1539,7 @@ DESIGNING A SCENE
 A scene is a 1920x1080 frame you compose from elements. The app supplies the Founding Press look (near-black background, film grain, red and blue light, the logo), so you only decide what is on screen, where, and when it appears.
   { "kind": "scene", "covers": "", "title": "a few words naming it for the editor", "source": "who the figures come from, or empty",
     "glows": [ { "x": 0, "y": 0, "color": "red" | "blue" | "peach", "size": "s" | "m" | "l" } ],
+    "camera": [ { "cue": "a word or phrase from covers", "focus": the element's number in your list (1 is the first) or "all", "zoom": 1.2 to 1.6 } ],
     "elements": [ ... ] }
 Every element has:
   "type", "box": [x, y, width, height] in percent of the frame (keep inside 5–95, leave room, never overlap another element's box), "cue": the word or short phrase from "covers" at which it appears (so it lands as the narrator says it), and optionally "enter": "fade" | "rise" | "slide-left" | "slide-right" | "pop" | "wipe" | "draw" | "type", and "exitCue" to leave on a later word.
@@ -1560,6 +1561,7 @@ Element types and their own fields:
 Design rules:
   - Two to seven elements. One idea per scene, readable in a second: a clear headline or focal point, then what supports it.
   - Elements arrive in the order the narrator says them; give each a cue from "covers".
+  - Direct the camera like an editor would: push in on the element the narrator is talking about (the rest softens out of focus), move to the next one when the narration does, pull back to "all" to show the whole picture. One to three moves per scene, each on a cue. Leave "camera" empty for a gentle automatic move. The camera always drifts slightly; you do not need to ask for that.
   - Text on screen is short. Large text for the point, small for context. Nothing smaller than "s".
   - Icons sparingly: at most two in a scene, and only when the icon itself carries meaning (a ballot for a vote, a gavel for a ruling). Never as decoration, never in place of real information. Type, numbers, maps and documents do most of the work.
   - Same rules for facts as every animation: names, quotes, document wording, figures, places and dates only from the source or verified, never invented to fill the design. A document's lines are its actual words; if you do not have them, do not show a document.

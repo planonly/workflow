@@ -1000,6 +1000,81 @@ function drawDocument(ctx, el, box, lt) {
   ctx.restore();
 }
 
+
+// ---------- camera ----------
+// Nothing sits dead still: every animation settles in from a slight push,
+// keeps drifting like a hand-held camera, and scenes can be directed to move
+// in on an element when the narrator reaches it, softening the rest.
+
+const ease2 = (a, b, u) => a + (b - a) * easeInOut(u);
+function drift(t) {
+  return { dx: Math.sin(t * 0.52) * 7 + Math.sin(t * 1.3) * 1.5, dy: Math.cos(t * 0.41) * 5 + Math.cos(t * 1.1) * 1.2, rot: Math.sin(t * 0.33) * 0.0028 };
+}
+function clampView(v) {
+  const z = Math.max(1, v.z), hw = W / (2 * z), hh = H / (2 * z);
+  return { ...v, z, x: Math.min(W - hw, Math.max(hw, v.x)), y: Math.min(H - hh, Math.max(hh, v.y)) };
+}
+// The camera for plain layouts: settle in, then a slow push.
+function simpleCamera(t, dur) {
+  const z = t < 1.8 ? ease2(1.09, 1.025, t / 1.8) : 1.025 + 0.03 * easeInOut((t - 1.8) / Math.max(1, dur - 1.8));
+  return { ...clampView({ z, x: W / 2 + 30 * (1 - easeOut(t / 1.8)), y: H / 2 + 16 * (1 - easeOut(t / 1.8)) }), ...drift(t), focus: null, focusAmt: 0 };
+}
+// The camera for a scene: its own moves if it has them, else settle and push toward the content.
+function sceneCamera(spec, t, dur, times, boxes) {
+  const centre = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+  let all = { x: W / 2, y: H / 2 };
+  if (boxes.length) {
+    const x0 = Math.min(...boxes.map((b) => b.x)), x1 = Math.max(...boxes.map((b) => b.x + b.w));
+    const y0 = Math.min(...boxes.map((b) => b.y)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
+    all = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+  }
+  const startV = { z: 1.12, x: W / 2 + 50, y: H / 2 + 26 };
+  const wide = { z: 1.03, x: W / 2 + (all.x - W / 2) * 0.3, y: H / 2 + (all.y - H / 2) * 0.3 };
+  const moves = (Array.isArray(spec.camera) ? spec.camera : []).map((m) => {
+    if (!m) return null;
+    const when = m.cue ? cueTime(spec, m.cue, dur) : isFinite(+m.at) ? +m.at : null;
+    if (when == null) return null;
+    const idx = Number(m.focus) - 1;
+    const b = boxes[idx];
+    const target = b && m.focus !== "all"
+      ? { z: Math.max(1.05, Math.min(1.8, Number(m.zoom) || 1.35)), ...centre(b), focus: idx }
+      : { z: Math.max(1, Math.min(1.3, Number(m.zoom) || 1.03)), x: wide.x, y: wide.y, focus: null };
+    return { when, target: clampView(target) };
+  }).filter(Boolean).sort((a, b) => a.when - b.when);
+  // walk the keyframes
+  let v = clampView(startV), focus = null, focusAmt = 0;
+  const settle = clampView(wide);
+  const segs = [{ when: 0, dur: 1.8, target: settle }, ...moves.map((m) => ({ when: m.when, dur: 1.3, target: m.target }))];
+  let last = 0;
+  segs.forEach((sg) => {
+    if (t < sg.when) return;
+    const u = Math.min(1, (t - sg.when) / sg.dur);
+    const from = { ...v };
+    v = { z: ease2(from.z, sg.target.z, u), x: ease2(from.x, sg.target.x, u), y: ease2(from.y, sg.target.y, u) };
+    if (u >= 1) v = { z: sg.target.z, x: sg.target.x, y: sg.target.y };
+    focus = sg.target.focus != null ? sg.target.focus : null;
+    focusAmt = focus != null ? easeInOut(u) : 0;
+    last = sg.when + sg.dur;
+  });
+  // keep moving after the last move: a slow push toward wherever we are
+  if (t > last) v = { ...v, z: v.z + 0.035 * easeInOut((t - last) / Math.max(1, dur - last)) };
+  return { ...clampView(v), ...drift(t), focus, focusAmt };
+}
+function applyCamera(ctx, cam, depth = 1) {
+  const z = 1 + (cam.z - 1) * depth, x = W / 2 + (cam.x - W / 2) * depth, y = H / 2 + (cam.y - H / 2) * depth;
+  ctx.translate(W / 2 + cam.dx * depth, H / 2 + cam.dy * depth);
+  ctx.rotate(cam.rot * depth);
+  ctx.scale(z, z);
+  ctx.translate(-x, -y);
+}
+function cueTime(spec, cue, dur) {
+  const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9$%.' ]/g, " ").split(/\s+/).filter(Boolean);
+  const cov = norm(spec.covers), want = norm(cue);
+  if (!want.length || !cov.length) return null;
+  for (let k = 0; k + want.length <= cov.length; k++) if (want.every((w, j) => cov[k + j] === w)) return Math.max(0, (k / cov.length) * dur - 0.25);
+  return null;
+}
+
 function drawScene(ctx, spec, t, dur, prep) {
   base(ctx);
   const els = (spec.elements || []).slice(0, 16);
@@ -1007,11 +1082,15 @@ function drawScene(ctx, spec, t, dur, prep) {
   // light: given by the scene, or behind the first big element
   const firstAt = times.length ? Math.min(...times.map((x) => x.start)) : 0;
   const glows = Array.isArray(spec.glows) && spec.glows.length ? spec.glows : [{ x: 62, y: 52, color: "red", size: "l" }, { x: 36, y: 48, color: "blue", size: "m" }];
-  glows.slice(0, 4).forEach((g, i) => glow(ctx, (Number(g.x) / 100) * W + Math.sin(t * 0.4 + i) * 14, (Number(g.y) / 100) * H, ({ s: 200, m: 300, l: 420 })[g.size] || 300, toneOf(g.color || "red"), easeOut(step(t, firstAt, 1.4)) * (g.strength || 1), 0.7));
-  // camera: a slow push in
-  const push = spec.camera === "none" ? 0 : 0.04 * easeInOut(t / Math.max(1, dur));
+  const boxes = els.map((el) => boxPx(el.box));
+  const cam = spec.camera === "none" ? { z: 1, x: W / 2, y: H / 2, dx: 0, dy: 0, rot: 0, focus: null, focusAmt: 0 } : sceneCamera(spec, t, dur, times, boxes);
+  // the light sits further back, so it moves less than the elements (parallax)
   ctx.save();
-  ctx.translate(W / 2, H / 2); ctx.scale(1 + push, 1 + push); ctx.translate(-W / 2, -H / 2);
+  applyCamera(ctx, cam, 0.4);
+  glows.slice(0, 4).forEach((g, i) => glow(ctx, (Number(g.x) / 100) * W + Math.sin(t * 0.4 + i) * 14, (Number(g.y) / 100) * H, ({ s: 200, m: 300, l: 420 })[g.size] || 300, toneOf(g.color || "red"), easeOut(step(t, firstAt, 1.4)) * (g.strength || 1), 0.7));
+  ctx.restore();
+  ctx.save();
+  applyCamera(ctx, cam, 1);
   els.forEach((el, i) => {
     const { start, end } = times[i] || { start: 0, end: null };
     const lt = t - start;
@@ -1022,7 +1101,10 @@ function drawScene(ctx, spec, t, dur, prep) {
     const out = end != null ? 1 - easeOut(step(t, end, 0.4)) : 1;
     if (out <= 0) return;
     ctx.save();
-    ctx.globalAlpha = (enter === "draw" || enter === "wipe" ? Math.min(1, p * 3) : p) * out;
+    // while the camera is on one element, the others fall softly out of focus
+    const soft = cam.focus != null && cam.focus !== i ? cam.focusAmt : 0;
+    ctx.globalAlpha = (enter === "draw" || enter === "wipe" ? Math.min(1, p * 3) : p) * out * (1 - 0.4 * soft);
+    if (soft > 0.02 && "filter" in ctx) ctx.filter = `blur(${(soft * 5).toFixed(1)}px)`;
     if (enter === "rise") ctx.translate(0, 28 * (1 - p));
     if (enter === "slide-left") ctx.translate(-70 * (1 - p), 0);
     if (enter === "slide-right") ctx.translate(70 * (1 - p), 0);
@@ -1056,13 +1138,19 @@ export async function prepare(spec) {
 export function drawFrame(ctx, spec, t, dur, prep) {
   ctx.save();
   ctx.textAlign = "left";
-  if (spec.kind === "number") drawNumber(ctx, spec, t);
-  else if (spec.kind === "bars") drawBars(ctx, spec, t);
-  else if (spec.kind === "timeline") drawTimeline(ctx, spec, t);
-  else if (spec.kind === "card") drawCard(ctx, spec, t);
-  else if (spec.kind === "scene") drawScene(ctx, spec, t, dur, prep);
-  else if (spec.kind === "map") drawMap(ctx, spec, t, dur, prep);
-  else base(ctx);
+  if (spec.kind === "scene") drawScene(ctx, spec, t, dur, prep);
+  else {
+    // ready-made layouts: the whole frame on a gently moving camera
+    base(ctx);
+    ctx.save();
+    applyCamera(ctx, simpleCamera(t, dur), 1);
+    if (spec.kind === "number") drawNumber(ctx, spec, t);
+    else if (spec.kind === "bars") drawBars(ctx, spec, t);
+    else if (spec.kind === "timeline") drawTimeline(ctx, spec, t);
+    else if (spec.kind === "card") drawCard(ctx, spec, t);
+    else if (spec.kind === "map") drawMap(ctx, spec, t, dur, prep);
+    ctx.restore();
+  }
   grain(ctx, t);
   mark(ctx);
   ctx.restore();
