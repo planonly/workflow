@@ -17,16 +17,16 @@ export const THEMES = {
   // Founding Press red base
   red: {
     base: ["#7E0606", "#420000"], text: "#FFFFFF", soft: "rgba(255,255,255,0.74)", faint: "rgba(255,255,255,0.5)",
-    glows: ["#FF4B3A", "#FFB8A6", "#FFFFFF"], glowAlpha: 0.55, grain: 0.11,
-    bars: ["#FFFFFF", "#FFC9BD", "#FF9C8A", "#FF7A66", "#F45A48", "#E04434"],
-    land: "rgba(30,0,0,0.38)", landEdge: "rgba(255,255,255,0.13)", hi: ["#FFFFFF", "#FFC0B2"], dash: "rgba(255,255,255,0.75)", ink: "#4A0000",
+    glows: ["#FF4B3A", "#3D6BFF", "#FFD2C2"], glowAlpha: 0.6, grain: 0.3,
+    bars: ["#FFFFFF", "#7FA2FF", "#5B86FF", "#456FF0", "#3A5FD6", "#3152BA"],
+    land: "rgba(30,0,0,0.38)", landEdge: "rgba(255,255,255,0.13)", hi: ["#FFFFFF", "#6F95FF"], dash: "rgba(255,255,255,0.75)", ink: "#4A0000",
   },
   // near-black base with red light
   dark: {
     base: ["#17131A", "#0B0A0D"], text: "#FFFFFF", soft: "rgba(255,255,255,0.72)", faint: "rgba(255,255,255,0.45)",
-    glows: ["#E3261E", "#FF7A4D", "#8B0000"], glowAlpha: 0.6, grain: 0.13,
-    bars: ["#FF4A3D", "#E8372C", "#CC2A22", "#AE1F19", "#921612", "#7A100D"],
-    land: "#1C181D", landEdge: "#2E282F", hi: ["#E3261E", "#FF8A66"], dash: "rgba(255,255,255,0.7)", ink: "#0B0A0D",
+    glows: ["#E3261E", "#2F5BFF", "#FF9A6B"], glowAlpha: 0.65, grain: 0.32,
+    bars: ["#FF4A3D", "#4F7BFF", "#3F69EE", "#3459D4", "#2C4BB8", "#243F9C"],
+    land: "#1C181D", landEdge: "#2E282F", hi: ["#E3261E", "#3F6BFF"], dash: "rgba(255,255,255,0.7)", ink: "#0B0A0D",
   },
 };
 let T = THEMES.red;
@@ -90,26 +90,32 @@ let grainTile = null;
 function grain(ctx, t) {
   if (typeof document === "undefined") return;
   if (!grainTile) {
-    const c = document.createElement("canvas"); c.width = c.height = 256;
-    const g = c.getContext("2d"); if (!g) return;
-    const img = g.createImageData(256, 256);
+    // noise drawn small, then scaled up 1.5x so each grain is slightly soft and visible on video
+    const n = 172;
+    const c0 = document.createElement("canvas"); c0.width = c0.height = n;
+    const g0 = c0.getContext("2d"); if (!g0) return;
+    const img = g0.createImageData(n, n);
     let seed = 1234567;
     for (let i = 0; i < img.data.length; i += 4) {
       seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-      const v = seed & 255;
+      const u = (seed & 0xffff) / 0xffff;
+      const v = Math.round(255 * Math.min(1, Math.max(0, 0.5 + (u - 0.5) * 1.6)));
       img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
     }
-    g.putImageData(img, 0, 0);
+    g0.putImageData(img, 0, 0);
+    const c = document.createElement("canvas"); c.width = c.height = 258;
+    const g = c.getContext("2d");
+    g.imageSmoothingEnabled = true; g.drawImage(c0, 0, 0, 258, 258);
     grainTile = c;
   }
   const f = Math.floor(t * FPS);
-  const ox = (f * 73) % 256, oy = (f * 151) % 256;
+  const ox = (f * 73) % 258, oy = (f * 151) % 258;
   ctx.save();
   ctx.globalCompositeOperation = "overlay";
   ctx.globalAlpha = T.grain;
   ctx.translate(-ox, -oy);
   ctx.fillStyle = ctx.createPattern(grainTile, "repeat");
-  ctx.fillRect(0, 0, W + 256, H + 256);
+  ctx.fillRect(0, 0, W + 258, H + 258);
   ctx.restore();
 }
 
@@ -188,9 +194,9 @@ function drawNumber(ctx, spec, t) {
   // light gathering behind the right end of the figure, as it lands
   const gl = easeOut(step(t, 0.4, 1.6));
   const gx = W / 2 + fw * 0.3 + Math.sin(t * 0.6) * 16;
-  glow(ctx, gx - 160, cy - size * 0.3, 260, T.glows[2], gl * 0.6);
+  glow(ctx, gx - 200, cy - size * 0.3, 260, T.glows[1], gl * 0.9);
   glow(ctx, gx, cy - size * 0.32, 300, T.glows[0], gl);
-  glow(ctx, gx + 190, cy - size * 0.25, 260, T.glows[1], gl * 0.8);
+  glow(ctx, gx + 200, cy - size * 0.25, 260, T.glows[2], gl * 0.7);
   ctx.save();
   ctx.globalAlpha = easeOut(step(t, 0.2, 0.5));
   ctx.textBaseline = "alphabetic"; ctx.fillStyle = T.text;
@@ -267,7 +273,7 @@ function drawTimeline(ctx, spec, t) {
   const lp = easeInOut(step(t, 0.4, travel));
   // glow follows the head of the line, and lingers where it has been
   const [hx, hy] = at(lp);
-  ev.forEach((_, i) => { const [x, y] = at(us[i]); if (us[i] <= lp) glow(ctx, x, y, 230, T.glows[i % 3], 0.45, 0.8); });
+  ev.forEach((_, i) => { const [x, y] = at(us[i]); if (us[i] <= lp) glow(ctx, x, y, 240, T.glows[i % 2 === 0 ? 1 : 2], 0.5, 0.8); });
   glow(ctx, hx, hy, 300, T.glows[0], easeOut(step(t, 0.3, 0.6)), 0.8);
   // dashed arc, drawn as far as the head
   ctx.save();
@@ -563,7 +569,7 @@ async function pickCodec() {
   if (typeof VideoEncoder === "undefined") return null;
   for (const codec of ["avc1.640028", "avc1.4d0028", "avc1.42003e", "avc1.42002a"]) {
     try {
-      const r = await VideoEncoder.isConfigSupported({ codec, width: W, height: H, bitrate: 10_000_000, framerate: FPS });
+      const r = await VideoEncoder.isConfigSupported({ codec, width: W, height: H, bitrate: 18_000_000, framerate: FPS });
       if (r && r.supported) return codec;
     } catch (e) { /* try the next */ }
   }
@@ -586,7 +592,7 @@ export async function renderVideo(spec, seconds, { onProgress, signal } = {}) {
     const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width: W, height: H, frameRate: FPS }, fastStart: "in-memory" });
     let failed = null;
     const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { failed = e; } });
-    enc.configure({ codec, width: W, height: H, bitrate: 10_000_000, framerate: FPS, avc: { format: "avc" } });
+    enc.configure({ codec, width: W, height: H, bitrate: 18_000_000, framerate: FPS, avc: { format: "avc" } });
     for (let i = 0; i < frames; i++) {
       if (signal && signal.aborted) { enc.close(); const e = new Error("Cancelled"); e.cancelled = true; throw e; }
       if (failed) throw failed;
@@ -608,7 +614,7 @@ export async function renderVideo(spec, seconds, { onProgress, signal } = {}) {
   const type = ["video/mp4;codecs=avc1", "video/webm;codecs=vp9", "video/webm"].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
   if (!type) throw new Error("This browser can't make video files. Use Chrome or Edge on a computer.");
   const stream = canvas.captureStream(FPS);
-  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 10_000_000 });
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 18_000_000 });
   const parts = [];
   rec.ondataavailable = (e) => e.data && e.data.size && parts.push(e.data);
   const done = new Promise((r) => { rec.onstop = r; });
