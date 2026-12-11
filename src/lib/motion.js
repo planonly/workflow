@@ -402,7 +402,11 @@ export async function prepareMap(spec, box) {
   const region = spec.region === "us" ? "us" : "world";
   const { d3, features } = await geo(region);
   const highlights = (spec.highlight || []).map((n) => ({ name: n, f: findFeature(features, n, region) }));
-  const points = (spec.points || []).filter((p) => p && isFinite(+p.lat) && isFinite(+p.lon)).map((p) => ({ name: p.name, coords: [+p.lon, +p.lat] }));
+  let located = (spec.points || []).filter(Boolean);
+  if (located.some((p) => p.place || !(isFinite(+p.lat) && isFinite(+p.lon)))) {
+    try { const { locateAll } = await import("./geocode.js"); located = await locateAll(located, { near: spec.near }); } catch (e) { /* use what we have */ }
+  }
+  const points = located.filter((p) => p && p.lat !== null && isFinite(+p.lat) && isFinite(+p.lon)).map((p) => ({ name: p.name, coords: [+p.lon, +p.lat] }));
   const found = highlights.filter((h) => h.f);
   const fitParts = [...found.map((h) => mainland(h.f, d3)), ...points.map((p) => ({ type: "Feature", geometry: { type: "Point", coordinates: p.coords } }))];
   let projection;
@@ -495,15 +499,19 @@ function drawMap(ctx, spec, t, dur, prep) {
 // A street map: the places drawn on a real map of the city, rendered once.
 async function prepareStreet(spec, box) {
   const { renderStreetMap, distance } = await import("./streetmap.js");
-  const pts = (spec.points || []).filter((p) => p && isFinite(+p.lat) && isFinite(+p.lon)).map((p) => ({ name: p.name, lat: +p.lat, lon: +p.lon }));
-  if (!pts.length) throw new Error("This map has no places with coordinates.");
+  const { locateAll } = await import("./geocode.js");
+  const located = await locateAll(spec.points || [], { near: spec.near });
+  const pts = located.filter((p) => p && isFinite(p.lat) && isFinite(p.lon) && p.lat !== null).map((p) => ({ name: p.name, lat: +p.lat, lon: +p.lon, found: p.found }));
+  const missing = located.filter((p) => p && p.lat === null).map((p) => p.name);
+  const estimated = pts.filter((p) => p.found === "estimate").map((p) => p.name);
+  if (!pts.length) throw new Error(`Couldn't find ${missing.join(", ") || "these places"} on the map.`);
   const full = !box;
   const width = Math.round(full ? W : box.w), height = Math.round(full ? H : box.h);
   const pad = full ? { top: 280, left: 220, right: 220, bottom: 200 } : { top: 80, left: 80, right: 80, bottom: 80 };
   const r = await renderStreetMap({ points: pts, width, height, pad, zoom: pts.length === 1 ? Number(spec.zoom) || 14.5 : null });
   const ox = full ? 0 : box.x, oy = full ? 0 : box.y;
   const out = {
-    street: true, img: r.img, imgAt: [ox, oy], imgSize: [width, height], region: "city", features: [], highlights: [], missing: [],
+    street: true, img: r.img, imgAt: [ox, oy], imgSize: [width, height], region: "city", features: [], highlights: [], missing, estimated,
     path: () => () => {}, zc: full ? [W / 2, H / 2] : [box.x + box.w / 2, box.y + box.h / 2], box: box || null,
     points: pts.map((p, i) => ({ name: p.name, coords: [p.lon, p.lat], xy: [r.proj[i][0] + ox, r.proj[i][1] + oy] })),
     measure: spec.measure && pts.length >= 2 ? distance(pts[0], pts[1]) : null,

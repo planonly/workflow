@@ -15,6 +15,7 @@ export default function MotionCard({ g }) {
   const [motion, setMotion] = useState(null);
   const [prep, setPrep] = useState(null);
   const [missing, setMissing] = useState([]);
+  const [estimated, setEstimated] = useState([]);
   const [progress, setProgress] = useState(null);
   const [err, setErr] = useState("");
   const [playing, setPlaying] = useState(false);
@@ -31,7 +32,7 @@ export default function MotionCard({ g }) {
       try {
         const p = await m.prepare(g);
         if (!live) return;
-        setPrep(p); setMissing((p && p.missing) || []);
+        setPrep(p); setMissing((p && p.missing) || []); setEstimated((p && p.estimated) || []);
       } catch (e) { if (live) setErr(e && e.message ? e.message : "Couldn't load the map."); }
     }).catch(() => live && setErr("Couldn't load the animation tools. Check your internet and reload."));
     return () => { live = false; };
@@ -90,6 +91,7 @@ export default function MotionCard({ g }) {
         {g.covers && <span style={{ color: "#C9CED8" }} className="text-[13px] leading-relaxed">Plays over: "{g.covers}"</span>}
         <span style={{ color: COLORS.textMuted }} className="text-xs">Sits at {clock(g.at)} on your timeline · {len(dur)}{g.found === false ? " · line not found in the script, so it's placed at the start of the block" : ""}</span>
         {g.source && <span style={{ color: COLORS.textMuted }} className="text-xs">Figures from: {g.source}</span>}
+        {estimated.length > 0 && <span style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid={`gfx-estimated-${g.id}`}>Placed from Clip Studio's estimate, not looked up: {estimated.join(", ")}. Check the pin before using it.</span>}
         {missing.length > 0 && <span style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid={`gfx-missing-${g.id}`}>Not on the map: {missing.join(", ")}. Check the name, or make this one by hand.</span>}
         <div className="flex flex-wrap items-center gap-2 mt-auto">
           <button type="button" onClick={download} disabled={!motion || progress != null || (g.kind === "map" && !prep)} data-testid={`gfx-download-${g.id}`}
