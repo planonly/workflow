@@ -458,8 +458,12 @@ function placeLabels(prep) {
     ...prep.highlights.filter((h) => h.label).map((h, i) => ({ text: h.name, anchor: h.label, at: 0.9 + i * 0.3, big: true, dy: 0 })),
   ];
   const boxes = prep.points.map((p) => ({ x0: p.xy[0] - 16, x1: p.xy[0] + 16, y0: p.xy[1] - 16, y1: p.xy[1] + 16 }));
-  const hit = (b) => boxes.some((o) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0);
-  const tries = [[0, 0], [0, 70], [0, -70], [0, 140], [0, -140], [180, 0], [-180, 0], [0, 210], [0, -210]];
+  // keep clear of the title and caption on a full-screen map
+  if (!prep.box) boxes.push({ x0: 0, x1: W, y0: 0, y1: 240 }, { x0: 0, x1: W, y0: H - 150, y1: H });
+  // and stay inside the map's area
+  const area = prep.box ? { x0: prep.box.x + 10, x1: prep.box.x + prep.box.w - 10, y0: prep.box.y + 10, y1: prep.box.y + prep.box.h - 10 } : { x0: 20, x1: W - 20, y0: 0, y1: H };
+  const hit = (b) => b.x0 < area.x0 || b.x1 > area.x1 || b.y0 < area.y0 || b.y1 > area.y1 || boxes.some((o) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0);
+  const tries = [[0, 0], [0, 100], [0, -70], [0, 140], [0, -140], [200, 50], [-200, 50], [200, -50], [-200, -50], [0, 210], [0, -210]];
   return want.map((l) => {
     const w = widthOf(l.text, l.big);
     let pick = null;
@@ -528,9 +532,15 @@ function mapLayer(ctx, spec, t, dur, prep) {
     // the street map, fading into the background at its edges
     const [ix, iy] = prep.imgAt, [iw, ih] = prep.imgSize;
     ctx.drawImage(prep.img, ix, iy, iw, ih);
-    const vg = ctx.createRadialGradient(ix + iw / 2, iy + ih / 2, Math.min(iw, ih) * 0.35, ix + iw / 2, iy + ih / 2, Math.max(iw, ih) * 0.62);
-    vg.addColorStop(0, "rgba(11,10,13,0)"); vg.addColorStop(1, "rgba(11,10,13,0.85)");
+    const vg = ctx.createRadialGradient(ix + iw / 2, iy + ih / 2, Math.min(iw, ih) * 0.4, ix + iw / 2, iy + ih / 2, Math.max(iw, ih) * 0.66);
+    vg.addColorStop(0, "rgba(11,10,13,0)"); vg.addColorStop(1, "rgba(11,10,13,0.7)");
     ctx.fillStyle = vg; ctx.fillRect(ix, iy, iw, ih);
+    if (prep.box) {
+      // a map inside a scene fades out at its edges instead of ending in a hard line
+      const f = Math.min(140, iw * 0.15, ih * 0.15), bg = "rgba(13,11,15,";
+      [[ix, iy, ix + f, iy, ix, iy, f, ih], [ix + iw, iy, ix + iw - f, iy, ix + iw - f, iy, f, ih], [ix, iy, ix, iy + f, ix, iy, iw, f], [ix, iy + ih, ix, iy + ih - f, ix, iy + ih - f, iw, f]]
+        .forEach(([x0, y0, x1, y1, rx, ry, rw, rh]) => { const g = ctx.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, bg + "1)"); g.addColorStop(1, bg + "0)"); ctx.fillStyle = g; ctx.fillRect(rx, ry, rw, rh); });
+    }
   }
   const path = prep.path(ctx);
   ctx.fillStyle = T.land; ctx.strokeStyle = T.landEdge; ctx.lineWidth = 1.2 / zoom;

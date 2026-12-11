@@ -9,8 +9,8 @@ export const OSM_CREDIT = "© OpenStreetMap contributors";
 
 const C = {
   bg: "#0F0D11", water: "#121826", waterLine: "#1A2236", park: "#121813", land: "#141116",
-  building: "#1B181D", buildingEdge: "#231F25",
-  minor: "#221E25", major: "#2E2930", motorway: "#3A3239",
+  building: "#1D1A20", buildingEdge: "#27222A",
+  minor: "#29252D", major: "#3A3440", motorway: "#4A414C",
   rail: "#2B2A3A", subway: "#3F6BFF", label: "#8E8794", labelHalo: "#0F0D11", place: "#B9B2BE",
 };
 
