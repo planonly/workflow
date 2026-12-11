@@ -46,7 +46,7 @@ export function coverSpan(text, covers) {
   }
   return null;
 }
-const GRAPHIC_KINDS = ["map", "number", "bars", "timeline"];
+const GRAPHIC_KINDS = ["map", "number", "bars", "timeline", "card"];
 
 export const words = (t) => (t || "").trim().split(/\s+/).filter(Boolean).length;
 
@@ -131,7 +131,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   let at = 0;
   items.forEach((it) => { it.at = at; at += it.seconds; });
   // Animations: each one placed over the line of narration it covers.
-  const graphics = [];
+  const graphics = [], shots = [];
   items.forEach((it) => {
     if (it.type !== "vo") return;
     it.graphics = (Array.isArray(it.graphics) ? it.graphics : []).filter((g) => g && GRAPHIC_KINDS.includes(g.kind)).map((g, i) => {
@@ -147,6 +147,16 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
       if (g.at < prev.at + prev.seconds) g.at = Math.min(prev.at + prev.seconds, it.at + it.seconds - 3);
     });
     graphics.push(...it.graphics);
+    // Shots: footage or photos the editor puts in, each over its own line.
+    // Older packages have one "visuals" line for the whole block instead.
+    const raw = Array.isArray(it.shots) && it.shots.length ? it.shots
+      : it.visuals ? [{ covers: "", show: it.visuals, from: "", find: (it.searchTerms || [])[0] || "", extra: (it.searchTerms || []).slice(1), whole: true }] : [];
+    it.shots = raw.filter((sh) => sh && (sh.show || sh.find)).map((sh, i) => {
+      const spanOf = sh.whole ? null : coverSpan(it.text, sh.covers);
+      const from = spanOf ? spanOf.from : 0, to = spanOf ? spanOf.to : 1;
+      return { ...sh, id: `${it.id}-s${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds: Math.max(1, (to - from) * it.seconds), found: !!spanOf || !!sh.whole };
+    }).sort((a, b) => a.at - b.at);
+    shots.push(...it.shots);
   });
   const vo = items.filter((i) => i.type === "vo");
   const voSeconds = vo.reduce((s, i) => s + i.seconds, 0);
@@ -155,7 +165,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     voShare: at ? Math.round((voSeconds / at) * 100) : 0,
     voCount: vo.length, withAudio: vo.filter((i) => i.audio && !i.stale).length,
     hasTimecodes: /\[\d{2}:\d{2}:\d{2}-\d{2}:\d{2}:\d{2}\]/.test(clean),
-    graphics,
+    graphics, shots,
     otherClips: (voiceover.otherClips || []).filter((o) => o && o.what),
   };
 }

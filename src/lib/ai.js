@@ -1504,17 +1504,27 @@ WRITING THE VOICE-OVER
   - The source is the story. Search to confirm names, titles, dates and facts the source mentions, not to bring in new developments or other outlets' reporting that the source does not cover. If the source gets something wrong, say so in "caution"; do not rebuild the story around other reporting.
   - No requests to like, subscribe or comment.
 
-FOR EACH VOICE-OVER BLOCK, ALSO SAY WHAT GOES ON SCREEN
-"visuals" tells the editor what to show while it plays: footage from the source (name the moment), a document, a map, a photo of someone mentioned, an on-screen quote. "searchTerms" follows the same rules as the thumbnail search terms in the system instructions: zero to three image or footage searches, only for what is not already in the source footage, never for someone who appears in it, never with an invented specific.
+WHAT IS ON SCREEN DURING EACH VOICE-OVER BLOCK
+Every sentence of narration has something on screen, and you decide what. Two lists per block cover it between them, in order, with no gaps: "graphics" (animations the app makes itself) and "shots" (footage or photos the editor puts in). Each entry names, in "covers", the exact sentence or sentences of this block's "text" it plays over, copied character for character.
 
-ANIMATIONS OVER THE VOICE-OVER
-Where a line of narration is about a place, a number, a comparison or a sequence of events, an animation explains it better than footage. Mark those in the block's "graphics" list; the app draws each one and the editor downloads it as a video. Use them where they genuinely help, not to decorate: most videos need two to five, a short one may need none, and never more than one per sentence.
+You make the graphics; the editor only fetches footage. Anything that is a map, a location pin, a number, a figure or sentence length, a comparison, a sequence of dates, or a key fact or statement on screen is a graphic in "graphics" — never written as a shot, never left as an instruction like "map graphic of…" or "on-screen text restating…".
+
+SHOTS — footage and photos only:
+  { "covers": "", "show": "", "from": "", "find": "" }
+  - "show" is what the viewer sees, concretely, in a few words: "Haren Prison's main gate from the road", "Jessica Lancini, the police wanted photo". Not a direction to the editor ("establishing shot of…", "use B-roll of…").
+  - "from": if it is in the source video, "source HH:MM:SS" (or the first words spoken over it when there are no timestamps); otherwise empty.
+  - "find": one Google search that finds that exact image or footage, only when it is not in the source. Never for someone who appears in the source footage, never with an invented specific. Empty when "from" is set.
+  - One shot covers one to two sentences. A thirty-second block has three to five shots or graphics, not one.
+
+ANIMATIONS (graphics) — the app draws each one and the editor downloads it as a video:
+  - Use one where a sentence is about a place, a figure, a comparison, a sequence of events or a single fact worth holding on screen. Usually one per block at most; real footage of the story is better than an animation when it exists.
   - "covers" is the exact sentence or sentences of this block's "text" that the animation plays over, copied character for character. The animation runs for exactly that stretch of the narration.
-  - Four kinds, and only these:
+  - Five kinds, and only these:
     { "kind": "map", "covers": "", "title": "short heading", "region": "world" or "us", "highlight": ["countries (world) or US states (us), by their common English name"], "points": [ { "name": "city or site", "lat": 0, "lon": 0 } ], "arrow": { "from": "a highlighted place or point name", "to": "another" } or null, "caption": "one short line or empty" }
     { "kind": "number", "covers": "", "value": 0, "prefix": "e.g. $ or empty", "suffix": "e.g. billion, %, troops — or empty", "label": "what the number is, in a few words", "source": "who the figure comes from" }
     { "kind": "bars", "covers": "", "title": "", "unit": "e.g. $bn, %, votes — or empty", "items": [ { "label": "", "value": 0 } ], "source": "" }
     { "kind": "timeline", "covers": "", "title": "", "events": [ { "date": "short date", "text": "a few words" } ] }
+    { "kind": "card", "covers": "", "kicker": "two or three words above, e.g. THE SENTENCE", "text": "the fact itself, at most ten words, e.g. 30 years for the 2019 murder of her ex-husband", "source": "who says so, or empty" }
   - bars: two to six items. timeline: three to six events, in order. map: highlight the one to four places the line is about; points only for cities or sites the narration names, with their real coordinates.
   - Every figure, date and place must come from the source or be verified by search, exactly as stated. Never round a figure into something the source did not say, never invent a value to complete a chart, and give the source of every number. If you cannot verify it, leave the animation out.
   - The text on screen is short: headings and labels of a few words, in plain English.
@@ -1536,7 +1546,7 @@ Return ONLY this JSON object. Begin your reply with { and end it with }. No code
     "angle": "one line: the story this video tells",
     "coldOpen": { "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: why this opens the video" },
     "blocks": [
-      { "type": "vo", "label": "a few words naming this block", "text": "the narration, exactly as it should be read", "visuals": "what to show while it plays", "searchTerms": [], "graphics": [] },
+      { "type": "vo", "label": "a few words naming this block", "text": "the narration, exactly as it should be read", "graphics": [], "shots": [ { "covers": "", "show": "", "from": "", "find": "" } ] },
       { "type": "clip", "label": "a few words naming this clip", "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: what it shows" }
     ],
     "otherClips": [ { "what": "what it is and why it helps", "search": "where or how to find it" } ]

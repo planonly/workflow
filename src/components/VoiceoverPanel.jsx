@@ -230,21 +230,22 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
           {editing !== it.id && <button type="button" onClick={() => { setEditing(it.id); setDraft(it.text); }} style={{ borderColor: "transparent", color: COLORS.textMuted }} className={ghost} data-testid={`vo-edit-open-${it.id}`}>Edit the script</button>}
         </div>
         {errors[it.id] && <p style={{ color: "#F08A8A" }} className="text-xs" data-testid={`vo-error-${it.id}`}>{errors[it.id]}</p>}
-        {(it.visuals || (it.searchTerms || []).length > 0) && (
-          <div className="flex flex-col gap-2">
-            <Label color={TONE.vis.text}>On screen while this plays</Label>
-            {it.visuals && <span style={{ color: "#C9CED8" }} className="text-sm leading-relaxed">{it.visuals}</span>}
-            {(it.searchTerms || []).length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {it.searchTerms.map((s) => <a key={s} href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(s)}`} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: TONE.vis.soft, color: TONE.vis.text }} className="rounded-lg px-2.5 py-1.5 text-xs hover:brightness-125">{s}</a>)}
+        {((it.shots || []).length > 0 || (it.graphics || []).length > 0) && (
+          <div className="flex flex-col gap-2" data-testid={`vo-screen-${it.id}`}>
+            <Label color={TONE.vis.text}>On screen, line by line</Label>
+            {[...(it.shots || []).map((x) => ({ ...x, isShot: true })), ...(it.graphics || [])].sort((x, y) => x.at - y.at).map((x) => x.isShot ? (
+              <div key={x.id} style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border }} className="rounded-xl border px-3.5 py-3 flex flex-col gap-1.5" data-testid={`shot-${x.id}`}>
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span style={{ color: TONE.vis.text, fontVariantNumeric: "tabular-nums" }} className="text-xs font-bold">{x.whole ? `${clock(x.at)}–${clock(x.at + x.seconds)} · whole block` : `${clock(x.at)}–${clock(x.at + x.seconds)}`}</span>
+                  <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">{x.show}</span>
+                </div>
+                {x.covers && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">Over: "{x.covers}"</span>}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {x.from && <span style={{ backgroundColor: TONE.clip.soft, color: TONE.clip.text }} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold">From the source · {x.from.replace(/^source\s*/i, "")}</span>}
+                  {[x.find, ...(x.extra || [])].filter(Boolean).map((q) => <a key={q} href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: TONE.vis.soft, color: TONE.vis.text }} className="rounded-lg px-2.5 py-1.5 text-xs hover:brightness-125">Find: {q}</a>)}
+                </div>
               </div>
-            )}
-          </div>
-        )}
-        {(it.graphics || []).length > 0 && (
-          <div className="flex flex-col gap-2" data-testid={`vo-gfx-${it.id}`}>
-            <Label color={GFX.text}>Animation{it.graphics.length > 1 ? "s" : ""} over this voice-over</Label>
-            {it.graphics.map((g) => <MotionCard key={g.id} g={g} />)}
+            ) : <MotionCard key={x.id} g={x} />)}
           </div>
         )}
       </div>
@@ -294,7 +295,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
   const timelineView = (
     <div className="flex flex-col gap-4" data-testid="vo-timeline">
       <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs" style={{ color: COLORS.textMuted }}>
-        {[["open", "Cold open"], ["clip", "Source clip"], ["vo", "Voice-over"], ["vis", "Visuals"], ...(plan.graphics.length ? [["gfx", "Animation"]] : [])].map(([k, l]) => (
+        {[["open", "Cold open"], ["clip", "Source clip"], ["vo", "Voice-over"], ["vis", "Footage & photos"], ...(plan.graphics.length ? [["gfx", "Animation"]] : [])].map(([k, l]) => (
           <span key={k} className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: TONE[k].solid }} />{l}</span>
         ))}
         <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, border: `1px dashed ${TONE.vo.solid}` }} />Voice-over with no audio yet (length estimated)</span>
@@ -411,11 +412,11 @@ function Tracks({ plan, selectedId, onSelect }) {
     : { backgroundColor: TONE.vo.solid, color: TONE.vo.ink };
   const tracks = [
     ...(plan.graphics.length ? [["V3", "Animations", plan.graphics.map((g) => block({ key: g.id, id: g.id, at: g.at, seconds: g.seconds,
-      title: gfxName(g), short: ({ map: "Map", number: "Number", bars: "Chart", timeline: "Timeline" })[g.kind] || "Anim.", sub: len(g.seconds),
+      title: gfxName(g), short: ({ map: "Map", number: "Number", bars: "Chart", timeline: "Timeline", card: "Fact" })[g.kind] || "Anim.", sub: len(g.seconds),
       style: { backgroundColor: GFX.solid, color: GFX.ink }, testid: `tl-gfx-${g.id}` }))]] : []),
-    ["V2", "Visuals over VO", items.filter((it) => it.type === "vo" && it.visuals).map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
-      title: it.visuals, short: "Visuals", sub: `Over VO ${it.number}`,
-      style: { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px solid ${TONE.vis.border}` }, testid: `tl-vis-${it.id}` }))],
+    ["V2", "Footage & photos", plan.shots.map((sh) => block({ key: sh.id, id: sh.blockId, at: sh.at, seconds: sh.seconds,
+      title: sh.show, short: sh.from ? "Source" : "Photo", sub: sh.from ? `From the source · ${sh.from.replace(/^source\s*/i, "")}` : sh.find ? `Find: ${sh.find}` : "",
+      style: { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px solid ${TONE.vis.border}` }, testid: `tl-vis-${sh.id}` }))],
     ["V1", "Source video", items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
       title: it.speaker || nameOf(it), short: it.type === "open" ? "Open" : `Clip ${it.number}`,
       sub: `${it.type === "open" ? "Cold open" : `Clip ${it.number}`} · ${len(it.seconds)}${it.sourceIn != null ? ` · from ${srcClock(it.sourceIn)}` : ""}${it.found === false ? " · not found" : ""}`,

@@ -48,10 +48,15 @@ function loadFonts() {
     new FontFace("FP Figtree", `url(${url})`, { weight: String(w) }).load().then((f) => document.fonts.add(f)).catch(() => {})));
   return fontsLoading;
 }
+// One shared promise: several animations on screen all wait on the same load.
+let brandLoading = null;
 export function brandReady() {
-  const img = quill();
-  const pic = !img || img.complete ? Promise.resolve() : new Promise((r) => { img.onload = r; img.onerror = r; });
-  return Promise.all([pic, loadFonts()]);
+  if (!brandLoading) {
+    const img = quill();
+    const pic = !img || img.complete ? Promise.resolve() : new Promise((r) => { img.addEventListener("load", r, { once: true }); img.addEventListener("error", r, { once: true }); });
+    brandLoading = Promise.all([pic, loadFonts()]);
+  }
+  return brandLoading;
 }
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
@@ -260,64 +265,79 @@ function drawBars(ctx, spec, t) {
 }
 
 // ---------- timeline ----------
-// Events on a dashed arc; a glow travels along it, the title sits in the middle.
+// Dates along a straight dashed line, drawn left to right; light follows it.
 
 function drawTimeline(ctx, spec, t) {
   base(ctx);
+  title(ctx, t, spec.title);
   const ev = (spec.events || []).filter((e) => e && (e.date || e.text)).slice(0, 6);
-  const cx = W / 2, cy = 760, rx = 640, ry = 470;
-  const at = (u) => { const a = Math.PI + Math.PI * u; return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)]; };
-  const n = Math.max(1, ev.length);
-  const us = ev.map((_, i) => (n === 1 ? 0.5 : i / (n - 1)));
-  const travel = 0.5 + n * 0.5;
+  if (!ev.length) return;
+  const slot = (W - 240) / ev.length;
+  const colW = Math.min(400, slot - 40);
+  const xs = ev.map((_, i) => 120 + slot * (i + 0.5));
+  const x0 = xs[0], x1 = xs[xs.length - 1], y = H / 2 + 60;
+  const travel = 0.5 + ev.length * 0.45;
   const lp = easeInOut(step(t, 0.4, travel));
-  // glow follows the head of the line, and lingers where it has been
-  const [hx, hy] = at(lp);
-  ev.forEach((_, i) => { const [x, y] = at(us[i]); if (us[i] <= lp) glow(ctx, x, y, 240, T.glows[i % 2 === 0 ? 1 : 2], 0.5, 0.8); });
-  glow(ctx, hx, hy, 300, T.glows[0], easeOut(step(t, 0.3, 0.6)), 0.8);
-  // dashed arc, drawn as far as the head
+  const head = x0 + (x1 - x0) * lp;
+  ev.forEach((_, i) => { if (ev.length === 1 || (xs[i] - x0) / (x1 - x0 || 1) <= lp + 0.001) glow(ctx, xs[i], y, 220, T.glows[i === ev.length - 1 ? 0 : i % 2 === 0 ? 1 : 2], 0.5, 0.7); });
+  glow(ctx, head, y, 280, T.glows[0], easeOut(step(t, 0.3, 0.6)) * (lp < 1 ? 1 : 0.4), 0.6);
   ctx.save();
   ctx.setLineDash([10, 12]); ctx.strokeStyle = T.dash; ctx.lineWidth = 3;
-  ctx.beginPath();
-  for (let k = 0; k <= 120 * lp; k++) { const [x, y] = at(k / 120); if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-  ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(ev.length > 1 ? head : x0, y); ctx.stroke();
   ctx.restore();
   ev.forEach((e, i) => {
-    const u = us[i];
+    const x = xs[i];
+    const u = ev.length > 1 ? (x - x0) / (x1 - x0) : 0;
     const p = easeOut(step(t, 0.4 + u * travel - 0.05, 0.5));
     if (p <= 0) return;
-    const [x, y] = at(u);
     const last = i === ev.length - 1;
     ctx.save();
-    ctx.globalAlpha = p * (last ? 1 : 0.85);
+    ctx.globalAlpha = p;
     ctx.fillStyle = T.text;
-    ctx.beginPath(); ctx.arc(x, y, last ? 15 : 12, 0, Math.PI * 2); ctx.fill();
-    // label outside the arc; the two ends take theirs underneath
-    const a = Math.PI + Math.PI * u;
-    const end = u < 0.08 || u > 0.92;
-    let lx = x, ly = y, align = "center", baseline = "bottom";
-    if (end) { ly = y + 46; baseline = "top"; }
-    else { lx = x + Math.cos(a) * 44; ly = y + Math.sin(a) * 44; align = Math.cos(a) < -0.25 ? "right" : Math.cos(a) > 0.25 ? "left" : "center"; }
-    ctx.textAlign = align;
-    const colW = 380;
-    ctx.font = font(400, 32); const lines = wrap(ctx, e.text, colW).slice(0, 3);
-    const block = 50 + lines.length * 40;
-    let top = baseline === "top" ? ly : ly - block;
-    ctx.textBaseline = "top";
-    ctx.font = font(600, 42); ctx.fillStyle = T.text;
-    ctx.fillText(e.date || "", lx, top + 8 * (1 - p));
-    ctx.font = font(400, 32); ctx.fillStyle = T.soft;
-    lines.forEach((l, k) => ctx.fillText(l, lx, top + 54 + k * 40 + 8 * (1 - p)));
+    ctx.beginPath(); ctx.arc(x, y, last ? 14 : 10, 0, Math.PI * 2); ctx.fill();
+    ctx.textAlign = "center";
+    ctx.font = font(600, 46); ctx.textBaseline = "alphabetic";
+    ctx.fillText(e.date || "", x, y - 52 - 10 * (1 - p));
+    ctx.font = font(400, 34); ctx.fillStyle = T.soft; ctx.textBaseline = "top";
+    wrap(ctx, e.text, colW).slice(0, 3).forEach((l, k) => ctx.fillText(l, x, y + 46 + 10 * (1 - p) + k * 44));
     ctx.restore();
   });
-  if (spec.title) {
-    ctx.save();
-    const p = easeOut(step(t, 0.2, 0.8));
-    ctx.globalAlpha = p;
-    ctx.font = font(500, 76); ctx.fillStyle = T.text; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    wrap(ctx, spec.title, 900).slice(0, 2).forEach((l, i, arr) => ctx.fillText(l, cx, cy - 40 - (arr.length - 1 - i) * 88 + 12 * (1 - p)));
-    ctx.restore();
+}
+
+// ---------- card ----------
+// One fact held on screen: a small label above, the fact in large type.
+
+function drawCard(ctx, spec, t) {
+  base(ctx);
+  const gl = easeOut(step(t, 0.2, 1.4));
+  glow(ctx, W * 0.36 + Math.sin(t * 0.5) * 20, H * 0.5, 360, T.glows[1], gl * 0.8, 0.6);
+  glow(ctx, W * 0.62 - Math.sin(t * 0.4) * 20, H * 0.54, 380, T.glows[0], gl, 0.6);
+  const x = 200, maxW = W - 400;
+  ctx.save();
+  ctx.font = font(500, 96);
+  let size = 96;
+  let lines = wrap(ctx, spec.text, maxW);
+  while (lines.length > 3 && size > 64) { size -= 8; ctx.font = font(500, size); lines = wrap(ctx, spec.text, maxW); }
+  lines = lines.slice(0, 4);
+  const lh = size * 1.14;
+  const blockH = lines.length * lh;
+  const top = H / 2 - blockH / 2 + 30;
+  if (spec.kicker) {
+    const kp = easeOut(step(t, 0.1, 0.5));
+    ctx.globalAlpha = kp;
+    ctx.font = font(600, 30); ctx.fillStyle = T.soft; ctx.textBaseline = "alphabetic";
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "6px";
+    ctx.fillText(String(spec.kicker).toUpperCase(), x, top - 36);
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
   }
+  ctx.font = font(500, size); ctx.fillStyle = T.text; ctx.textBaseline = "top";
+  lines.forEach((l, i) => {
+    const p = easeOut(step(t, 0.3 + i * 0.18, 0.7));
+    ctx.globalAlpha = p;
+    ctx.fillText(l, x, top + i * lh + 18 * (1 - p));
+  });
+  ctx.restore();
+  sourceLine(ctx, t, spec.source);
 }
 
 // ---------- map ----------
@@ -556,6 +576,7 @@ export function drawFrame(ctx, spec, t, dur, prep) {
   if (spec.kind === "number") drawNumber(ctx, spec, t);
   else if (spec.kind === "bars") drawBars(ctx, spec, t);
   else if (spec.kind === "timeline") drawTimeline(ctx, spec, t);
+  else if (spec.kind === "card") drawCard(ctx, spec, t);
   else if (spec.kind === "map") drawMap(ctx, spec, t, dur, prep);
   else base(ctx);
   grain(ctx, t);

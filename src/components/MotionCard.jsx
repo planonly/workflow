@@ -6,9 +6,9 @@ import { clock, len } from "../lib/voPlan";
 // preview, what it shows, and a button that renders it to a video file.
 
 export const GFX = { solid: "#FBBF24", soft: "rgba(251,191,36,0.14)", text: "#FCD34D", ink: "#2A1E00", border: "#7A5A12" };
-const KIND = { map: "Map", number: "Number", bars: "Bar chart", timeline: "Timeline" };
-export const gfxName = (g) => `${KIND[g.kind] || "Animation"}${g.title || g.label ? ` · ${g.title || g.label}` : ""}`;
-const fileName = (g) => `${g.kind}-${(g.title || g.label || "animation").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").slice(0, 40).toLowerCase()}`;
+const KIND = { map: "Map", number: "Number", bars: "Bar chart", timeline: "Timeline", card: "Fact card" };
+export const gfxName = (g) => `${KIND[g.kind] || "Animation"}${g.title || g.label || g.kicker ? ` · ${g.title || g.label || g.kicker}` : ""}`;
+const fileName = (g) => `${g.kind}-${(g.title || g.label || g.kicker || "animation").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").slice(0, 40).toLowerCase()}`;
 
 export default function MotionCard({ g }) {
   const canvasRef = useRef(null);
