@@ -11,6 +11,8 @@ import f400 from "@fontsource/figtree/files/figtree-latin-400-normal.woff2";
 import f500 from "@fontsource/figtree/files/figtree-latin-500-normal.woff2";
 import f600 from "@fontsource/figtree/files/figtree-latin-600-normal.woff2";
 import f700 from "@fontsource/figtree/files/figtree-latin-700-normal.woff2";
+import s400 from "@fontsource/source-serif-4/files/source-serif-4-latin-400-normal.woff2";
+import s600 from "@fontsource/source-serif-4/files/source-serif-4-latin-600-normal.woff2";
 
 export const W = 1920, H = 1080, FPS = 30;
 
@@ -35,6 +37,7 @@ export function setTheme(name) { T = THEMES[name] || THEMES.dark; }
 
 const FONT = '"FP Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
 const font = (weight, size) => `${weight} ${size}px ${FONT}`;
+const serif = (weight, size) => `${weight} ${size}px "FP Serif", Georgia, "Times New Roman", serif`;
 
 let quillImg = null;
 function quill() {
@@ -45,8 +48,8 @@ function quill() {
 let fontsLoading = null;
 function loadFonts() {
   if (fontsLoading || typeof FontFace === "undefined" || typeof document === "undefined") return fontsLoading || Promise.resolve();
-  fontsLoading = Promise.all([[400, f400], [500, f500], [600, f600], [700, f700]].map(([w, url]) =>
-    new FontFace("FP Figtree", `url(${url})`, { weight: String(w) }).load().then((f) => document.fonts.add(f)).catch(() => {})));
+  fontsLoading = Promise.all([["FP Figtree", 400, f400], ["FP Figtree", 500, f500], ["FP Figtree", 600, f600], ["FP Figtree", 700, f700], ["FP Serif", 400, s400], ["FP Serif", 600, s600]].map(([fam, w, url]) =>
+    new FontFace(fam, `url(${url})`, { weight: String(w) }).load().then((f) => document.fonts.add(f)).catch(() => {})));
   return fontsLoading;
 }
 // One shared promise: several animations on screen all wait on the same load.
@@ -601,7 +604,10 @@ export const SCENE_TYPES = ["text", "number", "icon", "shape", "arrow", "person"
 const pathCache = {};
 function iconPaths(name) {
   if (typeof Path2D === "undefined") return [];
-  if (!pathCache[name]) pathCache[name] = (ICONS[name] || []).map((d) => new Path2D(d));
+  if (!pathCache[name]) {
+    const ic = ICONS[name] || { fill: [], line: [] };
+    pathCache[name] = { fill: ic.fill.map((d) => new Path2D(d)), line: ic.line.map((d) => new Path2D(d)) };
+  }
   return pathCache[name];
 }
 const toneOf = (c) => ({ white: T.text, soft: T.soft, red: T.glows[0], blue: T.glows[1], peach: T.glows[2] })[c] || T.text;
@@ -683,12 +689,7 @@ function drawElement(ctx, el, lt, box, scene) {
       break;
     }
     case "icon": {
-      const sz = Math.min(box.w, box.h), k = sz / 24;
-      ctx.save();
-      ctx.translate(box.x + (box.w - sz) / 2, box.y + (box.h - sz) / 2); ctx.scale(k, k);
-      ctx.strokeStyle = c; ctx.lineWidth = Math.max(1.2, 2 * (el.weight === "bold" ? 1.3 : 1)); ctx.lineCap = "round"; ctx.lineJoin = "round";
-      iconPaths(el.name).forEach((pth) => ctx.stroke(pth));
-      ctx.restore();
+      drawIcon(ctx, el, box, lt);
       break;
     }
     case "shape": {
@@ -771,30 +772,7 @@ function drawElement(ctx, el, lt, box, scene) {
       break;
     }
     case "document": {
-      ctx.save();
-      ctx.fillStyle = "rgba(255,255,255,0.92)"; roundRect(ctx, box.x, box.y, box.w, box.h, 14); ctx.fill();
-      ctx.restore();
-      const pad = 44, inner = { x: box.x + pad, y: box.y + pad, w: box.w - pad * 2, h: box.h - pad * 2 };
-      let y = inner.y;
-      if (el.title) {
-        ctx.save(); ctx.font = font(700, 34); ctx.fillStyle = "#151218"; ctx.textBaseline = "top";
-        wrap(ctx, el.title, inner.w).slice(0, 2).forEach((l) => { ctx.fillText(l, inner.x, y); y += 42; });
-        ctx.restore(); y += 18;
-      }
-      const hlSet = new Set([].concat(el.highlight == null ? [] : el.highlight).map(Number));
-      (el.lines || []).slice(0, 10).forEach((ln, i) => {
-        ctx.save(); ctx.font = font(400, 30); ctx.textBaseline = "top";
-        const ls = wrap(ctx, ln, inner.w).slice(0, 3);
-        if (hlSet.has(i)) {
-          const hp = easeInOut(step(lt, 0.7, 0.8));
-          ctx.fillStyle = hexA(toneOf(el.highlightColor || "red"), 0.35);
-          ls.forEach((l, k) => ctx.fillRect(inner.x - 6, y + k * 40 - 4, (ctx.measureText(l).width + 12) * hp, 40));
-        }
-        ctx.fillStyle = hlSet.size && !hlSet.has(i) ? "rgba(21,18,24,0.45)" : "#151218";
-        ls.forEach((l, k) => ctx.fillText(l, inner.x, y + k * 40));
-        y += ls.length * 40 + 14;
-        ctx.restore();
-      });
+      drawDocument(ctx, el, box, lt);
       break;
     }
     case "splitbar": {
@@ -890,6 +868,136 @@ function drawElement(ctx, el, lt, box, scene) {
     }
     default:
   }
+}
+
+
+// Icons: Phosphor duotone, drawn as a lit object — a glass disc with a rim of
+// light, a coloured glow, the soft inner shape in colour, the outline in white.
+function drawIcon(ctx, el, box, lt) {
+  const { fill, line } = iconPaths(el.name);
+  if (!fill.length && !line.length) return;
+  const tone = toneOf(el.color && el.color !== "white" ? el.color : "red");
+  const sz = Math.min(box.w, box.h), cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+  const badge = el.badge !== false;
+  ctx.save();
+  if (badge) {
+    const r = sz / 2;
+    glow(ctx, cx, cy + r * 0.1, r * 2.1, tone, 0.75, 0.9);
+    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.45, r * 0.1, cx, cy, r);
+    g.addColorStop(0, "rgba(255,255,255,0.16)"); g.addColorStop(0.6, "rgba(255,255,255,0.05)"); g.addColorStop(1, "rgba(255,255,255,0.02)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    const rim = ctx.createLinearGradient(cx, cy - r, cx, cy + r);
+    rim.addColorStop(0, "rgba(255,255,255,0.45)"); rim.addColorStop(0.5, "rgba(255,255,255,0.08)"); rim.addColorStop(1, hexA(tone, 0.5));
+    ctx.strokeStyle = rim; ctx.lineWidth = 2; ctx.stroke();
+  }
+  const isz = badge ? sz * 0.66 : sz, k = isz / 256;
+  ctx.translate(cx - isz / 2, cy - isz / 2); ctx.scale(k, k);
+  // the soft inner shape: a gradient in the icon's colour, fully opaque so it reads
+  const fg = ctx.createLinearGradient(0, 0, 0, 256);
+  fg.addColorStop(0, hexA(tone, 0.8)); fg.addColorStop(1, hexA(tone, 1));
+  ctx.fillStyle = fg; fill.forEach((pth) => ctx.fill(pth));
+  // the outline: white, with a little light around it
+  ctx.shadowColor = hexA(tone, 0.8); ctx.shadowBlur = 14;
+  ctx.fillStyle = T.text; line.forEach((pth) => ctx.fill(pth));
+  ctx.restore();
+}
+
+// Paper: warm off-white with fibres and blotches, a crease, darker edges, a
+// soft shadow under it and a slight tilt, set in a serif like a real filing.
+let paperTile = null;
+function paperTexture() {
+  if (paperTile || typeof document === "undefined") return paperTile;
+  const n = 512, c = document.createElement("canvas"); c.width = c.height = n;
+  const g = c.getContext("2d"); if (!g) return null;
+  const img = g.createImageData(n, n);
+  let seed = 987654;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) & 0xffff) / 0xffff;
+  // fine speckle
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = 236 + (rnd() - 0.5) * 26;
+    img.data[i] = v; img.data[i + 1] = v - 3; img.data[i + 2] = v - 10; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  // fibres
+  g.globalAlpha = 0.07; g.strokeStyle = "#6b5a45"; g.lineWidth = 0.8;
+  for (let i = 0; i < 260; i++) {
+    const x = rnd() * n, y = rnd() * n, a = rnd() * Math.PI, l = 6 + rnd() * 22;
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + (rnd() - 0.5) * 6, y + Math.sin(a) * l * 0.5 + (rnd() - 0.5) * 6, x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+  }
+  // soft blotches
+  for (let i = 0; i < 40; i++) {
+    const x = rnd() * n, y = rnd() * n, r = 20 + rnd() * 70;
+    const rg = g.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, `rgba(120,95,60,${0.03 + rnd() * 0.04})`); rg.addColorStop(1, "rgba(120,95,60,0)");
+    g.globalAlpha = 1; g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  paperTile = c;
+  return c;
+}
+
+function drawDocument(ctx, el, box, lt) {
+  const tilt = (isFinite(+el.tilt) ? +el.tilt : -1.2) * Math.PI / 180;
+  const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+  ctx.save();
+  ctx.translate(cx, cy); ctx.rotate(tilt); ctx.translate(-cx, -cy);
+  // shadow under the sheet
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 60; ctx.shadowOffsetY = 26;
+  ctx.fillStyle = "#E9E3D8"; ctx.fillRect(box.x, box.y, box.w, box.h);
+  ctx.restore();
+  // paper
+  ctx.save();
+  ctx.beginPath(); ctx.rect(box.x, box.y, box.w, box.h); ctx.clip();
+  const tile = paperTexture();
+  if (tile) { ctx.fillStyle = ctx.createPattern(tile, "repeat"); ctx.translate(box.x, box.y); ctx.fillRect(0, 0, box.w, box.h); ctx.translate(-box.x, -box.y); }
+  // light falling across it, darker at the edges
+  const lg = ctx.createRadialGradient(box.x + box.w * 0.4, box.y + box.h * 0.25, 40, box.x + box.w * 0.5, box.y + box.h * 0.5, Math.max(box.w, box.h) * 0.8);
+  lg.addColorStop(0, "rgba(255,252,245,0.25)"); lg.addColorStop(0.7, "rgba(0,0,0,0)"); lg.addColorStop(1, "rgba(60,40,20,0.22)");
+  ctx.fillStyle = lg; ctx.fillRect(box.x, box.y, box.w, box.h);
+  // a fold across the page
+  const fy = box.y + box.h * 0.36;
+  const fg = ctx.createLinearGradient(0, fy - 14, 0, fy + 14);
+  fg.addColorStop(0, "rgba(0,0,0,0)"); fg.addColorStop(0.48, "rgba(70,50,30,0.12)"); fg.addColorStop(0.52, "rgba(255,255,255,0.35)"); fg.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = fg; ctx.fillRect(box.x, fy - 14, box.w, 28);
+  ctx.restore();
+  // contents
+  const pad = Math.max(36, box.w * 0.07), inner = { x: box.x + pad, y: box.y + pad, w: box.w - pad * 2, h: box.h - pad * 2 };
+  const ink = "#1E1A16";
+  let y = inner.y;
+  ctx.textBaseline = "top"; ctx.textAlign = "left";
+  if (el.title) {
+    ctx.font = serif(600, 34); ctx.fillStyle = ink;
+    wrap(ctx, el.title, inner.w).slice(0, 2).forEach((l) => { ctx.fillText(l, inner.x, y); y += 42; });
+    y += 10;
+    ctx.fillStyle = "rgba(30,26,22,0.55)"; ctx.fillRect(inner.x, y, inner.w, 2); y += 26;
+  }
+  const hlSet = new Set([].concat(el.highlight == null ? [] : el.highlight).map(Number));
+  (el.lines || []).slice(0, 10).forEach((ln, i) => {
+    ctx.font = serif(400, 30);
+    const ls = wrap(ctx, ln, inner.w).slice(0, 3);
+    if (y + ls.length * 40 > inner.y + inner.h) return;
+    if (hlSet.has(i)) {
+      // a marker stroke: uneven edges, multiplied into the paper
+      const hp = easeInOut(step(lt, 0.7, 0.9));
+      ctx.save();
+      ctx.globalCompositeOperation = "multiply";
+      ctx.fillStyle = hexA(toneOf(el.highlightColor || "red"), 0.42);
+      ls.forEach((l, k) => {
+        const w = (ctx.measureText(l).width + 16) * hp, yy = y + k * 40 - 3;
+        ctx.beginPath();
+        ctx.moveTo(inner.x - 8, yy + 2);
+        for (let xx = 0; xx <= w; xx += 24) ctx.lineTo(inner.x - 8 + xx, yy + Math.sin(xx * 0.13 + i) * 1.6);
+        ctx.lineTo(inner.x - 8 + w, yy + 38);
+        for (let xx = w; xx >= 0; xx -= 24) ctx.lineTo(inner.x - 8 + xx, yy + 38 + Math.sin(xx * 0.11 + k) * 1.8);
+        ctx.closePath(); ctx.fill();
+      });
+      ctx.restore();
+    }
+    ctx.fillStyle = hlSet.size && !hlSet.has(i) ? "rgba(30,26,22,0.62)" : ink;
+    ls.forEach((l, k) => ctx.fillText(l, inner.x, y + k * 40));
+    y += ls.length * 40 + 16;
+  });
+  ctx.restore();
 }
 
 function drawScene(ctx, spec, t, dur, prep) {
