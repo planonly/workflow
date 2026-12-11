@@ -32,7 +32,7 @@ export default function MotionCard({ g }) {
         const p = await m.prepare(g);
         if (!live) return;
         setPrep(p); setMissing((p && p.missing) || []);
-      } catch (e) { if (live) setErr("Couldn't load the map."); }
+      } catch (e) { if (live) setErr(e && e.message ? e.message : "Couldn't load the map."); }
     }).catch(() => live && setErr("Couldn't load the animation tools. Check your internet and reload."));
     return () => { live = false; };
   }, [g]);

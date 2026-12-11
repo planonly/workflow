@@ -398,6 +398,7 @@ function mainland(f, d3) {
 
 // Everything a map needs that doesn't change frame to frame.
 export async function prepareMap(spec, box) {
+  if (spec.region === "city") return prepareStreet(spec, box);
   const region = spec.region === "us" ? "us" : "world";
   const { d3, features } = await geo(region);
   const highlights = (spec.highlight || []).map((n) => ({ name: n, f: findFeature(features, n, region) }));
@@ -487,6 +488,26 @@ function drawMap(ctx, spec, t, dur, prep) {
   }
 }
 
+// A street map: the places drawn on a real map of the city, rendered once.
+async function prepareStreet(spec, box) {
+  const { renderStreetMap, distance } = await import("./streetmap.js");
+  const pts = (spec.points || []).filter((p) => p && isFinite(+p.lat) && isFinite(+p.lon)).map((p) => ({ name: p.name, lat: +p.lat, lon: +p.lon }));
+  if (!pts.length) throw new Error("This map has no places with coordinates.");
+  const full = !box;
+  const width = Math.round(full ? W : box.w), height = Math.round(full ? H : box.h);
+  const pad = full ? { top: 280, left: 220, right: 220, bottom: 200 } : { top: 80, left: 80, right: 80, bottom: 80 };
+  const r = await renderStreetMap({ points: pts, width, height, pad, zoom: pts.length === 1 ? Number(spec.zoom) || 14.5 : null });
+  const ox = full ? 0 : box.x, oy = full ? 0 : box.y;
+  const out = {
+    street: true, img: r.img, imgAt: [ox, oy], imgSize: [width, height], region: "city", features: [], highlights: [], missing: [],
+    path: () => () => {}, zc: full ? [W / 2, H / 2] : [box.x + box.w / 2, box.y + box.h / 2], box: box || null,
+    points: pts.map((p, i) => ({ name: p.name, coords: [p.lon, p.lat], xy: [r.proj[i][0] + ox, r.proj[i][1] + oy] })),
+    measure: spec.measure && pts.length >= 2 ? distance(pts[0], pts[1]) : null,
+  };
+  out.labels = placeLabels(out);
+  return out;
+}
+
 // The map itself — land, highlights, arrow or route, markers and labels —
 // filling either the whole screen or a box inside a scene.
 function mapLayer(ctx, spec, t, dur, prep) {
@@ -494,6 +515,7 @@ function mapLayer(ctx, spec, t, dur, prep) {
   const zoom = 1 + 0.05 * easeInOut(t / Math.max(1, dur));
   const toScreen = ([x, y]) => [(x - zx) * zoom + zx, (y - zy) * zoom + zy];
   // light under the places the story is about
+  if (prep.street) prep.points.forEach((pt, i) => { const [x, y] = toScreen(pt.xy); glow(ctx, x, y, 240, T.glows[i % 2 === 0 ? 0 : 1], easeOut(step(t, 0.9 + i * 0.3, 1.0)) * 0.7, 0.8); });
   prep.highlights.forEach((h, i) => {
     if (!h.label) return;
     const [x, y] = toScreen(h.label);
@@ -502,6 +524,14 @@ function mapLayer(ctx, spec, t, dur, prep) {
   ctx.save();
   ctx.translate(zx, zy); ctx.scale(zoom, zoom); ctx.translate(-zx, -zy);
   ctx.globalAlpha = easeOut(step(t, 0, 0.8));
+  if (prep.street) {
+    // the street map, fading into the background at its edges
+    const [ix, iy] = prep.imgAt, [iw, ih] = prep.imgSize;
+    ctx.drawImage(prep.img, ix, iy, iw, ih);
+    const vg = ctx.createRadialGradient(ix + iw / 2, iy + ih / 2, Math.min(iw, ih) * 0.35, ix + iw / 2, iy + ih / 2, Math.max(iw, ih) * 0.62);
+    vg.addColorStop(0, "rgba(11,10,13,0)"); vg.addColorStop(1, "rgba(11,10,13,0.85)");
+    ctx.fillStyle = vg; ctx.fillRect(ix, iy, iw, ih);
+  }
   const path = prep.path(ctx);
   ctx.fillStyle = T.land; ctx.strokeStyle = T.landEdge; ctx.lineWidth = 1.2 / zoom;
   prep.features.forEach((f) => { ctx.beginPath(); path(f); ctx.fill(); ctx.stroke(); });
@@ -560,6 +590,17 @@ function mapLayer(ctx, spec, t, dur, prep) {
     if (p > 0) { ctx.fillStyle = T.text; ctx.beginPath(); ctx.arc(head[0], head[1], 11 / zoom, 0, Math.PI * 2); ctx.fill(); }
     ctx.restore();
   }
+  // distance between the first two places, measured from their coordinates
+  if (prep.measure && prep.points.length >= 2) {
+    const a = prep.points[0].xy, b = prep.points[1].xy;
+    const p = easeInOut(step(t, 1.3, 1.0));
+    if (p > 0) {
+      ctx.save();
+      ctx.setLineDash([10 / zoom, 10 / zoom]); ctx.strokeStyle = T.dash; ctx.lineWidth = 3 / zoom;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(a[0] + (b[0] - a[0]) * p, a[1] + (b[1] - a[1]) * p); ctx.stroke();
+      ctx.restore();
+    }
+  }
   // city / site markers
   prep.points.forEach((pt, i) => {
     const p = easeOut(step(t, 1.0 + i * 0.25, 0.5));
@@ -592,6 +633,26 @@ function mapLayer(ctx, spec, t, dur, prep) {
     ctx.restore();
   };
   (prep.labels || []).forEach((l) => label(l.text, l.xy, easeOut(step(t, l.at, 0.5)), l.big, l.inside));
+  if (prep.measure && prep.points.length >= 2) {
+    const [ax, ay] = toScreen(prep.points[0].xy), [bx, by] = toScreen(prep.points[1].xy);
+    const mp = easeOut(step(t, 2.1, 0.5));
+    if (mp > 0) {
+      const m = prep.measure, txt = m.mi < 0.2 ? `${Math.round(m.km * 1000)} m apart` : `${m.mi < 10 ? m.mi.toFixed(1) : Math.round(m.mi)} miles apart`;
+      ctx.save(); ctx.globalAlpha = mp;
+      ctx.font = font(600, 30); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      const w = ctx.measureText(txt).width + 36, cx = (ax + bx) / 2, cy = (ay + by) / 2;
+      ctx.fillStyle = "rgba(11,10,13,0.85)"; roundRect(ctx, cx - w / 2, cy - 26, w, 52, 26); ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = T.text; ctx.fillText(txt, cx, cy + 1);
+      ctx.restore();
+    }
+  }
+  if (prep.street) {
+    // OpenStreetMap's licence asks for this credit wherever the map is shown
+    const bx = prep.box ? prep.box.x + prep.box.w - 14 : W - 180, by = prep.box ? prep.box.y + prep.box.h - 12 : H - 34;
+    ctx.save(); ctx.font = font(400, prep.box ? 16 : 20); ctx.fillStyle = "rgba(255,255,255,0.45)"; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+    ctx.fillText("© OpenStreetMap contributors", bx, by); ctx.restore();
+  }
 }
 
 // ---------- scene: an animation Clip Studio composes itself ----------

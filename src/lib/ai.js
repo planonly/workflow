@@ -1525,13 +1525,14 @@ ANIMATIONS (graphics) — the app draws each one and the editor downloads it as 
   - Use them for whatever a viewer would otherwise have to imagine: where something happened, how far apart two places are, a figure, a comparison, the order of events, who is on which side, the key line of a document, a fact worth holding on screen.
   - "covers" is the exact sentence or sentences of this block's "text" that the animation plays over, copied character for character. The animation runs for exactly that stretch of the narration.
   - Six kinds. The first five are ready-made layouts; "scene" is one you design yourself (described below):
-    { "kind": "map", "covers": "", "title": "short heading", "region": "world" or "us", "highlight": ["countries (world) or US states (us), by their common English name"], "points": [ { "name": "city or site", "lat": 0, "lon": 0 } ], "arrow": { "from": "a highlighted place or point name", "to": "another" } or null, "caption": "one short line or empty" }
+    { "kind": "map", "covers": "", "title": "short heading", "region": "world", "us" or "city", "highlight": ["countries (world) or US states (us), by their common English name"], "points": [ { "name": "city or site", "lat": 0, "lon": 0 } ], "arrow": { "from": "a highlighted place or point name", "to": "another" } or null, "caption": "one short line or empty" }
     { "kind": "number", "covers": "", "value": 0, "prefix": "e.g. $ or empty", "suffix": "e.g. billion, %, troops — or empty", "label": "what the number is, in a few words", "source": "who the figure comes from" }
     { "kind": "bars", "covers": "", "title": "", "unit": "e.g. $bn, %, votes — or empty", "items": [ { "label": "", "value": 0 } ], "source": "" }
     { "kind": "timeline", "covers": "", "title": "", "events": [ { "date": "short date", "text": "a few words" } ] }
     { "kind": "card", "covers": "", "kicker": "two or three words above, e.g. THE SENTENCE", "text": "the fact itself, at most ten words, e.g. 30 years for the 2019 murder of her ex-husband", "source": "who says so, or empty" }
     { "kind": "scene", ... } — see DESIGNING A SCENE
   - Use a ready-made layout when it says exactly what the line needs. Design a scene whenever the moment calls for anything else, or would be clearer composed for this story: two people set against each other, a document with the key line highlighted, a vote split, a route across a map, a few icons for the points being listed, a number beside the thing it measures, a map with a fact beside it. Across a video, vary them; do not make every animation the same shape.
+  - Match the map to the scale of the story. "city" is a real street map — streets, rivers, parks, neighbourhood names and subway lines — for anything within a city or smaller: an address, a station, a building, a street, a neighbourhood, two sites across town. Give "points" with their exact coordinates (never a guess; leave the map out if you are not sure where a place is), no "highlight", and "measure": true to show how far apart the first two places are. Use "us" for states, "world" for countries. Never show a city-level story on a state or country map.
   - bars: two to six items. timeline: three to six events, in order. map: highlight the one to four places the line is about; points only for cities or sites the narration names, with their real coordinates.
   - Every figure, date and place must come from the source or be verified by search, exactly as stated. Never round a figure into something the source did not say, never invent a value to complete a chart, and give the source of every number. If you cannot verify it, leave the animation out.
   - The text on screen is short: headings and labels of a few words, in plain English.
@@ -1556,7 +1557,7 @@ Element types and their own fields:
   document — "title" (the real document's name), "lines" (its real wording, a few short lines), "highlight": index of the line to mark.
   splitbar — "title", "parts": [ { "label", "value", "color" } ], "unit"; for votes, shares, splits.
   list — "items": ["short", "points"], "numbered" true/false.
-  map — "region": "world" | "us", "highlight": [places], "points": [ { "name", "lat", "lon" } ], "arrow": { "from", "to" } or null, "route": [point names in order] for a journey.
+  map — "region": "world" | "us" | "city" (a street map, for anything within a city), "highlight": [places] (world and us only), "measure": true (city: distance between the first two points), "points": [ { "name", "lat", "lon" } ], "arrow": { "from", "to" } or null, "route": [point names in order] for a journey.
   bars — "items": [ { "label", "value" } ], "unit".
   timeline — "events": [ { "date", "text" } ].
 Design rules:

@@ -1,0 +1,101 @@
+// Street-level maps for animations: a city, a neighbourhood, a station, an
+// address. Map data is OpenStreetMap (© OpenStreetMap contributors, ODbL),
+// served free by OpenFreeMap; MapLibre draws it once, off screen, in the
+// Founding Press dark style, and the animation then moves over that picture.
+
+const SOURCE = "https://tiles.openfreemap.org/planet";
+const GLYPHS = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
+export const OSM_CREDIT = "© OpenStreetMap contributors";
+
+const C = {
+  bg: "#0F0D11", water: "#121826", waterLine: "#1A2236", park: "#121813", land: "#141116",
+  building: "#1B181D", buildingEdge: "#231F25",
+  minor: "#221E25", major: "#2E2930", motorway: "#3A3239",
+  rail: "#2B2A3A", subway: "#3F6BFF", label: "#8E8794", labelHalo: "#0F0D11", place: "#B9B2BE",
+};
+
+function style() {
+  const road = (id, classes, color, widths, extra = {}) => ({
+    id, type: "line", source: "omt", "source-layer": "transportation",
+    filter: ["in", ["get", "class"], ["literal", classes]],
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": color, "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 10, widths[0], 14, widths[1], 17, widths[2]], ...extra },
+  });
+  return {
+    version: 8,
+    glyphs: GLYPHS,
+    sources: { omt: { type: "vector", url: SOURCE } },
+    layers: [
+      { id: "bg", type: "background", paint: { "background-color": C.land } },
+      { id: "landcover", type: "fill", source: "omt", "source-layer": "landcover", filter: ["in", ["get", "class"], ["literal", ["grass", "wood", "farmland"]]], paint: { "fill-color": C.park, "fill-opacity": 0.7 } },
+      { id: "park", type: "fill", source: "omt", "source-layer": "park", paint: { "fill-color": C.park } },
+      { id: "water", type: "fill", source: "omt", "source-layer": "water", paint: { "fill-color": C.water } },
+      { id: "waterway", type: "line", source: "omt", "source-layer": "waterway", paint: { "line-color": C.waterLine, "line-width": 1.2 } },
+      { id: "building", type: "fill", source: "omt", "source-layer": "building", minzoom: 13, paint: { "fill-color": C.building, "fill-outline-color": C.buildingEdge } },
+      road("road-minor", ["minor", "service", "track", "path"], C.minor, [0.4, 1.6, 6]),
+      road("road-mid", ["tertiary", "secondary"], C.major, [0.8, 2.6, 9]),
+      road("road-major", ["primary", "trunk"], C.major, [1.2, 3.4, 12]),
+      road("road-motorway", ["motorway"], C.motorway, [1.4, 4, 14]),
+      { id: "rail", type: "line", source: "omt", "source-layer": "transportation", filter: ["all", ["==", ["get", "class"], "rail"], ["!=", ["get", "subclass"], "subway"]],
+        paint: { "line-color": C.rail, "line-width": 1.4, "line-dasharray": [3, 2] } },
+      { id: "subway", type: "line", source: "omt", "source-layer": "transportation", filter: ["any", ["==", ["get", "subclass"], "subway"], ["==", ["get", "class"], "transit"]],
+        paint: { "line-color": C.subway, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1, 14, 2.4, 17, 4], "line-opacity": 0.75 } },
+      { id: "street-names", type: "symbol", source: "omt", "source-layer": "transportation_name", minzoom: 14,
+        layout: { "symbol-placement": "line", "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 12 },
+        paint: { "text-color": C.label, "text-halo-color": C.labelHalo, "text-halo-width": 1.2, "text-opacity": 0.8 } },
+      { id: "water-names", type: "symbol", source: "omt", "source-layer": "water_name",
+        layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 14 },
+        paint: { "text-color": "#46506A", "text-halo-color": C.water, "text-halo-width": 1 } },
+      { id: "places", type: "symbol", source: "omt", "source-layer": "place", filter: ["in", ["get", "class"], ["literal", ["suburb", "neighbourhood", "quarter", "town", "city", "borough", "village"]]],
+        layout: { "text-field": ["upcase", ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": ["match", ["get", "class"], ["city"], 18, ["borough", "town"], 15, 12], "text-letter-spacing": 0.18, "text-max-width": 8 },
+        paint: { "text-color": C.place, "text-halo-color": C.labelHalo, "text-halo-width": 1.5, "text-opacity": 0.75 } },
+    ],
+  };
+}
+
+let libLoading = null;
+const lib = () => (libLoading = libLoading || import("maplibre-gl").then((m) => m.default || m));
+
+// Render the map for these places into an image the size of the frame (or of
+// a scene's box), with the places inside `pad`. Resolves to
+// { img, project(lon, lat) -> [x, y] } in that image's pixels, or null.
+export async function renderStreetMap({ points = [], width, height, pad, zoom }) {
+  const maplibregl = await lib();
+  const div = document.createElement("div");
+  Object.assign(div.style, { position: "fixed", left: "-20000px", top: "0", width: `${width}px`, height: `${height}px`, pointerEvents: "none" });
+  document.body.appendChild(div);
+  const lons = points.map((p) => p.lon), lats = points.map((p) => p.lat);
+  const map = new maplibregl.Map({
+    container: div, style: style(), interactive: false, attributionControl: false,
+    preserveDrawingBuffer: true, fadeDuration: 0, pixelRatio: 1,
+    center: [lons.reduce((a, b) => a + b, 0) / lons.length, lats.reduce((a, b) => a + b, 0) / lats.length],
+    zoom: zoom || 14,
+  });
+  try {
+    if (points.length > 1 && !zoom) {
+      map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: pad, maxZoom: 15.5, duration: 0 });
+    }
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("The street map took too long to load.")), 25000);
+      map.once("idle", () => { clearTimeout(timer); resolve(); });
+      map.once("error", (e) => { if (e && e.error && /Failed to fetch|NetworkError|Load failed/i.test(String(e.error.message))) { clearTimeout(timer); reject(new Error("Couldn't reach the street map server.")); } });
+    });
+    const src = map.getCanvas();
+    const img = document.createElement("canvas"); img.width = width; img.height = height;
+    img.getContext("2d").drawImage(src, 0, 0, width, height);
+    const project = (lon, lat) => { const p = map.project([lon, lat]); return [p.x, p.y]; };
+    const proj = points.map((p) => project(p.lon, p.lat));
+    return { img, proj, zoom: map.getZoom() };
+  } finally {
+    map.remove(); div.remove();
+  }
+}
+
+// Straight-line distance in miles and kilometres between two places.
+export function distance(a, b) {
+  const R = 6371, rad = (d) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat), dLon = rad(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  const km = 2 * R * Math.asin(Math.sqrt(h));
+  return { km, mi: km * 0.621371 };
+}
