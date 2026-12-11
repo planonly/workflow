@@ -4,12 +4,27 @@
 
 export const W = 1920, H = 1080, FPS = 30;
 
+// Founding Press: deep red (#8B0000) with white, as in the quill logo.
 const C = {
-  bg: "#0B0D11", bg2: "#141922", grid: "rgba(255,255,255,0.035)",
-  text: "#F2F4F7", soft: "#AAB1BE", faint: "#6B7382",
-  accent: "#F2784B", accent2: "#2DD4C4",
-  land: "#1C222C", landEdge: "#2C3442", hiEdge: "#FFB08F",
+  bg: "#5C0000", bg2: "#8B0000", grid: "rgba(255,255,255,0.04)",
+  text: "#FFFFFF", soft: "rgba(255,255,255,0.78)", faint: "rgba(255,255,255,0.55)",
+  accent: "#FFFFFF", accent2: "#F0C4C4",
+  bar: "rgba(255,255,255,0.28)", line: "rgba(255,255,255,0.3)",
+  land: "#6A0000", landEdge: "#9A1A1A", hiEdge: "#FFFFFF", hiEdge2: "#FFFFFF",
+  ink: "#5C0000", labelBg: "rgba(60,0,0,0.85)",
 };
+import quillUrl from "../assets/fp-quill.png";
+let quillImg = null;
+function quill() {
+  if (quillImg || typeof Image === "undefined") return quillImg;
+  quillImg = new Image(); quillImg.src = quillUrl;
+  return quillImg;
+}
+export function brandReady() {
+  const img = quill();
+  if (!img || img.complete) return Promise.resolve();
+  return new Promise((r) => { img.onload = r; img.onerror = r; });
+}
 const FONT = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const font = (weight, size) => `${weight} ${size}px ${FONT}`;
 
@@ -22,12 +37,22 @@ const step = (t, a, d) => clamp01((t - a) / d);
 // ---------- shared pieces ----------
 
 function background(ctx) {
-  const g = ctx.createLinearGradient(0, 0, W, H);
+  const g = ctx.createRadialGradient(W * 0.35, H * 0.3, 100, W * 0.5, H * 0.5, W * 0.85);
   g.addColorStop(0, C.bg2); g.addColorStop(1, C.bg);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = C.grid; ctx.lineWidth = 1;
   for (let x = 0; x <= W; x += 80) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); ctx.stroke(); }
   for (let y = 0; y <= H; y += 80) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); ctx.stroke(); }
+}
+
+// The quill, small in the bottom-right corner.
+function mark(ctx) {
+  const img = quill();
+  if (!img || !img.complete || !img.naturalWidth) return;
+  const h = 84, w = (img.naturalWidth / img.naturalHeight) * h;
+  ctx.save(); ctx.globalAlpha = 0.9;
+  ctx.drawImage(img, W - 90 - w, H - 60 - h, w, h);
+  ctx.restore();
 }
 
 function wrap(ctx, text, maxWidth) {
@@ -92,7 +117,7 @@ function drawNumber(ctx, spec, t) {
   ctx.fillText(main, (W - finalW()) / 2 + (finalW() - wNow) / 2, cy - (suffix && !shortSuffix ? 40 : 0));
   if (suffix && !shortSuffix) {
     ctx.globalAlpha = easeOut(step(t, 1.2, 0.6));
-    ctx.font = font(800, 84); ctx.fillStyle = C.accent;
+    ctx.font = font(800, 84); ctx.fillStyle = C.accent2;
     const sw = ctx.measureText(suffix).width;
     ctx.fillText(suffix, (W - sw) / 2, cy + 70);
   }
@@ -135,7 +160,7 @@ function drawBars(ctx, spec, t) {
     lab.forEach((l, k) => ctx.fillText(l, 120, y + barH / 2 + (k - (lab.length - 1) / 2) * 44));
     const v = Math.max(0, Number(it.value) || 0);
     const w = Math.max(6, (v / max) * maxW * p);
-    ctx.fillStyle = v === max ? C.accent : "#3A4456";
+    ctx.fillStyle = v === max ? C.accent : C.bar;
     roundRect(ctx, x0, y, w, barH, 8); ctx.fill();
     ctx.globalAlpha *= easeOut(step(t, 1.2 + i * 0.18, 0.5));
     ctx.font = font(800, 44); ctx.fillStyle = C.text;
@@ -168,7 +193,7 @@ function drawTimeline(ctx, spec, t) {
   const x0 = xs[0], x1 = ev.length > 1 ? xs[ev.length - 1] : xs[0] + 1, y = H / 2 + 40;
   const lp = easeInOut(step(t, 0.4, 0.5 + ev.length * 0.45));
   ctx.save();
-  ctx.strokeStyle = "#3A4456"; ctx.lineWidth = 6; ctx.lineCap = "round";
+  ctx.strokeStyle = C.line; ctx.lineWidth = 6; ctx.lineCap = "round";
   ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + (x1 - x0) * lp, y); ctx.stroke();
   ctx.restore();
   ev.forEach((e, i) => {
@@ -181,7 +206,7 @@ function drawTimeline(ctx, spec, t) {
     ctx.globalAlpha = p;
     ctx.fillStyle = last ? C.accent : C.accent2;
     ctx.beginPath(); ctx.arc(x, y, 14 + 6 * (1 - p), 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = C.bg; ctx.lineWidth = 5; ctx.stroke();
+    ctx.strokeStyle = C.bg2; ctx.lineWidth = 5; ctx.stroke();
     const tx = x;
     ctx.textAlign = "center";
     ctx.font = font(800, 44); ctx.fillStyle = last ? C.accent : C.text; ctx.textBaseline = "alphabetic";
@@ -334,10 +359,10 @@ function drawMap(ctx, spec, t, dur, prep) {
     const p = easeOut(step(t, 0.5 + i * 0.3, 0.6));
     if (p <= 0) return;
     ctx.save();
-    ctx.globalAlpha = 0.25 + 0.65 * p;
+    ctx.globalAlpha = (0.25 + 0.7 * p) * (i === 0 ? 1 : 0.85);
     ctx.fillStyle = i === 0 ? C.accent : C.accent2;
     ctx.beginPath(); path(h.f); ctx.fill();
-    ctx.globalAlpha = p; ctx.strokeStyle = i === 0 ? C.hiEdge : "#9EF0E7"; ctx.lineWidth = 2.5 / zoom; ctx.stroke();
+    ctx.globalAlpha = p; ctx.strokeStyle = C.hiEdge; ctx.lineWidth = 2.5 / zoom; ctx.stroke();
     ctx.restore();
   });
   // arrow between two named places
@@ -354,7 +379,7 @@ function drawMap(ctx, spec, t, dur, prep) {
     if (a && b && p > 0) {
       const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.25;
       ctx.save();
-      ctx.strokeStyle = C.text; ctx.lineWidth = 7 / zoom; ctx.lineCap = "round";
+      ctx.lineCap = "round";
       ctx.beginPath();
       let last = a, prev = a;
       for (let i = 0; i <= 40 * p; i++) {
@@ -364,14 +389,15 @@ function drawMap(ctx, spec, t, dur, prep) {
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         prev = last; last = [x, y];
       }
-      ctx.stroke();
+      ctx.strokeStyle = C.ink; ctx.lineWidth = 13 / zoom; ctx.stroke();
+      ctx.strokeStyle = C.text; ctx.lineWidth = 7 / zoom; ctx.stroke();
       if (p > 0.05) {
         const ang = Math.atan2(last[1] - prev[1], last[0] - prev[0]);
         ctx.fillStyle = C.text; ctx.beginPath();
         ctx.moveTo(last[0] + Math.cos(ang) * 22, last[1] + Math.sin(ang) * 22);
         ctx.lineTo(last[0] + Math.cos(ang + 2.5) * 26, last[1] + Math.sin(ang + 2.5) * 26);
         ctx.lineTo(last[0] + Math.cos(ang - 2.5) * 26, last[1] + Math.sin(ang - 2.5) * 26);
-        ctx.closePath(); ctx.fill();
+        ctx.closePath(); ctx.strokeStyle = C.ink; ctx.lineWidth = 6 / zoom; ctx.lineJoin = "round"; ctx.stroke(); ctx.fill();
       }
       ctx.restore();
     }
@@ -383,10 +409,12 @@ function drawMap(ctx, spec, t, dur, prep) {
     const [x, y] = pt.xy;
     const pulse = (t * 0.8 + i * 0.3) % 1;
     ctx.save();
-    ctx.globalAlpha = (1 - pulse) * 0.5 * p; ctx.strokeStyle = C.text; ctx.lineWidth = 3 / zoom;
+    ctx.globalAlpha = (1 - pulse) * 0.6 * p; ctx.strokeStyle = C.text; ctx.lineWidth = 3 / zoom;
     ctx.beginPath(); ctx.arc(x, y, (12 + 36 * pulse) / zoom, 0, Math.PI * 2); ctx.stroke();
-    ctx.globalAlpha = p; ctx.fillStyle = C.text;
-    ctx.beginPath(); ctx.arc(x, y, (11 * p) / zoom, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = p; ctx.fillStyle = C.ink;
+    ctx.beginPath(); ctx.arc(x, y, (15 * p) / zoom, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = C.text;
+    ctx.beginPath(); ctx.arc(x, y, (9 * p) / zoom, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   });
   ctx.restore();
@@ -399,7 +427,7 @@ function drawMap(ctx, spec, t, dur, prep) {
     ctx.globalAlpha = p;
     ctx.font = font(800, big ? 40 : 34); ctx.textAlign = "center"; ctx.textBaseline = "middle";
     const w = ctx.measureText(text).width + 36;
-    ctx.fillStyle = "rgba(11,13,17,0.82)"; roundRect(ctx, x - w / 2, y - 30, w, 60, 10); ctx.fill();
+    ctx.fillStyle = C.labelBg; roundRect(ctx, x - w / 2, y - 30, w, 60, 10); ctx.fill();
     ctx.fillStyle = C.text; ctx.fillText(text, x, y + 1);
     ctx.restore();
   };
@@ -430,6 +458,7 @@ export function drawFrame(ctx, spec, t, dur, prep) {
   else if (spec.kind === "timeline") drawTimeline(ctx, spec, t);
   else if (spec.kind === "map") drawMap(ctx, spec, t, dur, prep);
   else background(ctx);
+  mark(ctx);
   ctx.restore();
 }
 
@@ -450,6 +479,7 @@ async function pickCodec() {
 // browser can encode it; otherwise a WebM recorded in real time.
 export async function renderVideo(spec, seconds, { onProgress, signal } = {}) {
   const prep = await prepare(spec);
+  await brandReady();
   if (document.fonts && document.fonts.ready) await document.fonts.ready;
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;

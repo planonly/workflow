@@ -25,6 +25,7 @@ export default function MotionCard({ g }) {
   useEffect(() => {
     let live = true;
     import("../lib/motion").then(async (m) => {
+      await m.brandReady();
       if (!live) return;
       setMotion(m);
       try {
