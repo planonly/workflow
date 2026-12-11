@@ -29,8 +29,8 @@ export const THEMES = {
     land: "#1C181D", landEdge: "#2E282F", hi: ["#E3261E", "#3F6BFF"], dash: "rgba(255,255,255,0.7)", ink: "#0B0A0D",
   },
 };
-let T = THEMES.red;
-export function setTheme(name) { T = THEMES[name] || THEMES.red; }
+let T = THEMES.dark;
+export function setTheme(name) { T = THEMES[name] || THEMES.dark; }
 
 const FONT = '"FP Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
 const font = (weight, size) => `${weight} ${size}px ${FONT}`;
