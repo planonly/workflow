@@ -40,14 +40,24 @@ function style() {
         paint: { "line-color": C.rail, "line-width": 1.4, "line-dasharray": [3, 2] } },
       { id: "subway", type: "line", source: "omt", "source-layer": "transportation", filter: ["any", ["==", ["get", "subclass"], "subway"], ["==", ["get", "class"], "transit"]],
         paint: { "line-color": C.subway, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1, 14, 2.4, 17, 4], "line-opacity": 0.75 } },
+      { id: "border-state", type: "line", source: "omt", "source-layer": "boundary", filter: ["all", ["==", ["get", "admin_level"], 4], ["!=", ["get", "maritime"], 1]],
+        paint: { "line-color": "#4A4250", "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.6, 8, 1.4], "line-dasharray": [3, 2] } },
+      { id: "border-country", type: "line", source: "omt", "source-layer": "boundary", filter: ["all", ["==", ["get", "admin_level"], 2], ["!=", ["get", "maritime"], 1], ["!=", ["get", "disputed"], 1]],
+        paint: { "line-color": "#6A6170", "line-width": ["interpolate", ["linear"], ["zoom"], 1, 0.8, 6, 2] } },
       { id: "street-names", type: "symbol", source: "omt", "source-layer": "transportation_name", minzoom: 14,
         layout: { "symbol-placement": "line", "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 12 },
         paint: { "text-color": C.label, "text-halo-color": C.labelHalo, "text-halo-width": 1.2, "text-opacity": 0.8 } },
       { id: "water-names", type: "symbol", source: "omt", "source-layer": "water_name",
         layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Italic"], "text-size": 14 },
         paint: { "text-color": "#46506A", "text-halo-color": C.water, "text-halo-width": 1 } },
+      { id: "countries", type: "symbol", source: "omt", "source-layer": "place", filter: ["==", ["get", "class"], "country"], maxzoom: 7,
+        layout: { "text-field": ["upcase", ["coalesce", ["get", "name:en"], ["get", "name"]]], "text-font": ["Noto Sans Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 2, 11, 6, 16], "text-letter-spacing": 0.2, "text-max-width": 7 },
+        paint: { "text-color": "#8A8290", "text-halo-color": C.labelHalo, "text-halo-width": 1.2 } },
+      { id: "states", type: "symbol", source: "omt", "source-layer": "place", filter: ["==", ["get", "class"], "state"], minzoom: 3, maxzoom: 8,
+        layout: { "text-field": ["upcase", ["coalesce", ["get", "name:en"], ["get", "name"]]], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-letter-spacing": 0.2, "text-max-width": 7 },
+        paint: { "text-color": "#6E6774", "text-halo-color": C.labelHalo, "text-halo-width": 1 } },
       { id: "places", type: "symbol", source: "omt", "source-layer": "place", filter: ["in", ["get", "class"], ["literal", ["suburb", "neighbourhood", "quarter", "town", "city", "borough", "village"]]],
-        layout: { "text-field": ["upcase", ["get", "name"]], "text-font": ["Noto Sans Regular"], "text-size": ["match", ["get", "class"], ["city"], 18, ["borough", "town"], 15, 12], "text-letter-spacing": 0.18, "text-max-width": 8 },
+        layout: { "text-field": ["upcase", ["coalesce", ["get", "name:en"], ["get", "name"]]], "text-font": ["Noto Sans Regular"], "text-size": ["match", ["get", "class"], ["city"], 18, ["borough", "town"], 15, 12], "text-letter-spacing": 0.18, "text-max-width": 8 },
         paint: { "text-color": C.place, "text-halo-color": C.labelHalo, "text-halo-width": 1.5, "text-opacity": 0.75 } },
     ],
   };
@@ -67,12 +77,13 @@ const lib = () => (libLoading = libLoading || import("maplibre-gl").then((m) => 
 // Render the map for these places into an image the size of the frame (or of
 // a scene's box), with the places inside `pad`. Resolves to
 // { img, project(lon, lat) -> [x, y] } in that image's pixels, or null.
-export async function renderStreetMap({ points = [], width, height, pad, zoom }) {
+export async function renderStreetMap({ points = [], width, height, pad, zoom, bounds, maxZoom = 15.5, geoms = [], also = [] }) {
   const maplibregl = await lib();
   const div = document.createElement("div");
   Object.assign(div.style, { position: "fixed", left: "-20000px", top: "0", width: `${width}px`, height: `${height}px`, pointerEvents: "none" });
   document.body.appendChild(div);
   const lons = points.map((p) => p.lon), lats = points.map((p) => p.lat);
+  if (!lons.length && bounds) { lons.push((bounds[0][0] + bounds[1][0]) / 2); lats.push((bounds[0][1] + bounds[1][1]) / 2); }
   const map = new maplibregl.Map({
     container: div, style: style(), interactive: false, attributionControl: false,
     preserveDrawingBuffer: true, fadeDuration: 0, pixelRatio: 1,
@@ -80,8 +91,9 @@ export async function renderStreetMap({ points = [], width, height, pad, zoom })
     zoom: zoom || 14,
   });
   try {
-    if (points.length > 1 && !zoom) {
-      map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: pad, maxZoom: 15.5, duration: 0 });
+    if (bounds) map.fitBounds(bounds, { padding: pad, maxZoom, duration: 0 });
+    else if (points.length > 1 && !zoom) {
+      map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: pad, maxZoom, duration: 0 });
     }
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("The street map took too long to load.")), 25000);
@@ -93,7 +105,14 @@ export async function renderStreetMap({ points = [], width, height, pad, zoom })
     img.getContext("2d").drawImage(src, 0, 0, width, height);
     const project = (lon, lat) => { const p = map.project([lon, lat]); return [p.x, p.y]; };
     const proj = points.map((p) => project(p.lon, p.lat));
-    return { img, proj, zoom: map.getZoom() };
+    // shapes to draw over the map (highlighted countries or states), in pixels
+    const rings = geoms.map((g) => {
+      if (!g) return [];
+      const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+      return polys.flatMap((poly) => poly.map((ring) => ring.map(([lo, la]) => project(lo, la))));
+    });
+    const alsoProj = also.map(([lo, la]) => project(lo, la));
+    return { img, proj, rings, alsoProj, zoom: map.getZoom() };
   } finally {
     map.remove(); div.remove();
   }

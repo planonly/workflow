@@ -96,7 +96,7 @@ function hexA(hex, a) {
 
 // Film grain: a noise tile, shifted every frame so it shimmers like film.
 let grainTile = null;
-function grain(ctx, t) {
+function grain(ctx, t, amount = 1) {
   if (typeof document === "undefined") return;
   if (!grainTile) {
     // noise drawn small, then scaled up 1.5x so each grain is slightly soft and visible on video
@@ -121,7 +121,7 @@ function grain(ctx, t) {
   const ox = (f * 73) % 258, oy = (f * 151) % 258;
   ctx.save();
   ctx.globalCompositeOperation = "overlay";
-  ctx.globalAlpha = T.grain;
+  ctx.globalAlpha = T.grain * amount;
   ctx.translate(-ox, -oy);
   ctx.fillStyle = ctx.createPattern(grainTile, "repeat");
   ctx.fillRect(0, 0, W + 258, H + 258);
@@ -408,6 +408,12 @@ export async function prepareMap(spec, box) {
   }
   const points = located.filter((p) => p && p.lat !== null && isFinite(+p.lat) && isFinite(+p.lon)).map((p) => ({ name: p.name, coords: [+p.lon, +p.lat] }));
   const found = highlights.filter((h) => h.f);
+  // Draw it on OpenStreetMap when the map server is reachable; the outline
+  // map below is the fallback.
+  try {
+    const osm = await prepareWideOsm(spec, box, { d3, found, points, missing: highlights.filter((h) => !h.f).map((h) => h.name), region });
+    if (osm) return osm;
+  } catch (e) { /* fall back to the outline map */ }
   const fitParts = [...found.map((h) => mainland(h.f, d3)), ...points.map((p) => ({ type: "Feature", geometry: { type: "Point", coordinates: p.coords } }))];
   let projection;
   if (region === "us") projection = d3.geoAlbersUsa();
@@ -496,6 +502,39 @@ function drawMap(ctx, spec, t, dur, prep) {
   }
 }
 
+// A state or country map on OpenStreetMap: the basemap rendered once, with the
+// highlighted countries or states projected onto it as shapes.
+async function prepareWideOsm(spec, box, { d3, found, points, missing, region }) {
+  const { renderStreetMap } = await import("./streetmap.js");
+  const full = !box;
+  const width = Math.round(full ? W : box.w), height = Math.round(full ? H : box.h);
+  const pad = full ? { top: 260, left: 180, right: 180, bottom: 170 } : { top: 60, left: 60, right: 60, bottom: 60 };
+  const parts = [...found.map((h) => mainland(h.f, d3)), ...points.map((p) => ({ type: "Feature", geometry: { type: "Point", coordinates: p.coords } }))];
+  let bounds;
+  if (parts.length) {
+    let [[w, s], [e, n]] = d3.geoBounds({ type: "FeatureCollection", features: parts });
+    if (e < w) e += 360; // crosses the date line
+    if (e - w > 150) { w = -170; e = 190; s = -55; n = 75; }
+    const minSpan = region === "us" ? 4 : 6;
+    if (e - w < minSpan) { const c = (e + w) / 2; w = c - minSpan / 2; e = c + minSpan / 2; }
+    if (n - s < minSpan * 0.6) { const c = (n + s) / 2; s = c - minSpan * 0.3; n = c + minSpan * 0.3; }
+    bounds = [[w, Math.max(-80, s)], [Math.min(e, 190), Math.min(84, n)]];
+  } else bounds = region === "us" ? [[-125, 24], [-66, 50]] : [[-170, -55], [190, 75]];
+  const centroids = found.map((h) => d3.geoCentroid(mainland(h.f, d3)));
+  const r = await renderStreetMap({ points: points.map((p) => ({ name: p.name, lon: p.coords[0], lat: p.coords[1] })), width, height, pad, bounds, maxZoom: 9, geoms: found.map((h) => h.f.geometry), also: centroids });
+  const ox = full ? 0 : box.x, oy = full ? 0 : box.y;
+  const out = {
+    street: true, wide: true, img: r.img, imgAt: [ox, oy], imgSize: [width, height], region, features: [], missing, estimated: [],
+    path: () => () => {}, zc: full ? [W / 2, H / 2] : [box.x + box.w / 2, box.y + box.h / 2], box: box || null,
+    shapes: r.rings.map((rings, i) => ({ name: found[i].name, rings: rings.map((ring) => ring.map(([x, y]) => [x + ox, y + oy])) })),
+    highlights: found.map((h, i) => ({ name: h.name, f: h.f, label: r.alsoProj[i] ? [r.alsoProj[i][0] + ox, r.alsoProj[i][1] + oy] : null })),
+    points: points.map((p, i) => ({ ...p, xy: [r.proj[i][0] + ox, r.proj[i][1] + oy] })),
+    measure: null,
+  };
+  out.labels = placeLabels(out);
+  return out;
+}
+
 // A street map: the places drawn on a real map of the city, rendered once.
 async function prepareStreet(spec, box) {
   const { renderStreetMap, distance } = await import("./streetmap.js");
@@ -550,11 +589,22 @@ function mapLayer(ctx, spec, t, dur, prep) {
         .forEach(([x0, y0, x1, y1, rx, ry, rw, rh]) => { const g = ctx.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, bg + "1)"); g.addColorStop(1, bg + "0)"); ctx.fillStyle = g; ctx.fillRect(rx, ry, rw, rh); });
     }
   }
+  if (prep.shapes) prep.shapes.forEach((sh, i) => {
+    const p = easeOut(step(t, 0.5 + i * 0.3, 0.6));
+    if (p <= 0) return;
+    ctx.save();
+    ctx.beginPath();
+    sh.rings.forEach((ring) => ring.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y))));
+    ctx.globalAlpha = (0.2 + 0.5 * p) * (i === 0 ? 1 : 0.85);
+    ctx.fillStyle = T.hi[i === 0 ? 0 : 1]; ctx.fill("evenodd");
+    ctx.globalAlpha = p; ctx.strokeStyle = T.hi[i === 0 ? 0 : 1]; ctx.lineWidth = 2.5 / zoom; ctx.stroke();
+    ctx.restore();
+  });
   const path = prep.path(ctx);
   ctx.fillStyle = T.land; ctx.strokeStyle = T.landEdge; ctx.lineWidth = 1.2 / zoom;
   prep.features.forEach((f) => { ctx.beginPath(); path(f); ctx.fill(); ctx.stroke(); });
   ctx.globalAlpha = 1;
-  prep.highlights.forEach((h, i) => {
+  if (!prep.street) prep.highlights.forEach((h, i) => {
     const p = easeOut(step(t, 0.5 + i * 0.3, 0.6));
     if (p <= 0) return;
     ctx.save();
@@ -578,7 +628,7 @@ function mapLayer(ctx, spec, t, dur, prep) {
       const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.3;
       const q = (u) => [(1 - u) * (1 - u) * a[0] + 2 * (1 - u) * u * mx + u * u * b[0], (1 - u) * (1 - u) * a[1] + 2 * (1 - u) * u * my + u * u * b[1]];
       ctx.save();
-      ctx.setLineDash([10 / zoom, 12 / zoom]); ctx.strokeStyle = T.dash; ctx.lineWidth = 4 / zoom;
+      ctx.setLineDash([10 / zoom, 12 / zoom]); ctx.strokeStyle = prep.street ? T.glows[0] : T.dash; ctx.lineWidth = 4 / zoom;
       ctx.beginPath();
       for (let i = 0; i <= 60 * p; i++) { const [x, y] = q(i / 60); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
       ctx.stroke();
@@ -595,7 +645,7 @@ function mapLayer(ctx, spec, t, dur, prep) {
     const p = easeInOut(step(t, 1.2, 0.8 + route.length * 0.6));
     const segs = route.length - 1, along = p * segs;
     ctx.save();
-    ctx.setLineDash([10 / zoom, 12 / zoom]); ctx.strokeStyle = T.dash; ctx.lineWidth = 4 / zoom; ctx.lineJoin = "round";
+    ctx.setLineDash([10 / zoom, 12 / zoom]); ctx.strokeStyle = prep.street ? T.glows[0] : T.dash; ctx.lineWidth = 4 / zoom; ctx.lineJoin = "round";
     ctx.beginPath(); ctx.moveTo(route[0][0], route[0][1]);
     let head = route[0];
     for (let i = 0; i < segs; i++) {
@@ -614,7 +664,7 @@ function mapLayer(ctx, spec, t, dur, prep) {
     const p = easeInOut(step(t, 1.3, 1.0));
     if (p > 0) {
       ctx.save();
-      ctx.setLineDash([10 / zoom, 10 / zoom]); ctx.strokeStyle = T.dash; ctx.lineWidth = 3 / zoom;
+      ctx.setLineDash([12 / zoom, 10 / zoom]); ctx.strokeStyle = T.glows[0]; ctx.lineWidth = 4 / zoom; ctx.lineCap = "round";
       ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(a[0] + (b[0] - a[0]) * p, a[1] + (b[1] - a[1]) * p); ctx.stroke();
       ctx.restore();
     }
@@ -626,12 +676,14 @@ function mapLayer(ctx, spec, t, dur, prep) {
     const [x, y] = pt.xy;
     const pulse = (t * 0.8 + i * 0.3) % 1;
     ctx.save();
-    ctx.globalAlpha = (1 - pulse) * 0.55 * p; ctx.strokeStyle = T.text; ctx.lineWidth = 2.5 / zoom;
-    ctx.beginPath(); ctx.arc(x, y, (12 + 34 * pulse) / zoom, 0, Math.PI * 2); ctx.stroke();
-    ctx.globalAlpha = p; ctx.fillStyle = T.ink;
-    ctx.beginPath(); ctx.arc(x, y, (14 * p) / zoom, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = T.text;
-    ctx.beginPath(); ctx.arc(x, y, (9 * p) / zoom, 0, Math.PI * 2); ctx.fill();
+    // on OpenStreetMap maps the pins are red, ringed in white, so they stand out from the streets
+    const pin = prep.street ? (i === 0 ? T.glows[0] : i % 2 ? T.glows[1] : T.glows[0]) : T.text;
+    ctx.globalAlpha = (1 - pulse) * 0.7 * p; ctx.strokeStyle = prep.street ? pin : T.text; ctx.lineWidth = 3 / zoom;
+    ctx.beginPath(); ctx.arc(x, y, (14 + 40 * pulse) / zoom, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = p; ctx.fillStyle = prep.street ? T.text : T.ink;
+    ctx.beginPath(); ctx.arc(x, y, ((prep.street ? 16 : 14) * p) / zoom, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = pin;
+    ctx.beginPath(); ctx.arc(x, y, ((prep.street ? 11 : 9) * p) / zoom, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   });
   ctx.restore();
@@ -1230,7 +1282,9 @@ export function drawFrame(ctx, spec, t, dur, prep) {
     else if (spec.kind === "map") drawMap(ctx, spec, t, dur, prep);
     ctx.restore();
   }
-  grain(ctx, t);
+  // a map carries detail of its own, so it gets about half the grain
+  const hasMap = spec.kind === "map" || (spec.kind === "scene" && (spec.elements || []).some((e) => e && e.type === "map"));
+  grain(ctx, t, hasMap ? 0.45 : 1);
   mark(ctx);
   ctx.restore();
 }
