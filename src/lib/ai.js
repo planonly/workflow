@@ -1478,38 +1478,13 @@ export async function generatePackage({ history = [], apiKey, model = "claude-so
 // applies, and the prompt cache is shared); the voice-over rules and the
 // different output shape travel in the user message.
 
+// The second step of a voice-over video: with the script written, plan what is
+// on screen for every sentence — footage to fetch, and the animations the app
+// draws. Kept separate so it gets the model's full attention.
 // Icon names Clip Studio may use in a designed scene (drawn by src/lib/motion.js).
 const ICON_LIST = Object.keys(ICONS).join(", ");
 
-const VOICEOVER_RULES = `THIS ASSIGNMENT IS A VOICE-OVER VIDEO, NOT A CLIP PACKAGE.
-
-The source is a news video — very often another outlet's broadcast segment — and the channel is making its OWN video from it: a cold open taken straight from the source, then the channel's own narration (read by a synthetic voice) with short source clips cut in between. Every rule in the system instructions about accuracy, names, attribution, titles, thumbnail text, nameplates, description, tags and ad suitability still applies in full. Ignore the system instructions' rules about splitting into several videos, notUsed, shorts and the anchor, interview and reaction scripts — they are for a different deliverable. Return the shape at the end of this message, not the usual schema.
-
-WHAT THE VIDEO IS
-  1. COLD OPEN — ALWAYS a stretch of the source video itself, 5 to 25 seconds, word for word. Never narration, never an empty field, never skipped: every voice-over video opens on the source. Pick the moment that lands hardest with no setup — a sharp exchange, an admission, a refusal, a striking claim or line. It can be anyone in the source: a newsmaker, a witness, or the outlet's own anchor, host, reporter or guest. When a newsmaker and an anchor are equally strong, take the newsmaker.
-  2. Then the body: voice-over blocks and source clips in the order the story is best told, which need not be the source's order. Start with a voice-over block that tells the viewer who, where and why it matters. End with a voice-over block that closes the story.
-
-LENGTH
-As long as the material genuinely needs — no padding, no artificial brevity. Every block has to earn its place: a voice-over that repeats what the next clip says, or a clip that adds nothing the narration hasn't covered, is cut. A thin source makes a short video; a rich one makes a longer one.
-
-THE CHANNEL'S OWN VOICE MUST CARRY THE VIDEO
-This matters for the channel's standing on YouTube, which penalises re-uploaded footage with little added. Voice-over should be the larger share of the running time — aim for at least 55 to 60 percent. Source clips are evidence, not the video itself:
-  - Any part of the source can be a clip: a newsmaker, a witness, or the outlet's own anchor, host, reporter or guest. Use whatever moment best carries the story; when a newsmaker says it as well as the anchor does, prefer the newsmaker. When the clip is the outlet's own presenter or reporter, the voice-over leading into it names them and the outlet ("NBC's Hallie Jackson reported…"), so the viewer knows whose reporting it is.
-  - Every voice-over video has source clips. A video that is all narration is not what this assignment is for.
-  - Keep each clip tight: usually 8 to 45 seconds, never more than about 75. Cut in on the line that matters, not on the preamble.
-  - Never place two clips back to back without narration between them unless it is one continuous exchange.
-
-WRITING THE VOICE-OVER
-  - Written for the ear and for a text-to-speech voice: short sentences, plain spoken English, one idea per sentence. Write titles and words in full ("Senator", "Department of Homeland Security", "percent") — no abbreviations, symbols, brackets, emoji, stage directions or notes to the editor inside the text. Numbers as a newsreader would say them.
-  - Full name and role on first mention; surname after that.
-  - Describe and explain. Attribute every claim to whoever made it ("she said", "according to the department"). Facts the original outlet's own reporting established are attributed to that reporting, never presented as the channel's own discovery. Do not characterise motives, predict consequences, or take sides — the same rules as everywhere else.
-  - Each voice-over block that leads into a clip ends with a line that hands into it, so the cut feels natural.
-  - Never invent a quote, figure, date or event.
-  - The source is the story. Search to confirm names, titles, dates and facts the source mentions, not to bring in new developments or other outlets' reporting that the source does not cover. If the source gets something wrong, say so in "caution"; do not rebuild the story around other reporting.
-  - No requests to like, subscribe or comment.
-
-WHAT IS ON SCREEN DURING EACH VOICE-OVER BLOCK
-Every sentence of narration has something on screen, and you decide what. Two lists per block cover it between them, in order, with no gaps: "graphics" (animations the app makes itself) and "shots" (footage or photos the editor puts in). Each entry names, in "covers", the exact sentence or sentences of this block's "text" it plays over, copied character for character.
+const VISUAL_TEXT = `Every sentence of narration has something on screen, and you decide what. Two lists per block cover it between them, in order, with no gaps: "graphics" (animations the app makes itself) and "shots" (footage or photos the editor puts in). Each entry names, in "covers", the exact sentence or sentences of this block's "text" it plays over, copied character for character.
 
 You make the graphics; the editor only fetches footage. Anything that is a map, a location pin, a number, a figure or sentence length, a comparison, a sequence of dates, or a key fact or statement on screen is a graphic in "graphics" — never written as a shot, never left as an instruction like "map graphic of…" or "on-screen text restating…".
 
@@ -1521,7 +1496,6 @@ SHOTS — footage and photos only:
   - One shot covers one to two sentences. A thirty-second block has three to five shots or graphics, not one.
 
 ANIMATIONS (graphics) — the app draws each one and the editor downloads it as a video:
-  - How many: every voice-over block gets at least one animation, and longer blocks get more — about one for every fifteen to twenty seconds of narration. A video with two and a half minutes of voice-over has eight to ten. Footage from the source fills the rest.
   - Use them for whatever a viewer would otherwise have to imagine: where something happened, how far apart two places are, a figure, a comparison, the order of events, who is on which side, the key line of a document, a fact worth holding on screen.
   - "covers" is the exact sentence or sentences of this block's "text" that the animation plays over, copied character for character. The animation runs for exactly that stretch of the narration.
   - Plan them for the whole video before you write: count them against the voice-over length, put every place on a map, and make each one fit its own moment. Most of them — at least two in three — are scenes you design yourself (see DESIGNING A SCENE); the ready-made layouts below are for the rest, only when one says exactly what the line needs. Never use the same layout or kind twice in a row.
@@ -1536,7 +1510,7 @@ ANIMATIONS (graphics) — the app draws each one and the editor downloads it as 
     { "kind": "scene", ... } — see DESIGNING A SCENE
   - Scenes are where the video gets its variety: two people set against each other, a document with the key line highlighted, a vote split, a street map with the site and a fact beside it, a route across a region, a number beside the thing it measures, a quote with its speaker. Compose each for its moment.
   - bars: two to six items. timeline: three to six events, in order. map: "highlight" the one to four countries or states the line is about (world and us only); "points" for the cities, sites and addresses the narration names.
-  - Every figure and date must come from the source or be verified by search, exactly as stated; every place must be one the source names. Never round a figure into something the source did not say, never invent a value to complete a chart, and give the source of every number. If you cannot verify it, leave the animation out.
+  - Facts: use only what the script or the transcript states — figures, dates, names, places, quotes, exactly as stated there. Do not add a number, a date or a detail that is not in them. Never round a figure into something the source did not say, never invent a value to complete a chart, and give the source of every number. If you cannot verify it, leave the animation out.
   - The text on screen is short: headings and labels of a few words, in plain English.
 
 DESIGNING A SCENE
@@ -1572,6 +1546,45 @@ Design rules:
   - Example: { "kind": "scene", "covers": "The Senate passed the bill fifty-two to forty-eight, with two Democrats crossing over.", "title": "Senate vote", "source": "Senate roll call", "elements": [ { "type": "icon", "name": "ballot", "box": [8, 14, 5, 9], "cue": "the senate" }, { "type": "text", "text": "Senate passes the bill", "size": "l", "box": [15, 15, 70, 10], "cue": "the senate" }, { "type": "splitbar", "parts": [ { "label": "Yes", "value": 52, "color": "red" }, { "label": "No", "value": 48, "color": "blue" } ], "box": [8, 36, 84, 40], "cue": "fifty-two" }, { "type": "text", "text": "Two Democrats voted yes", "highlight": "Two Democrats", "highlightColor": "blue", "size": "s", "color": "soft", "box": [8, 78, 84, 8], "cue": "two democrats" } ] }
   - Example with a street map: { "kind": "scene", "covers": "The new attack happened on an L train platform at First Avenue, a few miles from the station where Liang was attacked.", "title": "Two stations", "elements": [ { "type": "map", "region": "city", "box": [4, 6, 58, 88], "points": [ { "name": "1 Av (L)", "place": "1st Avenue station, Manhattan, New York", "alt": ["First Avenue subway station, New York"], "lat": 40.73, "lon": -73.98 }, { "name": "Fort Hamilton Pkwy", "place": "Fort Hamilton Parkway station, Brooklyn, New York", "alt": [], "lat": 40.65, "lon": -73.98 } ], "measure": true, "cue": "the new attack", "enter": "fade" }, { "type": "text", "text": "Second attack", "size": "kicker", "color": "soft", "box": [66, 28, 30, 8], "cue": "the new attack" }, { "type": "text", "text": "L train platform, First Avenue", "highlight": "First Avenue", "size": "l", "box": [66, 36, 30, 22], "cue": "l train platform" } ], "camera": [ { "cue": "the new attack", "focus": 1, "zoom": 1.25 }, { "cue": "a few miles", "focus": "all" } ] }
 
+`;
+
+const VISUALS_RULES = `You are the visual director for a voice-over news video. The script is written. Your only job is to decide what is on screen for every sentence of every voice-over block: footage and photos the editor fetches ("shots"), and animations the app draws itself ("graphics"). This is the most visual part of the video; make it look designed, specific to this story, and varied from one moment to the next.
+
+`+VISUAL_TEXT+`
+Return ONLY this JSON, one entry per voice-over block, in order. Begin with { and end with }. No code fence.
+{ "blocks": [ { "id": "b1", "graphics": [ ... ], "shots": [ ... ] } ] }`;
+
+
+const VOICEOVER_RULES = `THIS ASSIGNMENT IS A VOICE-OVER VIDEO, NOT A CLIP PACKAGE.
+
+The source is a news video — very often another outlet's broadcast segment — and the channel is making its OWN video from it: a cold open taken straight from the source, then the channel's own narration (read by a synthetic voice) with short source clips cut in between. Every rule in the system instructions about accuracy, names, attribution, titles, thumbnail text, nameplates, description, tags and ad suitability still applies in full. Ignore the system instructions' rules about splitting into several videos, notUsed, shorts and the anchor, interview and reaction scripts — they are for a different deliverable. Return the shape at the end of this message, not the usual schema.
+
+WHAT THE VIDEO IS
+  1. COLD OPEN — ALWAYS a stretch of the source video itself, 5 to 25 seconds, word for word. Never narration, never an empty field, never skipped: every voice-over video opens on the source. Pick the moment that lands hardest with no setup — a sharp exchange, an admission, a refusal, a striking claim or line. It can be anyone in the source: a newsmaker, a witness, or the outlet's own anchor, host, reporter or guest. When a newsmaker and an anchor are equally strong, take the newsmaker.
+  2. Then the body: voice-over blocks and source clips in the order the story is best told, which need not be the source's order. Start with a voice-over block that tells the viewer who, where and why it matters. End with a voice-over block that closes the story.
+
+LENGTH
+As long as the material genuinely needs — no padding, no artificial brevity. Every block has to earn its place: a voice-over that repeats what the next clip says, or a clip that adds nothing the narration hasn't covered, is cut. A thin source makes a short video; a rich one makes a longer one.
+
+THE CHANNEL'S OWN VOICE MUST CARRY THE VIDEO
+This matters for the channel's standing on YouTube, which penalises re-uploaded footage with little added. Voice-over should be the larger share of the running time — aim for at least 55 to 60 percent. Source clips are evidence, not the video itself:
+  - Any part of the source can be a clip: a newsmaker, a witness, or the outlet's own anchor, host, reporter or guest. Use whatever moment best carries the story; when a newsmaker says it as well as the anchor does, prefer the newsmaker. When the clip is the outlet's own presenter or reporter, the voice-over leading into it names them and the outlet ("NBC's Hallie Jackson reported…"), so the viewer knows whose reporting it is.
+  - Every voice-over video has source clips. A video that is all narration is not what this assignment is for.
+  - Keep each clip tight: usually 8 to 45 seconds, never more than about 75. Cut in on the line that matters, not on the preamble.
+  - Never place two clips back to back without narration between them unless it is one continuous exchange.
+
+WRITING THE VOICE-OVER
+  - Written for the ear and for a text-to-speech voice: short sentences, plain spoken English, one idea per sentence. Write titles and words in full ("Senator", "Department of Homeland Security", "percent") — no abbreviations, symbols, brackets, emoji, stage directions or notes to the editor inside the text. Numbers as a newsreader would say them.
+  - Full name and role on first mention; surname after that.
+  - Describe and explain. Attribute every claim to whoever made it ("she said", "according to the department"). Facts the original outlet's own reporting established are attributed to that reporting, never presented as the channel's own discovery. Do not characterise motives, predict consequences, or take sides — the same rules as everywhere else.
+  - Each voice-over block that leads into a clip ends with a line that hands into it, so the cut feels natural.
+  - Never invent a quote, figure, date or event.
+  - The source is the story. Search to confirm names, titles, dates and facts the source mentions, not to bring in new developments or other outlets' reporting that the source does not cover. If the source gets something wrong, say so in "caution"; do not rebuild the story around other reporting.
+  - No requests to like, subscribe or comment.
+
+WHAT IS ON SCREEN
+Do not plan the visuals here. A second step designs the shots and animations for every sentence once the script is written, so give each voice-over block only its "label" and "text". Write narration that a viewer can follow with pictures: name the places, people, figures and dates plainly, so they can be shown.
+
 FOR EACH CLIP
 "startsWith" and "endsWith" are the exact first and last 6 to 10 words of the stretch, copied character for character from the transcript, so the editor can find them. "quote" is the whole stretch, word for word. "speaker" is the person actually speaking — check the label against what is said, as the system instructions require. "timecode" is "HH:MM:SS - HH:MM:SS" if the transcript carries timestamps, else an empty string.
 
@@ -1589,7 +1602,7 @@ Return ONLY this JSON object. Begin your reply with { and end it with }. No code
     "angle": "one line: the story this video tells",
     "coldOpen": { "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: why this opens the video" },
     "blocks": [
-      { "type": "vo", "label": "a few words naming this block", "text": "the narration, exactly as it should be read", "graphics": [], "shots": [ { "covers": "", "show": "", "from": "", "find": "" } ] },
+      { "type": "vo", "label": "a few words naming this block", "text": "the narration, exactly as it should be read" },
       { "type": "clip", "label": "a few words naming this clip", "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: what it shows" }
     ],
     "otherClips": [ { "what": "what it is and why it helps", "search": "where or how to find it" } ]
@@ -1608,7 +1621,70 @@ export function buildVoiceoverPrompt(transcript, task) {
   return `${VOICEOVER_RULES}${angle ? `\n\nANGLE FROM THE PRODUCER (follow it — it decides what the video is about and what gets cut): ${angle}` : ""}\n\n---\n\n${base}`;
 }
 
-export async function generateVoiceover({ history = [], apiKey, model = "claude-sonnet-5", onStatus, signal, noSearch = false }) {
+// How many animations each voice-over block needs: one per ~15 seconds of
+// narration (read at about 2.5 words a second), never fewer than one.
+const wordsIn = (t) => String(t || "").split(/\s+/).filter(Boolean).length;
+export function animationTargets(blocks) {
+  return blocks.filter((b) => b.type === "vo").map((b) => {
+    const seconds = Math.round(wordsIn(b.text) / 2.5);
+    return { id: b.id, seconds, need: Math.max(1, Math.round(seconds / 15)) };
+  });
+}
+
+function checkVisuals(parsed, targets) {
+  const byId = {};
+  ((parsed && parsed.blocks) || []).forEach((b) => { if (b && b.id) byId[b.id] = b; });
+  const short = [], all = [];
+  targets.forEach((t) => {
+    const g = ((byId[t.id] || {}).graphics || []).filter((x) => x && x.kind);
+    all.push(...g);
+    if (g.length < t.need) short.push(`${t.id} (about ${t.seconds}s of narration) needs ${t.need} animation${t.need > 1 ? "s" : ""}; you gave ${g.length}`);
+  });
+  const scenes = all.filter((g) => g.kind === "scene" && Array.isArray(g.elements) && g.elements.length >= 2).length;
+  const needScenes = Math.ceil((all.length || 1) * 0.6);
+  const repeats = [];
+  for (let i = 1; i < all.length; i++) if (all[i].kind !== "scene" && all[i].kind === all[i - 1].kind) repeats.push(`${all[i - 1].kind} twice in a row`);
+  return { byId, short, scenes, needScenes, total: all.length, ok: !short.length && scenes >= needScenes, repeats };
+}
+
+// The second step: plan shots and animations for the finished script.
+export async function generateVisuals({ voiceover, transcript = "", title = "", apiKey, model, onStatus, signal }) {
+  const blocks = (voiceover.blocks || []);
+  const targets = animationTargets(blocks);
+  const script = blocks.map((b) => b.type === "vo"
+    ? `[${b.id}] VOICE-OVER — ${b.label || ""} (about ${Math.round(wordsIn(b.text) / 2.5)}s, needs at least ${Math.max(1, Math.round(Math.round(wordsIn(b.text) / 2.5) / 15))} animation${Math.round(wordsIn(b.text) / 2.5) >= 23 ? "s" : ""})\n${b.text}`
+    : `[${b.id}] SOURCE CLIP — ${b.speaker || ""}: "${(b.quote || b.startsWith || "").slice(0, 300)}"`).join("\n\n");
+  const total = targets.reduce((a, t) => a + t.need, 0);
+  const user = `VIDEO: ${title || voiceover.angle || ""}
+${voiceover.angle ? `ANGLE: ${voiceover.angle}\n` : ""}
+THE SCRIPT, IN ORDER (voice-over blocks carry the ids you answer for):
+
+${script}
+
+HOW MANY: ${total} animations in all — at least the number given for each block. At least three in five of them are scenes you design (two or more elements each). Any place the narration names goes on a map the first time it matters.
+
+THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
+${String(transcript || "").slice(0, 60000)}`;
+  const messages = [{ role: "user", content: user }];
+  const status = (s) => onStatus && onStatus(s.phase === "writing" ? { ...s, field: "Designing the animations and shots…", labels: [] } : s);
+  let { parsed, text } = await streamAndParse({ system: VISUALS_RULES, messages, model, apiKey, maxTokens: 48000, maxSearches: 0, onStatus: status, signal });
+  let check = checkVisuals(parsed, targets);
+  if (parsed && !check.ok) {
+    // One round of corrections, naming exactly what is missing.
+    const fix = [
+      ...check.short.map((x) => `- ${x}.`),
+      check.scenes < check.needScenes ? `- Only ${check.scenes} of your ${check.total} animations are designed scenes with two or more elements; at least ${check.needScenes} must be. Turn ready-made layouts into scenes composed for their moment.` : null,
+      ...check.repeats.slice(0, 3).map((x) => `- Avoid the same layout ${x}.`),
+    ].filter(Boolean).join("\n");
+    onStatus && onStatus({ phase: "writing", field: "Adding the missing animations…", labels: [] });
+    const again = await streamAndParse({ system: VISUALS_RULES, messages: [...messages, { role: "assistant", content: text }, { role: "user", content: `Not enough yet:\n${fix}\n\nReturn the complete JSON again, for every block, with these fixed.` }], model, apiKey, maxTokens: 48000, maxSearches: 0, onStatus: status, signal });
+    if (again.parsed && Array.isArray(again.parsed.blocks)) { parsed = again.parsed; check = checkVisuals(parsed, targets); }
+  }
+  if (!parsed || !Array.isArray(parsed.blocks)) return null;
+  return { byId: check.byId, total: check.total, scenes: check.scenes };
+}
+
+export async function generateVoiceover({ history = [], apiKey, model = "claude-sonnet-5", onStatus, signal, noSearch = false, transcript = "", title = "" }) {
   const { parsed, text, truncated, searchCount, cacheInfo, stats } = await streamAndParse({
     system: SYSTEM_PROMPT, messages: history, model, apiKey,
     maxTokens: 64000, maxSearches: noSearch ? 0 : 6, onStatus, signal,
@@ -1619,7 +1695,18 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
     vo.blocks = vo.blocks.filter((b) => b && (b.type === "vo" ? (b.text || "").trim() : (b.startsWith || b.quote)))
       .map((b, i) => ({ ...b, type: b.type === "clip" ? "clip" : "vo", id: `b${i + 1}` }));
     const videos = Array.isArray(parsed.videos) && parsed.videos.length ? [{ ...parsed.videos[0], shorts: [] }] : [{}];
-    return { ...parsed, kind: "voiceover", voiceover: vo, videos, notUsed: [], raw: text, searchCount, cacheInfo, truncated, stats };
+    // Second step: shots and animations for every sentence. If it fails, the
+    // script still stands and the editor sees the blocks without visuals.
+    let visualsNote = "";
+    try {
+      const vis = await generateVisuals({ voiceover: vo, transcript, title, apiKey, model, onStatus, signal });
+      if (vis) vo.blocks = vo.blocks.map((b) => (b.type === "vo" && vis.byId[b.id] ? { ...b, graphics: vis.byId[b.id].graphics || [], shots: vis.byId[b.id].shots || [] } : b));
+      else visualsNote = "The animations and shots couldn't be planned this time. Ask for them in the refine box, or generate again.";
+    } catch (e) {
+      if (e && (e.cancelled || e.name === "AbortError")) throw e;
+      visualsNote = "The animations and shots couldn't be planned this time. Ask for them in the refine box, or generate again.";
+    }
+    return { ...parsed, kind: "voiceover", voiceover: vo, videos, notUsed: [], raw: text, searchCount, cacheInfo, truncated, stats, visualsNote };
   }
   if (truncated) throw new Error("Clip Studio ran out of output room before the voice-over was complete. Try again; a retry usually completes.");
   return { raw: text, parseFailed: true, description: text, searchCount, cacheInfo, stats };

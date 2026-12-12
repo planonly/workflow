@@ -623,6 +623,7 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
       const out = await (voRun ? generateVoiceover : generatePackage)({
         history: next, apiKey: keys.anthropic, model: keys.model,
         signal: controller.signal, wantReactionScript: voRun ? false : wantReactionScript, noSearch,
+        transcript, title: selectedTask ? selectedTask.title : "",
         onStatus: (s) => {
           lastStatusAtRef.current = Date.now();
           if (s.phase === "searching") {
