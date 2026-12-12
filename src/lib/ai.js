@@ -1569,6 +1569,23 @@ Design rules:
   - Example: { "kind": "scene", "covers": "The Senate passed the bill fifty-two to forty-eight, with two Democrats crossing over.", "title": "Senate vote", "source": "Senate roll call", "elements": [ { "type": "icon", "name": "ballot", "box": [8, 14, 5, 9], "cue": "the senate" }, { "type": "text", "text": "Senate passes the bill", "size": "l", "box": [15, 15, 70, 10], "cue": "the senate" }, { "type": "splitbar", "parts": [ { "label": "Yes", "value": 52, "color": "red" }, { "label": "No", "value": 48, "color": "blue" } ], "box": [8, 36, 84, 40], "cue": "fifty-two" }, { "type": "text", "text": "Two Democrats voted yes", "highlight": "Two Democrats", "highlightColor": "blue", "size": "s", "color": "soft", "box": [8, 78, 84, 8], "cue": "two democrats" } ] }
   - Example with a street map: { "kind": "scene", "covers": "The new attack happened on an L train platform at First Avenue, a few miles from the station where Liang was attacked.", "title": "Two stations", "elements": [ { "type": "map", "region": "city", "box": [4, 6, 58, 88], "points": [ { "name": "1 Av (L)", "place": "1st Avenue station, Manhattan, New York", "alt": ["First Avenue subway station, New York"], "lat": 40.73, "lon": -73.98 }, { "name": "Fort Hamilton Pkwy", "place": "Fort Hamilton Parkway station, Brooklyn, New York", "alt": [], "lat": 40.65, "lon": -73.98 } ], "measure": true, "cue": "the new attack", "enter": "fade" }, { "type": "text", "text": "Second attack", "size": "kicker", "color": "soft", "box": [66, 28, 30, 8], "cue": "the new attack" }, { "type": "text", "text": "L train platform, First Avenue", "highlight": "First Avenue", "size": "l", "box": [66, 36, 30, 22], "cue": "l train platform" } ], "camera": [ { "cue": "the new attack", "focus": 1, "zoom": 1.25 }, { "cue": "a few miles", "focus": "all" } ] }
 
+
+3D SCENES
+A 3D scene is a reconstruction or a visual metaphor, built from clay figures and props, with the camera moving through it. A reconstruction puts the story's moment in its room: the press conference, the courtroom, the office where it was decided, the street at night, the rally. It is lit like a documentary: a dark room, one hard light from above on the person who matters, the room's own lights soft and out of focus behind. A metaphor sits on the plain red-and-blue lit stage ("set": "studio"). Every video of a minute or more has at least one, and up to three: find the moment the story happens somewhere a viewer can picture (a platform, a courtroom, a press conference, a street) or the idea a metaphor says faster than a chart. Metaphors: someone pulling another's strings, two sides in a tug of war, one person singled out in a spotlight while others look on, justice out of balance on a scale, a climb up stairs or onto a podium, someone stopped by a wall, how a story was reported as article cards tilted in space. Never use one for figures or facts that need numbers. A loaded metaphor (strings, a puppet) only when the source supports it.
+  { "kind": "scene3d", "covers": "", "title": "a few words", "source": "",
+    "set": "studio" (the lit stage, for metaphors) | "press" (TV cameras on tripods behind, for a statement or press conference) | "court" (wood panelling, the bench, flags, a seal) | "office" (a window with blinds, a bookshelf, a lamp) | "street" (night: buildings with lit windows, street lamps, wet ground) | "rally" (the backs of a crowd in the foreground, stage lights behind) | "subway" (a station platform: tiled wall, pillars, the yellow edge strip, a train standing at the platform, fluorescent strip lights) | "dark" (a bare dark room),
+    "spotOn": the id of the figure the overhead light falls on (any set but studio),
+    "figures": [ { "id", "pose": "stand" | "walk" | "point" | "phone" | "armsUp" | "shrug" | "crossArms" | "pull" | "push" | "kneel" | "sit" | "podium" | "puppet" | "head_down" | "wave" | "fallen", "x": -3 to 3, "z": -2 to 2, "facing": degrees (0 faces the camera, 90 faces right, -90 faces left), "label": the name on the figure's tag, "color": "clay" | "red" | "blue", "walkTo": [x, z] to walk there, "cue",
+      "look": { "hair": "swoop" | "short" | "sidepart" | "balding" | "bald" | "long" | "bun" | "ponytail" | "curly", "hairColor": "blond" | "dark" | "brown" | "grey" | "white" | "red", "beard": "stubble" | "short" | "full" | "moustache", "glasses": "dark" | "gold", "suit": "navy" | "charcoal" | "black" | "grey" | "blue" | "tan", "tie": "red" | "blue" | "none", "longTie": true, "build": "slight" | "broad" | "heavy", "height": 0.9 to 1.1 } } ],
+    "props": [ { "id", "type": "frame" | "icon" | "box" | "podium" | "stairs" | "wall" | "ring" | "pillar" | "arrow" | "spotlight" | "scales" | "card" | "text" | "label" | "lectern" | "mics" (a cluster of press microphones) | "desk" | "chair" | "flag" | "tvcamera" | "gavel", "on": another prop's id to stand this one on top of it (mics on a lectern, a gavel on a desk), "count": mics only, 1 to 8, "seal": true (lectern with a round seal), "flag": "us" or omit with a "color", "x", "y", "z", "size", "color": "red" | "blue" | "clay" | "dark", "icon": a name from the icon list, "text": for text and label, "tip": scales only, degrees (positive tips the left pan down), "outlet", "headline", "deck", "date", "style": "light" | "blue" (cards), "float": true to bob gently, "cue" } ],
+    "links": [ { "type": "strings" | "rope", "from": id, "to": id, "color" } ],
+    "camera": [ { "cue", "focus": an id or "all", "zoom": 1 to 2, "orbit": degrees to swing around } ] }
+  - The stage is about six metres wide; a figure is 1.75 m tall. A controller for strings (a frame or an icon) floats above the figure at y 2.8 to 3.2, and the strings run to its head, hands and knees. A rope runs between two figures' hands, facing each other.
+  - Article cards: two or three, side by side at y about 1.2, tilted ("ry" ±10 to 20 degrees). The outlet and headline must be the real ones, word for word from the script or transcript; the editor can add a screenshot of the actual article, which replaces the card's face.
+  - For depth, one or two icons can float near the camera (z about 1.5, high or low in the frame) — they blur, like objects close to a lens.
+  - A real person is a clay figure with their name on its tag, made recognisable the way a caricature is: hair, suit and tie, glasses, beard, build — whatever they are known for. Use a saved look when there is one. Never a photographic likeness; the editor can add a photo, shown as a flat cut-out head.
+  - A reconstruction: a speaker at a lectern faces the camera (figure at z -0.45 with pose "podium", lectern at z 0, mics "on" the lectern, spotOn the speaker); someone at a desk sits behind it (pose "sit", desk at z 0, figure at z -0.55, a chair under them). Keep the action within x -2 to 2; the set fills the room around it on its own. On the subway set the platform runs left to right across the frame with the track behind; put figures on the platform (z -1 to 1.5). Show only what the source describes: a press conference only if there was one, a courtroom only for a hearing or trial.
+  - One idea per scene, two to six objects. Cue each one as the narrator names it.
 `;
 
 const VISUALS_RULES = `You are the visual director for a voice-over news video. The script is written. Your only job is to decide what is on screen for every sentence of every voice-over block: footage and photos the editor fetches ("shots"), and animations the app draws itself ("graphics"). This is the most visual part of the video; make it look designed, specific to this story, and varied from one moment to the next.
@@ -1607,23 +1624,6 @@ WRITING THE VOICE-OVER
 
 WHAT IS ON SCREEN
 Do not plan the visuals here. A second step designs the shots and animations for every sentence once the script is written, so give each voice-over block only its "label" and "text". Write narration that a viewer can follow with pictures: name the places, people, figures and dates plainly, so they can be shown.
-
-3D SCENES
-A 3D scene is a reconstruction or a visual metaphor, built from clay figures and props, with the camera moving through it. A reconstruction puts the story's moment in its room: the press conference, the courtroom, the office where it was decided, the street at night, the rally. It is lit like a documentary: a dark room, one hard light from above on the person who matters, the room's own lights soft and out of focus behind. A metaphor sits on the plain red-and-blue lit stage ("set": "studio"). Use one to three in a video, where a scene says it faster than a chart. Metaphors: someone pulling another's strings, two sides in a tug of war, one person singled out in a spotlight while others look on, justice out of balance on a scale, a climb up stairs or onto a podium, someone stopped by a wall, how a story was reported as article cards tilted in space. Never use one for figures or facts that need numbers. A loaded metaphor (strings, a puppet) only when the source supports it.
-  { "kind": "scene3d", "covers": "", "title": "a few words", "source": "",
-    "set": "studio" (the lit stage, for metaphors) | "press" (TV cameras on tripods behind, for a statement or press conference) | "court" (wood panelling, the bench, flags, a seal) | "office" (a window with blinds, a bookshelf, a lamp) | "street" (night: buildings with lit windows, street lamps, wet ground) | "rally" (the backs of a crowd in the foreground, stage lights behind) | "dark" (a bare dark room),
-    "spotOn": the id of the figure the overhead light falls on (any set but studio),
-    "figures": [ { "id", "pose": "stand" | "walk" | "point" | "phone" | "armsUp" | "shrug" | "crossArms" | "pull" | "push" | "kneel" | "sit" | "podium" | "puppet" | "head_down" | "wave" | "fallen", "x": -3 to 3, "z": -2 to 2, "facing": degrees (0 faces the camera, 90 faces right, -90 faces left), "label": the name on the figure's tag, "color": "clay" | "red" | "blue", "walkTo": [x, z] to walk there, "cue",
-      "look": { "hair": "swoop" | "short" | "sidepart" | "balding" | "bald" | "long" | "bun" | "ponytail" | "curly", "hairColor": "blond" | "dark" | "brown" | "grey" | "white" | "red", "beard": "stubble" | "short" | "full" | "moustache", "glasses": "dark" | "gold", "suit": "navy" | "charcoal" | "black" | "grey" | "blue" | "tan", "tie": "red" | "blue" | "none", "longTie": true, "build": "slight" | "broad" | "heavy", "height": 0.9 to 1.1 } } ],
-    "props": [ { "id", "type": "frame" | "icon" | "box" | "podium" | "stairs" | "wall" | "ring" | "pillar" | "arrow" | "spotlight" | "scales" | "card" | "text" | "label" | "lectern" | "mics" (a cluster of press microphones) | "desk" | "chair" | "flag" | "tvcamera" | "gavel", "on": another prop's id to stand this one on top of it (mics on a lectern, a gavel on a desk), "count": mics only, 1 to 8, "seal": true (lectern with a round seal), "flag": "us" or omit with a "color", "x", "y", "z", "size", "color": "red" | "blue" | "clay" | "dark", "icon": a name from the icon list, "text": for text and label, "tip": scales only, degrees (positive tips the left pan down), "outlet", "headline", "deck", "date", "style": "light" | "blue" (cards), "float": true to bob gently, "cue" } ],
-    "links": [ { "type": "strings" | "rope", "from": id, "to": id, "color" } ],
-    "camera": [ { "cue", "focus": an id or "all", "zoom": 1 to 2, "orbit": degrees to swing around } ] }
-  - The stage is about six metres wide; a figure is 1.75 m tall. A controller for strings (a frame or an icon) floats above the figure at y 2.8 to 3.2, and the strings run to its head, hands and knees. A rope runs between two figures' hands, facing each other.
-  - Article cards: two or three, side by side at y about 1.2, tilted ("ry" ±10 to 20 degrees). The outlet and headline must be the real ones, word for word from the script or transcript; the editor can add a screenshot of the actual article, which replaces the card's face.
-  - For depth, one or two icons can float near the camera (z about 1.5, high or low in the frame) — they blur, like objects close to a lens.
-  - A real person is a clay figure with their name on its tag, made recognisable the way a caricature is: hair, suit and tie, glasses, beard, build — whatever they are known for. Use a saved look when there is one. Never a photographic likeness; the editor can add a photo, shown as a flat cut-out head.
-  - A reconstruction: a speaker at a lectern faces the camera (figure at z -0.45 with pose "podium", lectern at z 0, mics "on" the lectern, spotOn the speaker); someone at a desk sits behind it (pose "sit", desk at z 0, figure at z -0.55, a chair under them). Keep the action within x -2 to 2; the set fills the room around it on its own. Show only what the source describes: a press conference only if there was one, a courtroom only for a hearing or trial.
-  - One idea per scene, two to six objects. Cue each one as the narrator names it.
 
 FOR EACH CLIP
 "startsWith" and "endsWith" are the exact first and last 6 to 10 words of the stretch, copied character for character from the transcript, so the editor can find them. "quote" is the whole stretch, word for word. "speaker" is the person actually speaking — check the label against what is said, as the system instructions require. "timecode" is "HH:MM:SS - HH:MM:SS" if the transcript carries timestamps, else an empty string.
@@ -1680,11 +1680,15 @@ function checkVisuals(parsed, targets) {
     all.push(...g);
     if (g.length < t.need) short.push(`${t.id} (about ${t.seconds}s of narration) needs ${t.need} animation${t.need > 1 ? "s" : ""}; you gave ${g.length}`);
   });
-  const scenes = all.filter((g) => g.kind === "scene" && Array.isArray(g.elements) && g.elements.length >= 2).length;
+  const scenes = all.filter((g) => (g.kind === "scene" && Array.isArray(g.elements) && g.elements.length >= 2) || g.kind === "scene3d").length;
   const needScenes = Math.ceil((all.length || 1) * 0.6);
+  // a video of a minute or more gets at least one 3D scene
+  const seconds = targets.reduce((a, t) => a + (t.seconds || 0), 0);
+  const scenes3d = all.filter((g) => g.kind === "scene3d" && ((Array.isArray(g.figures) && g.figures.length) || (Array.isArray(g.props) && g.props.length))).length;
+  const need3d = seconds >= 60 ? 1 : 0;
   const repeats = [];
   for (let i = 1; i < all.length; i++) if (all[i].kind !== "scene" && all[i].kind === all[i - 1].kind) repeats.push(`${all[i - 1].kind} twice in a row`);
-  return { byId, short, scenes, needScenes, total: all.length, ok: !short.length && scenes >= needScenes, repeats };
+  return { byId, short, scenes, needScenes, scenes3d, need3d, total: all.length, ok: !short.length && scenes >= needScenes && scenes3d >= need3d, repeats };
 }
 
 // The second step: plan shots and animations for the finished script.
@@ -1701,7 +1705,7 @@ THE SCRIPT, IN ORDER (voice-over blocks carry the ids you answer for):
 
 ${script}
 
-HOW MANY: ${total} animations in all — at least the number given for each block. At least three in five of them are scenes you design (two or more elements each). Any place the narration names goes on a map the first time it matters.
+HOW MANY: ${total} animations in all — at least the number given for each block. At least three in five of them are scenes you design (two or more elements each), and at least one is a 3D scene. Any place the narration names goes on a map the first time it matters.
 
 ${Object.keys(looks || {}).length ? `SAVED LOOKS — when one of these people is a figure in a 3D scene, give it exactly this "look":
 ${Object.entries(looks).map(([n, l]) => `${n}: ${JSON.stringify(l)}`).join("\n")}
@@ -1717,6 +1721,7 @@ ${String(transcript || "").slice(0, 60000)}`;
     const fix = [
       ...check.short.map((x) => `- ${x}.`),
       check.scenes < check.needScenes ? `- Only ${check.scenes} of your ${check.total} animations are designed scenes with two or more elements; at least ${check.needScenes} must be. Turn ready-made layouts into scenes composed for their moment.` : null,
+      check.scenes3d < check.need3d ? `- There is no 3D scene. Add at least one ("kind": "scene3d", see 3D SCENES): a reconstruction of where the story happens, in the set that fits it, or a metaphor on the studio stage. It replaces an animation or takes a stretch that has none.` : null,
       ...check.repeats.slice(0, 3).map((x) => `- Avoid the same layout ${x}.`),
     ].filter(Boolean).join("\n");
     onStatus && onStatus({ phase: "writing", field: "Adding the missing animations…", labels: [] });

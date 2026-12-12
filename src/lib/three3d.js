@@ -484,6 +484,42 @@ function buildSet(scene, set, { aim, span, back, rnd }) {
       for (let k = 0; k < 10; k++) disc(aim.x + (rnd() - 0.5) * span * 4, 0.8 + rnd() * 2.5, back - 1, ["#FF3A2A", "#3CFF6A", "#FFC27A", "#FFFFFF"][k % 4], 0.1 + rnd() * 0.15, 0.6);
       break;
     }
+    case "subway": {
+      // a station platform: the yellow edge strip, a train standing at it, tiles and strip lights
+      const edge = aim.z - Math.max(1.4, span * 0.25) - 0.6;
+      // the platform's edge strip and the dark gap before the train
+      add(mesh(new THREE.BoxGeometry(60, 0.012, 0.6), clayMat("#C9A227"), aim.x, 0.006, edge + 0.3));
+      add(mesh(new THREE.BoxGeometry(60, 0.02, 0.25), darkMat("#050406"), aim.x, 0.01, edge - 0.12));
+      // the train: a long steel car with lit windows and doors
+      const car = new THREE.Group(); car.position.set(aim.x, 0, edge - 1.75); add(car);
+      const steel = metalMat("#8A8F98", 0.38), trim = darkMat("#1A1A1E");
+      car.add(mesh(new RoundedBoxGeometry(22, 2.9, 3, 4, 0.18), steel, 0, 1.55, 0));
+      car.add(mesh(new THREE.BoxGeometry(22.1, 0.12, 3.02), glossMat(RED), 0, 1.0, 0));
+      for (let k = -9; k <= 9; k++) {
+        const x = k * 1.18;
+        if (Math.abs(k) % 3 === 1) { // doors
+          car.add(mesh(new THREE.BoxGeometry(0.95, 1.95, 0.04), metalMat("#6E737C", 0.3), x, 1.08, 1.5));
+          car.add(new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.5), glowMat("#E8EEF6")).translateX(x - 0.22).translateY(1.65).translateZ(1.53));
+          car.add(new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.5), glowMat("#E8EEF6")).translateX(x + 0.22).translateY(1.65).translateZ(1.53));
+        } else {
+          car.add(new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.6), glowMat("#DDE6F2")).translateX(x).translateY(1.7).translateZ(1.52));
+          car.add(mesh(new THREE.BoxGeometry(0.9, 0.05, 0.06), trim, x, 1.38, 1.52));
+        }
+      }
+      car.add(mesh(new THREE.BoxGeometry(22, 0.35, 2.6), darkMat("#0A090B"), 0, 0.17, 0));
+      // steel columns along the platform, in the old green-grey
+      for (let k = -3; k <= 3; k++) { const x = aim.x + k * 3.4 + 1.7; if (Math.abs(x - aim.x) < 1.2) continue; add(mesh(new THREE.BoxGeometry(0.24, 4, 0.24), metalMat("#3E4A44", 0.55), x, 2, edge + 0.9)); }
+      // tiled wall beyond the train
+      const tc = document.createElement("canvas"); tc.width = 512; tc.height = 256; const tg = tc.getContext("2d");
+      tg.fillStyle = "#4A4740"; tg.fillRect(0, 0, 512, 256);
+      for (let y = 0; y < 256; y += 32) for (let x = (y / 32) % 2 ? -32 : 0; x < 512; x += 64) { tg.fillStyle = `hsl(45, 12%, ${70 + rnd() * 10}%)`; tg.fillRect(x + 2, y + 2, 60, 28); }
+      const tt = new THREE.CanvasTexture(tc); tt.colorSpace = THREE.SRGBColorSpace; tt.wrapS = tt.wrapT = THREE.RepeatWrapping; tt.repeat.set(14, 5);
+      add(mesh(new THREE.PlaneGeometry(60, 5), new THREE.MeshPhysicalMaterial({ map: tt, roughness: 0.35, clearcoat: 0.5 }), aim.x, 2.5, back + 0.05));
+      // fluorescent strips overhead, and the cold light they throw
+      for (let k = -4; k <= 4; k++) { const x = aim.x + k * 2.2; add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.04, 0.08), glowMat("#EAF2FF"))).position.set(x, 3.4, edge + 0.6); disc(x, 3.4, edge + 0.6, "#EAF2FF", 0.16, 0.5); }
+      [-1, 0, 1].forEach((k) => practical(0xdfe8ff, 10, aim.x + k * 3, 3.2, edge + 0.8, 8));
+      break;
+    }
     case "rally": {
       // the backs of a crowd in the foreground, either side of a gap, and stage lights staring into the lens
       const crowdMat = darkMat("#0E0C10");
@@ -649,12 +685,12 @@ export async function prepare3d(spec, assets = {}, background = null) {
   // "studio" is a lit sweep in red and blue. Any other set ("press", "court",
   // "office", "street", "rally", "dark") is a dark room lit by one hard light
   // from above, the way a documentary reconstruction is shot.
-  const SETS = ["studio", "press", "court", "office", "street", "rally", "dark"];
+  const SETS = ["studio", "press", "court", "office", "street", "rally", "subway", "dark"];
   const set = SETS.includes(spec.set) ? spec.set : "studio";
   const mood = spec.light === "studio" || spec.light === "spot" ? spec.light : set === "studio" ? "studio" : "spot";
   const dark = mood === "spot";
   if (dark) { scene.environmentIntensity = 0.05; scene.fog = new THREE.FogExp2(0x060507, 0.05); hemi.intensity = 0.02; renderer.toneMappingExposure = 0.85; }
-  const back = box.min.z - (set === "studio" || set === "dark" ? 2.6 : 3.6), rCurve = 2.4, wide = 60;
+  const back = box.min.z - (set === "studio" || set === "dark" ? 2.6 : set === "subway" ? Math.max(1.4, Math.max(3, size.x) * 0.25) + 0.6 + 3.8 : 3.6), rCurve = set === "subway" ? 0.3 : 2.4, wide = 60;
   // the profile in (z, y): floor toward the camera, a quarter curve, then the wall
   const prof = [[18, 0]];
   for (let k = 0; k <= 24; k++) { const a = (k / 24) * (Math.PI / 2); prof.push([back + rCurve - Math.sin(a) * rCurve, rCurve - Math.cos(a) * rCurve]); }
