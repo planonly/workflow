@@ -24,8 +24,8 @@ const toAssets = (flat = {}) => {
   return out;
 };
 
-export default function MotionCard({ g, assets = {}, onAsset }) {
-  const assetKey = JSON.stringify(assets);
+export default function MotionCard({ g, assets = {}, onAsset, looks = {}, onSaveLook }) {
+  const assetKey = JSON.stringify(assets) + JSON.stringify(looks);
   const [assetMsg, setAssetMsg] = useState("");
   const canvasRef = useRef(null);
   const [motion, setMotion] = useState(null);
@@ -46,7 +46,7 @@ export default function MotionCard({ g, assets = {}, onAsset }) {
       if (!live) return;
       setMotion(m);
       try {
-        const p = await m.prepare(g, toAssets(assets));
+        const p = await m.prepare(g, { ...toAssets(assets), looks });
         made = p;
         if (!live) { if (p && p.three) p.three.dispose3d(p.r); return; }
         if (!live) return;
@@ -83,7 +83,7 @@ export default function MotionCard({ g, assets = {}, onAsset }) {
     setErr(""); setProgress(0);
     const ac = new AbortController(); abortRef.current = ac;
     try {
-      const { blob, ext } = await motion.renderVideo(g, dur, { onProgress: setProgress, signal: ac.signal, assets: toAssets(assets) });
+      const { blob, ext } = await motion.renderVideo(g, dur, { onProgress: setProgress, signal: ac.signal, assets: { ...toAssets(assets), looks } });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url; a.download = `${fileName(g)}.${ext}`;
@@ -133,6 +133,15 @@ export default function MotionCard({ g, assets = {}, onAsset }) {
             {assetMsg && <span style={{ color: COLORS.textMuted }} className="text-xs">{assetMsg}</span>}
           </div>
         )}
+        {onSaveLook && g.kind === "scene3d" && (g.figures || []).filter((f) => f && f.label && f.look && Object.keys(f.look).length).map((f) => {
+          const key = String(f.label).trim().toLowerCase(), same = looks[key] && JSON.stringify(looks[key]) === JSON.stringify(f.look);
+          return (
+            <button key={`look-${key}`} type="button" disabled={same} onClick={() => onSaveLook(f.label, f.look)} data-testid={`gfx-savelook-${g.id}-${key}`}
+              style={{ color: same ? GFX.text : COLORS.textMuted }} className="text-left text-xs font-semibold underline-offset-2 hover:underline disabled:no-underline">
+              {same ? `✓ ${f.label}'s look is saved for every video` : looks[key] ? `Replace the saved look for ${f.label} with this one` : `Save ${f.label}'s look for every video`}
+            </button>
+          );
+        })}
         {err && <span style={{ color: "#F08A8A" }} className="text-xs" data-testid={`gfx-error-${g.id}`}>{err}</span>}
       </div>
     </div>

@@ -63,6 +63,97 @@ function limb(parent, r, len, mat, y0 = 0) {
   const end = new THREE.Group(); end.position.y = -len - r * 0.4; joint.add(end);
   return { joint, end };
 }
+// ---------- what makes a figure read as a particular person ----------
+// Hair, a suit and tie, glasses, a beard, a build — caricature cues on clay,
+// never a facial likeness.
+const HAIR_TINT = { white: "#F2EFEA", blond: "#E8D9A8", grey: "#C9C6C2", dark: "#4A4048", brown: "#7A5B48", red: "#B5654A" };
+const SUIT = { navy: "#2A3150", charcoal: "#3A3840", black: "#1D1B20", grey: "#7C7A80", blue: "#2F4C9E", tan: "#9C8466", white: "#E9E6E1" };
+function addHair(head, look, mat0) {
+  const style = look.hair;
+  if (!style || style === "none" || style === "bald") return;
+  const mat = clayMat(HAIR_TINT[look.hairColor] || look.hairColor || "#E2DDD5");
+  const g = new THREE.Group(); g.position.y = 0.06; head.add(g);
+  const cap = (phi = 0.62, back = 1.0, scale = [0.97, 1.0, 1.04], y = 0.0) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.112, 40, 24, 0, Math.PI * 2, 0, Math.PI * phi), mat);
+    m.scale.set(scale[0], scale[1] * 1.12, scale[2] * back); m.position.y = y; m.castShadow = true; g.add(m); return m;
+  };
+  const blob = (r, x, y, z, sx = 1, sy = 1, sz = 1) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; g.add(m); return m; };
+  switch (style) {
+    case "swoop": {
+      // swept up at the front, back over the crown, full at the sides
+      cap(0.5, 1.02, [1.02, 1.05, 1.08], 0.01);
+      const front = blob(0.07, 0.0, 0.105, 0.07, 1.45, 0.62, 0.9); front.rotation.x = -0.5;
+      blob(0.06, 0.03, 0.12, 0.0, 1.5, 0.55, 1.5);
+      blob(0.045, 0.085, 0.03, -0.02, 0.6, 1.2, 1.5); blob(0.045, -0.085, 0.03, -0.02, 0.6, 1.2, 1.5);
+      blob(0.06, 0, 0.02, -0.08, 1.5, 1.1, 0.8);
+      break;
+    }
+    case "short": cap(0.48, 1.0, [1.0, 1.0, 1.03]); break;
+    case "balding": { const r = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.022, 12, 40, Math.PI * 1.3), mat); r.rotation.set(Math.PI / 2, 0, Math.PI * 0.85); r.position.set(0, 0.005, -0.01); r.castShadow = true; g.add(r); break; }
+    case "sidepart": { cap(0.5, 1.0, [1.02, 1.02, 1.05], 0.008); blob(0.06, 0.03, 0.1, 0.03, 1.5, 0.5, 1.3); break; }
+    case "long": { cap(0.55, 1.04, [1.04, 1.03, 1.08]); const b = blob(0.1, 0, -0.07, -0.05, 1.05, 1.9, 0.6); b.rotation.x = 0.15; blob(0.05, 0.095, -0.06, 0.0, 0.5, 1.8, 1.0); blob(0.05, -0.095, -0.06, 0.0, 0.5, 1.8, 1.0); break; }
+    case "bun": { cap(0.55, 1.0, [1.0, 1.0, 1.04]); blob(0.055, 0, 0.07, -0.1); break; }
+    case "curly": { for (let i = 0; i < 46; i++) { const a = (i * 2.399) % (Math.PI * 2), h = (i / 46); const y = 0.02 + h * 0.12, rr = 0.11 * Math.sqrt(1 - Math.pow((y - 0.02) / 0.14, 2)) + 0.01; if (Math.cos(a) > 0.55 && y < 0.07) continue; blob(0.032, Math.sin(a) * rr, y, Math.cos(a) * rr * 0.98 - 0.01); } break; }
+    case "ponytail": { cap(0.55, 1.0, [1.0, 1.0, 1.04]); const p = blob(0.04, 0, -0.02, -0.13, 0.8, 2.4, 0.8); p.rotation.x = 0.4; break; }
+    default: cap(0.5);
+  }
+}
+function addFace(head, look) {
+  const g = new THREE.Group(); g.position.y = 0.06; head.add(g);
+  if (look.glasses) {
+    const fm = new THREE.MeshStandardMaterial({ color: look.glasses === "gold" ? "#C8A25A" : "#2A2630", roughness: 0.4, metalness: 0.4 });
+    [-0.038, 0.038].forEach((x) => { const r = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.0045, 10, 32), fm); r.position.set(x, 0.012, 0.1); g.add(r); });
+    const br = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.024, 8), fm); br.rotation.z = Math.PI / 2; br.position.set(0, 0.016, 0.104); g.add(br);
+  }
+  // facial hair is tinted only part-way toward the hair colour, so it reads as texture on clay, not a mask
+  const tint = new THREE.Color(HAIR_TINT[look.beardColor || look.hairColor] || "#D9D3CA").lerp(new THREE.Color(CLAY), look.beard === "stubble" ? 0.7 : 0.4);
+  const fmat = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.95 });
+  if (look.beard === "full" || look.beard === "short" || look.beard === "stubble") {
+    // the jaw only: from below the mouth round to the ears, never over the nose
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.1, 32, 16, -Math.PI * 0.25, Math.PI * 1.5, Math.PI * 0.6, Math.PI * 0.32), fmat);
+    b.rotation.y = Math.PI / 2 + Math.PI * 0.25 - Math.PI * 0.25;
+    b.scale.set(0.93, look.beard === "full" ? 1.3 : 1.1, look.beard === "stubble" ? 1.01 : 1.05); b.position.set(0, -0.004, 0.002); b.castShadow = true; g.add(b);
+  }
+  if (look.beard === "moustache" || look.beard === "full" || look.moustache) {
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.008, 0.04, 6, 12), fmat); m.rotation.z = Math.PI / 2; m.position.set(0, -0.035, 0.097); g.add(m);
+  }
+}
+function addSuit(j, look) {
+  const suit = SUIT[look.suit] || look.suit;
+  if (!suit) return;
+  const sm = clayMat(suit), shirt = clayMat("#F4F2EE");
+  // jacket over the chest and arms; the hands and head stay clay
+  j.chest.children.forEach((c) => { if (c.isMesh) c.material = sm; });
+  j.spine.children.forEach((c) => { if (c.isMesh) c.material = sm; });
+  [j.armL.sh, j.armR.sh, j.armL.el, j.armR.el].forEach((g) => g.children.forEach((c) => { if (c.isMesh && c.geometry.type === "CapsuleGeometry") c.material = sm; }));
+  [j.armL.sh.parent, j.armR.sh.parent].forEach((g) => g.children.forEach((c) => { if (c.isMesh && c.geometry.type === "SphereGeometry") c.material = sm; }));
+  if (look.trousers !== false) {
+    const tm = clayMat(SUIT[look.trousers] || suit);
+    j.hips.children.forEach((c) => { if (c.isMesh) c.material = tm; });
+    [j.legL.hip, j.legR.hip, j.legL.knee, j.legR.knee].forEach((g) => g.children.forEach((c) => { if (c.isMesh && c.geometry.type === "CapsuleGeometry") c.material = tm; }));
+  }
+  // the shirt's V at the collar, and the tie
+  const v = new THREE.Shape(); v.moveTo(-0.055, 0.36); v.lineTo(0.055, 0.36); v.lineTo(0, 0.2); v.closePath();
+  const vm = new THREE.Mesh(new THREE.ShapeGeometry(v), shirt); vm.position.z = 0.123; j.chest.add(vm);
+  if (look.tie && look.tie !== "none") {
+    const len = look.longTie ? 0.5 : 0.36;
+    const t = new THREE.Shape(); t.moveTo(-0.014, 0); t.lineTo(0.014, 0); t.lineTo(0.026, -len + 0.04); t.lineTo(0, -len); t.lineTo(-0.026, -len + 0.04); t.closePath();
+    const tm2 = glossMat(look.tie);
+    const tie = new THREE.Mesh(new THREE.ExtrudeGeometry(t, { depth: 0.008, bevelEnabled: false }), tm2); tie.position.set(0, 0.345, 0.122); tie.castShadow = true; j.chest.add(tie);
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 10), tm2); knot.scale.set(1.2, 1, 0.7); knot.position.set(0, 0.345, 0.128); j.chest.add(knot);
+  }
+}
+function applyLook(fig, look = {}) {
+  const j = fig.userData.joints;
+  // build: broad, slight or heavy changes the torso; height scales the whole figure
+  const b = { broad: [1.14, 1.08], heavy: [1.24, 1.22], slight: [0.9, 0.9] }[look.build];
+  if (b) { j.chest.scale.set(b[0], 1, b[1]); j.spine.children.forEach((c) => { if (c.isMesh) { c.scale.x *= b[0]; c.scale.z *= b[1]; } }); j.hips.children.forEach((c) => { if (c.isMesh) c.scale.z *= b[1]; }); }
+  if (look.height) fig.scale.multiplyScalar(Math.max(0.85, Math.min(1.12, +look.height)));
+  addHair(j.head, look);
+  addFace(j.head, look);
+  addSuit(j, look);
+}
+
 function buildFigure(opt = {}) {
   const mat = clayMat(opt.color || "clay");
   const root = new THREE.Group();
@@ -246,6 +337,9 @@ export async function prepare3d(spec, assets = {}, background = null) {
   // figures
   for (const [i, f] of (spec.figures || []).slice(0, 8).entries()) {
     const fig = buildFigure({ color: f.color });
+    // a saved look for this person, unless the scene gives one
+    const saved = assets.looks && f.label ? assets.looks[String(f.label).trim().toLowerCase()] : null;
+    applyLook(fig, { ...(saved || {}), ...(f.look || {}) });
     fig.position.set(+f.x || 0, 0, +f.z || 0);
     fig.rotation.y = rad(+f.facing || 0);
     fig.scale.setScalar(+f.scale || 1);
@@ -355,7 +449,7 @@ function cameraAt(r, t, dur) {
     const u = ease((t - m.when) / 1.4);
     let tg = base.target, d = base.dist;
     const obj = m.focus != null && m.focus !== "all" ? r.byId[m.focus] : null;
-    if (obj) { const bx = new THREE.Box3().expandByObject(obj); tg = bx.getCenter(new THREE.Vector3()); const s = bx.getSize(new THREE.Vector3()); d = Math.max(2.2, Math.max(s.y * 1.35, s.x / (W / H)) * 1.9 / (2 * Math.tan(rad(15)))); tg = tg.clone(); tg.y += s.y * 0.08; }
+    if (obj) { const bx = new THREE.Box3().expandByObject(obj); tg = bx.getCenter(new THREE.Vector3()); const s = bx.getSize(new THREE.Vector3()); d = Math.max(2.4, Math.max(s.y * 1.6, (s.x / (W / H)) * 1.6) / (2 * Math.tan(rad(15)))); tg = tg.clone(); tg.y += s.y * 0.06; }
     d /= Math.max(0.6, +m.zoom || 1);
     target = target.clone().lerp(tg, u); dist = dist + (d - dist) * u;
     if (m.orbit != null) yaw = yaw + rad(+m.orbit) * u;

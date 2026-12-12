@@ -37,7 +37,8 @@ function Label({ children, color }) {
 }
 const ghost = "min-h-[40px] px-3 rounded-lg border text-[13px] font-semibold hover:brightness-125 transition-all disabled:opacity-40";
 
-export default function VoiceoverPanel({ result, transcript, packageId, serverPkg, aiConfig, isSupervisor, onUpdatePackage, onUploadAudio, onUploadAsset, title }) {
+export default function VoiceoverPanel({ result, transcript, packageId, serverPkg, aiConfig, isSupervisor, onUpdatePackage, onUploadAudio, onUploadAsset, onSaveLook, title }) {
+  const looks = (aiConfig && aiConfig.peopleLooks) || {};
   // Screenshots and photos editors add to 3D animations: shown at once from
   // this browser, then saved with the package so everyone sees them.
   const [localAssets, setLocalAssets] = useState({});
@@ -259,7 +260,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
                   {[x.find, ...(x.extra || [])].filter(Boolean).map((q) => <a key={q} href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: TONE.vis.soft, color: TONE.vis.text }} className="rounded-lg px-2.5 py-1.5 text-xs hover:brightness-125">Find: {q}</a>)}
                 </div>
               </div>
-            ) : <MotionCard key={x.id} g={x} assets={assetsFor(x.id)} onAsset={(slot, file) => saveAsset(x.id, slot, file)} />)}
+            ) : <MotionCard key={x.id} g={x} assets={assetsFor(x.id)} onAsset={(slot, file) => saveAsset(x.id, slot, file)} looks={looks} onSaveLook={onSaveLook} />)}
           </div>
         )}
       </div>
@@ -321,7 +322,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
             <Chip kind="gfx">{gfxName(selGfx)}</Chip>
             <span style={{ color: COLORS.textMuted }} className="text-[13px]">Over {nameOf(sel)} · {clock(selGfx.at)} to {clock(selGfx.at + selGfx.seconds)}</span>
           </div>
-          <MotionCard g={selGfx} assets={assetsFor(selGfx.id)} onAsset={(slot, file) => saveAsset(selGfx.id, slot, file)} />
+          <MotionCard g={selGfx} assets={assetsFor(selGfx.id)} onAsset={(slot, file) => saveAsset(selGfx.id, slot, file)} looks={looks} onSaveLook={onSaveLook} />
         </div>
       )}
       {sel && !selGfx && (

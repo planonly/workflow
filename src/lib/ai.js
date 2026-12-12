@@ -1611,14 +1611,15 @@ Do not plan the visuals here. A second step designs the shots and animations for
 3D SCENES
 A 3D scene is a visual metaphor, built on a dark stage from faceless clay figures and props, lit in red and blue, with the camera moving through it. Use one or two in a video, where a metaphor says it faster than a chart: someone pulling another's strings, two sides in a tug of war, one person singled out in a spotlight while others look on, justice out of balance on a scale, a climb up stairs or onto a podium, someone stopped by a wall, how a story was reported as article cards tilted in space. Never use one for figures or facts that need numbers. A loaded metaphor (strings, a puppet) only when the source supports it.
   { "kind": "scene3d", "covers": "", "title": "a few words", "source": "",
-    "figures": [ { "id", "pose": "stand" | "walk" | "point" | "phone" | "armsUp" | "shrug" | "crossArms" | "pull" | "push" | "kneel" | "sit" | "podium" | "puppet" | "head_down" | "wave" | "fallen", "x": -3 to 3, "z": -2 to 2, "facing": degrees (0 faces the camera, 90 faces right, -90 faces left), "label": the name on the figure's tag, "color": "clay" | "red" | "blue", "walkTo": [x, z] to walk there, "cue" } ],
+    "figures": [ { "id", "pose": "stand" | "walk" | "point" | "phone" | "armsUp" | "shrug" | "crossArms" | "pull" | "push" | "kneel" | "sit" | "podium" | "puppet" | "head_down" | "wave" | "fallen", "x": -3 to 3, "z": -2 to 2, "facing": degrees (0 faces the camera, 90 faces right, -90 faces left), "label": the name on the figure's tag, "color": "clay" | "red" | "blue", "walkTo": [x, z] to walk there, "cue",
+      "look": { "hair": "swoop" | "short" | "sidepart" | "balding" | "bald" | "long" | "bun" | "ponytail" | "curly", "hairColor": "blond" | "dark" | "brown" | "grey" | "white" | "red", "beard": "stubble" | "short" | "full" | "moustache", "glasses": "dark" | "gold", "suit": "navy" | "charcoal" | "black" | "grey" | "blue" | "tan", "tie": "red" | "blue" | "none", "longTie": true, "build": "slight" | "broad" | "heavy", "height": 0.9 to 1.1 } } ],
     "props": [ { "id", "type": "frame" | "icon" | "box" | "podium" | "stairs" | "wall" | "ring" | "pillar" | "arrow" | "spotlight" | "scales" | "card" | "text" | "label", "x", "y", "z", "size", "color": "red" | "blue" | "clay" | "dark", "icon": a name from the icon list, "text": for text and label, "tip": scales only, degrees (positive tips the left pan down), "outlet", "headline", "deck", "date", "style": "light" | "blue" (cards), "float": true to bob gently, "cue" } ],
     "links": [ { "type": "strings" | "rope", "from": id, "to": id, "color" } ],
     "camera": [ { "cue", "focus": an id or "all", "zoom": 1 to 2, "orbit": degrees to swing around } ] }
   - The stage is about six metres wide; a figure is 1.75 m tall. A controller for strings (a frame or an icon) floats above the figure at y 2.8 to 3.2, and the strings run to its head, hands and knees. A rope runs between two figures' hands, facing each other.
   - Article cards: two or three, side by side at y about 1.2, tilted ("ry" ±10 to 20 degrees). The outlet and headline must be the real ones, word for word from the script or transcript; the editor can add a screenshot of the actual article, which replaces the card's face.
   - For depth, one or two icons can float near the camera (z about 1.5, high or low in the frame) — they blur, like objects close to a lens.
-  - A real person is a faceless clay figure with their name on its tag, never a likeness; the editor can add a photo, shown as a flat cut-out head.
+  - A real person is a clay figure with their name on its tag, made recognisable the way a caricature is: hair, suit and tie, glasses, beard, build — whatever they are known for. Use a saved look when there is one. Never a photographic likeness; the editor can add a photo, shown as a flat cut-out head.
   - One idea per scene, two to six objects. Cue each one as the narrator names it.
 
 FOR EACH CLIP
@@ -1684,7 +1685,7 @@ function checkVisuals(parsed, targets) {
 }
 
 // The second step: plan shots and animations for the finished script.
-export async function generateVisuals({ voiceover, transcript = "", title = "", apiKey, model, onStatus, signal }) {
+export async function generateVisuals({ voiceover, transcript = "", title = "", looks = {}, apiKey, model, onStatus, signal }) {
   const blocks = (voiceover.blocks || []);
   const targets = animationTargets(blocks);
   const script = blocks.map((b) => b.type === "vo"
@@ -1699,7 +1700,10 @@ ${script}
 
 HOW MANY: ${total} animations in all — at least the number given for each block. At least three in five of them are scenes you design (two or more elements each). Any place the narration names goes on a map the first time it matters.
 
-THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
+${Object.keys(looks || {}).length ? `SAVED LOOKS — when one of these people is a figure in a 3D scene, give it exactly this "look":
+${Object.entries(looks).map(([n, l]) => `${n}: ${JSON.stringify(l)}`).join("\n")}
+
+` : ""}THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
 ${String(transcript || "").slice(0, 60000)}`;
   const messages = [{ role: "user", content: user }];
   const status = (s) => onStatus && onStatus(s.phase === "writing" ? { ...s, field: "Designing the animations and shots…", labels: [] } : s);
@@ -1720,7 +1724,7 @@ ${String(transcript || "").slice(0, 60000)}`;
   return { byId: check.byId, total: check.total, scenes: check.scenes };
 }
 
-export async function generateVoiceover({ history = [], apiKey, model = "claude-sonnet-5", onStatus, signal, noSearch = false, transcript = "", title = "" }) {
+export async function generateVoiceover({ history = [], apiKey, model = "claude-sonnet-5", onStatus, signal, noSearch = false, transcript = "", title = "", looks = {} }) {
   const { parsed, text, truncated, searchCount, cacheInfo, stats } = await streamAndParse({
     system: SYSTEM_PROMPT, messages: history, model, apiKey,
     maxTokens: 64000, maxSearches: noSearch ? 0 : 6, onStatus, signal,
@@ -1735,7 +1739,7 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
     // script still stands and the editor sees the blocks without visuals.
     let visualsNote = "";
     try {
-      const vis = await generateVisuals({ voiceover: vo, transcript, title, apiKey, model, onStatus, signal });
+      const vis = await generateVisuals({ voiceover: vo, transcript, title, looks, apiKey, model, onStatus, signal });
       if (vis) vo.blocks = vo.blocks.map((b) => (b.type === "vo" && vis.byId[b.id] ? { ...b, graphics: vis.byId[b.id].graphics || [], shots: vis.byId[b.id].shots || [] } : b));
       else visualsNote = "The animations and shots couldn't be planned this time. Ask for them in the refine box, or generate again.";
     } catch (e) {

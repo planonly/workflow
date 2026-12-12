@@ -1489,6 +1489,15 @@ function WorkflowController({ user }) {
     });
   };
 
+  // A person's look for 3D figures (hair, suit, tie…), saved so every video draws them the same way.
+  const savePersonLook = (name, look) => {
+    if (!canManageUsers || !name) return;
+    const key = String(name).trim().toLowerCase();
+    setAiConfig((prev) => ({ ...prev, peopleLooks: { ...((prev && prev.peopleLooks) || {}), [key]: look } }));
+    aiConfigRef().set({ peopleLooks: { [key]: look } }, { merge: true })
+      .catch((err) => window.alert("Couldn't save that look: " + ((err && err.message) || "unknown error")));
+  };
+
   const saveAiConfig = (cfg) => {
     if (!canManageUsers) return;
     setAiConfig((prev) => ({ ...prev, ...cfg }));
@@ -2124,7 +2133,7 @@ function WorkflowController({ user }) {
           profiles={profiles} onCreateShortsTask={createShortsTask} onCreateScriptTask={createScriptTask}
           layoutPref={(profiles[user.uid] && profiles[user.uid].studioLayout) || "classic"} onSetLayoutPref={setStudioLayout}
           onSetVideoDone={setClipVideoDone}
-          onUpdatePackage={updateClipPackage} onUploadVoAudio={uploadVoAudio} onUploadAsset={uploadMotionAsset}
+          onUpdatePackage={updateClipPackage} onUploadVoAudio={uploadVoAudio} onUploadAsset={uploadMotionAsset} onSaveLook={canManageUsers ? savePersonLook : null}
           onStudioBeat={tracksTime ? dayApi.studioBeat : null}
         />
       ) : mode === "messages" ? (
