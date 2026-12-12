@@ -547,23 +547,56 @@ async function prepareStreet(spec, box) {
   const full = !box;
   const width = Math.round(full ? W : box.w), height = Math.round(full ? H : box.h);
   const pad = full ? { top: 280, left: 220, right: 220, bottom: 200 } : { top: 80, left: 80, right: 80, bottom: 80 };
-  const r = await renderStreetMap({ points: pts, width, height, pad, zoom: pts.length === 1 ? Number(spec.zoom) || 14.5 : null });
+  // zoomFrom: start wide (the world, the country, the state or the city) and fall to the street
+  const ZOOM_FROM = { world: 1.6, country: 3.4, state: 5.8, city: 10 };
+  const ladderFrom = ZOOM_FROM[spec.zoomFrom] != null ? ZOOM_FROM[spec.zoomFrom] : null;
+  const r = await renderStreetMap({ points: pts, width, height, pad, zoom: pts.length === 1 ? Number(spec.zoom) || 14.5 : null, ladderFrom });
   const ox = full ? 0 : box.x, oy = full ? 0 : box.y;
   const out = {
     street: true, img: r.img, imgAt: [ox, oy], imgSize: [width, height], region: "city", features: [], highlights: [], missing, estimated,
     path: () => () => {}, zc: full ? [W / 2, H / 2] : [box.x + box.w / 2, box.y + box.h / 2], box: box || null,
     points: pts.map((p, i) => ({ name: p.name, coords: [p.lon, p.lat], xy: [r.proj[i][0] + ox, r.proj[i][1] + oy] })),
     measure: spec.measure && pts.length >= 2 ? distance(pts[0], pts[1]) : null,
+    ladder: r.ladder && r.ladder.length ? r.ladder : null, finalZoom: r.zoom,
   };
   out.labels = placeLabels(out);
   return out;
 }
 
+// How long the fall from wide to street takes, and where in it we are.
+function zoomWindow(prep, dur) {
+  if (!prep.ladder) return null;
+  const start = 0.3, len = Math.max(2.6, Math.min(6, dur * 0.5));
+  return { start, end: start + len, z0: prep.ladder[0].z, z1: prep.finalZoom };
+}
+// Draw the map at a zoom between two rendered levels: the wider one scaled up
+// to fill the frame, the sharper one blended in over the middle.
+function drawLadder(ctx, prep, z) {
+  const levels = [...prep.ladder, { z: prep.finalZoom, img: prep.img }];
+  let i = 0;
+  while (i < levels.length - 2 && levels[i + 1].z <= z) i++;
+  const [ix, iy] = prep.imgAt, [iw, ih] = prep.imgSize, cx = ix + iw / 2, cy = iy + ih / 2;
+  const draw = (lv, alpha) => {
+    const k = Math.pow(2, z - lv.z);
+    ctx.save(); ctx.globalAlpha = alpha;
+    ctx.beginPath(); ctx.rect(ix, iy, iw, ih); ctx.clip();
+    ctx.drawImage(lv.img, cx - (iw * k) / 2, cy - (ih * k) / 2, iw * k, ih * k);
+    ctx.restore();
+  };
+  draw(levels[i], 1);
+  const next = levels[i + 1];
+  const f = Math.max(0, Math.min(1, (z - levels[i].z) / (next.z - levels[i].z)));
+  if (f > 0) draw(next, f * f * (3 - 2 * f));
+}
+
 // The map itself — land, highlights, arrow or route, markers and labels —
 // filling either the whole screen or a box inside a scene.
-function mapLayer(ctx, spec, t, dur, prep) {
+function mapLayer(ctx, spec, t0, dur, prep) {
+  const zw = prep.street ? zoomWindow(prep, dur) : null;
+  // pins, labels and lines wait until the camera has arrived
+  const t = zw ? t0 - zw.end + 0.2 : t0;
   const [zx, zy] = prep.zc;
-  const zoom = 1 + 0.05 * easeInOut(t / Math.max(1, dur));
+  const zoom = 1 + 0.05 * easeInOut(Math.max(0, t) / Math.max(1, dur));
   const toScreen = ([x, y]) => [(x - zx) * zoom + zx, (y - zy) * zoom + zy];
   // light under the places the story is about
   if (prep.street) prep.points.forEach((pt, i) => { const [x, y] = toScreen(pt.xy); glow(ctx, x, y, 240, T.glows[i % 2 === 0 ? 0 : 1], easeOut(step(t, 0.9 + i * 0.3, 1.0)) * 0.7, 0.8); });
@@ -574,11 +607,14 @@ function mapLayer(ctx, spec, t, dur, prep) {
   });
   ctx.save();
   ctx.translate(zx, zy); ctx.scale(zoom, zoom); ctx.translate(-zx, -zy);
-  ctx.globalAlpha = easeOut(step(t, 0, 0.8));
+  ctx.globalAlpha = easeOut(step(t0, 0, 0.8));
   if (prep.street) {
     // the street map, fading into the background at its edges
     const [ix, iy] = prep.imgAt, [iw, ih] = prep.imgSize;
-    ctx.drawImage(prep.img, ix, iy, iw, ih);
+    if (zw && t0 < zw.end) {
+      const u = easeInOut(Math.max(0, (t0 - zw.start) / (zw.end - zw.start)));
+      drawLadder(ctx, prep, zw.z0 + (zw.z1 - zw.z0) * u);
+    } else ctx.drawImage(prep.img, ix, iy, iw, ih);
     const vg = ctx.createRadialGradient(ix + iw / 2, iy + ih / 2, Math.min(iw, ih) * 0.4, ix + iw / 2, iy + ih / 2, Math.max(iw, ih) * 0.66);
     vg.addColorStop(0, "rgba(11,10,13,0)"); vg.addColorStop(1, "rgba(11,10,13,0.7)");
     ctx.fillStyle = vg; ctx.fillRect(ix, iy, iw, ih);

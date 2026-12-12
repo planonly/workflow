@@ -77,7 +77,7 @@ const lib = () => (libLoading = libLoading || import("maplibre-gl").then((m) => 
 // Render the map for these places into an image the size of the frame (or of
 // a scene's box), with the places inside `pad`. Resolves to
 // { img, project(lon, lat) -> [x, y] } in that image's pixels, or null.
-export async function renderStreetMap({ points = [], width, height, pad, zoom, bounds, maxZoom = 15.5, geoms = [], also = [] }) {
+export async function renderStreetMap({ points = [], width, height, pad, zoom, bounds, maxZoom = 15.5, geoms = [], also = [], ladderFrom = null }) {
   const maplibregl = await lib();
   const div = document.createElement("div");
   Object.assign(div.style, { position: "fixed", left: "-20000px", top: "0", width: `${width}px`, height: `${height}px`, pointerEvents: "none" });
@@ -112,7 +112,19 @@ export async function renderStreetMap({ points = [], width, height, pad, zoom, b
       return polys.flatMap((poly) => poly.map((ring) => ring.map(([lo, la]) => project(lo, la))));
     });
     const alsoProj = also.map(([lo, la]) => project(lo, la));
-    return { img, proj, rings, alsoProj, zoom: map.getZoom() };
+    // the zoom ladder: the same spot at wider zooms, for a fall from country to street
+    const ladder = [];
+    if (ladderFrom != null) {
+      const c = map.getCenter(), zEnd = map.getZoom();
+      for (let z = ladderFrom; z < zEnd - 0.25; z += 1) {
+        map.jumpTo({ center: c, zoom: z });
+        await new Promise((resolve) => { const tm = setTimeout(resolve, 15000); map.once("idle", () => { clearTimeout(tm); resolve(); }); });
+        const im = document.createElement("canvas"); im.width = width; im.height = height;
+        im.getContext("2d").drawImage(map.getCanvas(), 0, 0, width, height);
+        ladder.push({ z, img: im });
+      }
+    }
+    return { img, proj, rings, alsoProj, zoom: map.getZoom(), ladder, finalZoom: ladder.length ? null : map.getZoom() };
   } finally {
     map.remove(); div.remove();
   }
