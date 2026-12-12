@@ -43,7 +43,12 @@ function clayTexture() {
   clayBump = new THREE.CanvasTexture(c); clayBump.wrapS = clayBump.wrapT = THREE.RepeatWrapping; clayBump.repeat.set(3, 3);
   return clayBump;
 }
-const clayMat = (c = CLAY) => new THREE.MeshPhysicalMaterial({ color: colorOf(c), roughness: 0.62, metalness: 0, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffffff), clearcoat: 0.06, clearcoatRoughness: 0.6, bumpMap: clayTexture(), bumpScale: 0.3 });
+const clayMat = (c = CLAY) => new THREE.MeshPhysicalMaterial({ color: colorOf(c), roughness: 0.62, metalness: 0, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffffff), clearcoat: 0.06, clearcoatRoughness: 0.6, bumpMap: clayTexture(), bumpScale: 0.15 });
+const metalMat = (c = "#2A272D", rough = 0.32) => new THREE.MeshPhysicalMaterial({ color: colorOf(c), roughness: rough, metalness: 0.85, clearcoat: 0.3 });
+const woodMat = (c = "#7A2E1C") => new THREE.MeshPhysicalMaterial({ color: colorOf(c), roughness: 0.42, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.25, bumpMap: clayTexture(), bumpScale: 0.15 });
+const darkMat = (c = "#141216") => new THREE.MeshPhysicalMaterial({ color: colorOf(c), roughness: 0.45, metalness: 0.1, clearcoat: 0.2 });
+const glowMat = (c) => new THREE.MeshBasicMaterial({ color: colorOf(c), toneMapped: false });
+const WOOD = { red: "#7A2E1C", wood: "#6A3A22", dark: "#2A1A14", light: "#A0704A" };
 // coloured pieces are glazed: glossy, with a touch of glow so bloom catches them
 const glossMat = (c) => new THREE.MeshPhysicalMaterial({ color: colorOf(c), roughness: 0.22, metalness: 0.05, clearcoat: 0.8, clearcoatRoughness: 0.15, emissive: colorOf(c), emissiveIntensity: 0.22 });
 
@@ -318,6 +323,196 @@ function loadImage(url) {
   return new Promise((resolve) => { if (!url) return resolve(null); const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => resolve(im); im.onerror = () => resolve(null); im.src = url; });
 }
 
+// ---------- set pieces ----------
+const mesh = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m; };
+const rod = (r, h, mat, x = 0, y = 0, z = 0) => mesh(new THREE.CylinderGeometry(r, r, h, 12), mat, x, y + h / 2, z);
+// A cluster of press microphones on short stands, heads angled toward whoever is behind them (−z).
+function micCluster(n = 5, h = 0.34, flags = ["red", "dark", "blue", "red", "white", "dark"]) {
+  const g = new THREE.Group(), black = metalMat("#18161A", 0.28);
+  for (let k = 0; k < n; k++) {
+    const u = n === 1 ? 0 : k / (n - 1) - 0.5, x = u * 0.42, z = Math.abs(u) * 0.08, hh = h * (0.85 + 0.3 * ((k * 37) % 7) / 7);
+    const arm = new THREE.Group(); arm.position.set(x, 0, z); g.add(arm);
+    arm.add(rod(0.006, hh, black));
+    const head = new THREE.Group(); head.position.y = hh; head.rotation.x = rad(-28); head.rotation.z = rad(-u * 30); arm.add(head);
+    const body = mesh(new THREE.CapsuleGeometry(0.022, 0.12, 6, 16), black); body.position.y = 0.06; head.add(body);
+    const grill = mesh(new THREE.SphereGeometry(0.03, 20, 14), metalMat("#3A363E", 0.55)); grill.position.y = 0.14; head.add(grill);
+    const flag = mesh(new RoundedBoxGeometry(0.075, 0.065, 0.075, 2, 0.008), glossMat(flags[k % flags.length])); flag.position.y = 0.075; head.add(flag);
+  }
+  const base = mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.03, 24), black, 0, 0.015, 0); g.add(base);
+  return g;
+}
+function lectern(col = "red", seal = false) {
+  const g = new THREE.Group(), w = woodMat(WOOD[col] || colorOf(col));
+  const body = mesh(new RoundedBoxGeometry(0.8, 1.02, 0.45, 3, 0.02), w, 0, 0.51, 0); g.add(body);
+  // the slanted reading top
+  const top = mesh(new RoundedBoxGeometry(0.9, 0.05, 0.56, 3, 0.015), w, 0, 1.08, 0.01); top.rotation.x = rad(-12); g.add(top);
+  // a recessed panel on the front and a plinth
+  g.add(mesh(new RoundedBoxGeometry(0.62, 0.7, 0.02, 2, 0.01), woodMat(new THREE.Color(colorOf(WOOD[col] || col)).multiplyScalar(0.7)), 0, 0.55, 0.228));
+  g.add(mesh(new RoundedBoxGeometry(0.9, 0.06, 0.55, 2, 0.015), darkMat(), 0, 0.03, 0));
+  if (seal) { const ring = mesh(new THREE.TorusGeometry(0.13, 0.012, 12, 48), metalMat("#C8A25A", 0.3), 0, 0.62, 0.245); g.add(ring); g.add(mesh(new THREE.CircleGeometry(0.12, 40), metalMat("#9C7C3E", 0.5), 0, 0.62, 0.242)); }
+  g.userData.top = 1.1;
+  return g;
+}
+function desk(col = "wood", w = 1.6) {
+  const g = new THREE.Group(), m = woodMat(WOOD[col] || colorOf(col));
+  g.add(mesh(new RoundedBoxGeometry(w, 0.05, 0.8, 3, 0.012), m, 0, 0.76, 0));
+  [-1, 1].forEach((s) => g.add(mesh(new RoundedBoxGeometry(0.05, 0.74, 0.76, 2, 0.01), m, s * (w / 2 - 0.05), 0.37, 0)));
+  g.add(mesh(new RoundedBoxGeometry(w - 0.12, 0.45, 0.03, 2, 0.01), m, 0, 0.5, 0.36));
+  g.userData.top = 0.79;
+  return g;
+}
+function chair() {
+  const g = new THREE.Group(), m = darkMat("#1E1B20"), leg = metalMat("#3A363E");
+  g.add(mesh(new RoundedBoxGeometry(0.5, 0.08, 0.48, 3, 0.03), m, 0, 0.48, 0));
+  const back = mesh(new RoundedBoxGeometry(0.48, 0.62, 0.07, 3, 0.03), m, 0, 0.84, -0.22); back.rotation.x = rad(-8); g.add(back);
+  g.add(rod(0.025, 0.42, leg)); for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2, f = mesh(new THREE.BoxGeometry(0.3, 0.025, 0.04), leg, Math.cos(a) * 0.15, 0.02, Math.sin(a) * 0.15); f.rotation.y = -a; g.add(f); }
+  return g;
+}
+function flagTexture(kind, col) {
+  const c = document.createElement("canvas"); c.width = 380; c.height = 200; const g = c.getContext("2d");
+  if (kind === "us") {
+    for (let k = 0; k < 13; k++) { g.fillStyle = k % 2 ? "#F2EFEA" : "#B22234"; g.fillRect(0, (k * 200) / 13, 380, 200 / 13 + 1); }
+    g.fillStyle = "#3C3B6E"; g.fillRect(0, 0, 152, (200 * 7) / 13);
+    g.fillStyle = "#F2EFEA"; for (let r = 0; r < 9; r++) for (let q = 0; q < (r % 2 ? 5 : 6); q++) { g.beginPath(); g.arc(13 + q * 25 + (r % 2 ? 12 : 0), 9 + r * 11.7, 2.6, 0, Math.PI * 2); g.fill(); }
+  } else { g.fillStyle = colorOf(col || "blue"); g.fillRect(0, 0, 380, 200); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function flag(kind = "us", col) {
+  const g = new THREE.Group(), gold = metalMat("#C8A25A", 0.3);
+  g.add(rod(0.018, 2.5, metalMat("#8A7A5A", 0.35)));
+  g.add(mesh(new THREE.SphereGeometry(0.04, 16, 12), gold, 0, 2.53, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.06, 24), darkMat(), 0, 0.03, 0));
+  const geo = new THREE.PlaneGeometry(0.95, 0.5, 24, 8);
+  const cloth = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ map: flagTexture(kind, col), roughness: 0.7, sheen: 0.8, sheenColor: new THREE.Color(0xffffff), side: THREE.DoubleSide }));
+  cloth.position.set(0.49, 2.2, 0); cloth.castShadow = true; g.add(cloth);
+  // the cloth hangs in folds and moves a little
+  cloth.userData.base = Float32Array.from(geo.attributes.position.array);
+  g.userData.cloth = cloth;
+  return g;
+}
+function waveFlag(cloth, t) {
+  const pos = cloth.geometry.attributes.position, b = cloth.userData.base;
+  for (let i = 0; i < pos.count; i++) { const x = b[i * 3] + 0.475, y = b[i * 3 + 1]; pos.array[i * 3 + 2] = Math.sin(x * 9 - t * 2.2 + y * 2) * 0.05 * x + Math.sin(x * 4 - t * 1.3) * 0.03 * x; pos.array[i * 3 + 1] = y - x * x * 0.12; }
+  pos.needsUpdate = true; cloth.geometry.computeVertexNormals();
+}
+let tallyN = 0;
+function tvCamera(tally = true) {
+  const g = new THREE.Group(), black = darkMat("#121014"), metal = metalMat("#2E2B31");
+  // tripod
+  for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2 + 0.5, l = mesh(new THREE.CylinderGeometry(0.014, 0.018, 1.42, 8), metal); l.position.set(Math.cos(a) * 0.24, 0.68, Math.sin(a) * 0.24); l.rotation.set(Math.sin(a) * 0.36, 0, -Math.cos(a) * 0.36); g.add(l); }
+  g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.1, 16), metal, 0, 1.38, 0));
+  const head = new THREE.Group(); head.position.y = 1.5; g.add(head);
+  head.add(mesh(new RoundedBoxGeometry(0.24, 0.26, 0.5, 3, 0.03), black, 0, 0.04, 0));
+  const lens = mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.34, 24), black, 0, 0.02, 0.38); lens.rotation.x = Math.PI / 2; head.add(lens);
+  const glass = mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.01, 24), new THREE.MeshPhysicalMaterial({ color: 0x0a0d18, metalness: 0.9, roughness: 0.05, clearcoat: 1 }), 0, 0.02, 0.555); glass.rotation.x = Math.PI / 2; head.add(glass);
+  head.add(mesh(new RoundedBoxGeometry(0.16, 0.12, 0.14, 2, 0.02), black, 0.0, 0.22, -0.12));
+  const handle = mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.6, 8), metal, -0.08, -0.05, -0.5); handle.rotation.x = rad(70); head.add(handle);
+  if (tally) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.014, 10, 8), glowMat(tallyN++ % 3 ? "#FF3A2A" : "#3CFF6A")); l.position.set(0.09, 0.19, 0.2); head.add(l); }
+  return g;
+}
+function gavel() {
+  const g = new THREE.Group(), w = woodMat("#4A2A18");
+  g.add(mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.03, 32), w, 0, 0.015, 0));
+  const hd = mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.14, 20), w, 0, 0.07, 0); hd.rotation.z = Math.PI / 2; g.add(hd);
+  const hn = mesh(new THREE.CylinderGeometry(0.01, 0.012, 0.26, 10), w, 0, 0.07, 0.13); hn.rotation.x = Math.PI / 2; g.add(hn);
+  g.position.y = 0; return g;
+}
+
+// ---------- sets ----------
+// The room around the action: built behind and beside it, never framed by the
+// camera, mostly in shadow, with small practical lights that the lens turns
+// into soft discs. "studio" is the plain lit sweep; the rest go dark and moody.
+function bokehTexture() {
+  const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d");
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 62);
+  gr.addColorStop(0, "rgba(255,255,255,0.42)"); gr.addColorStop(0.62, "rgba(255,255,255,0.5)"); gr.addColorStop(0.8, "rgba(255,255,255,0.62)"); gr.addColorStop(0.9, "rgba(255,255,255,0.3)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = gr; g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fill();
+  return new THREE.CanvasTexture(c);
+}
+function buildSet(scene, set, { aim, span, back, rnd }) {
+  const lightsOut = [], bokeh = [], flags = [];
+  const add = (o) => { scene.add(o); return o; };
+  const disc = (x, y, z, color, size = 0.22, opacity = 0.8) => bokeh.push({ x, y, z, color, size, opacity });
+  const practical = (color, intensity, x, y, z, dist = 6) => { const l = new THREE.PointLight(color, intensity, dist, 2); l.position.set(x, y, z); lightsOut.push(l); scene.add(l); return l; };
+  const side = Math.max(2.4, span * 0.75);
+  switch (set) {
+    case "press": {
+      // a row of TV cameras on tripods behind and to the sides, and the room's lights out of focus
+      const spots = [[-1.7, -1.9, 20], [1.8, -2.1, -20], [-3.0, -1.3, 35], [3.1, -1.4, -35], [-0.9, -3.4, 5], [1.1, -3.6, -5]];
+      spots.forEach(([x, z, r]) => { const c = tvCamera(); c.position.set(aim.x + x, 0, aim.z + z); c.rotation.y = rad(180 + r); add(c); });
+      for (let k = 0; k < 16; k++) disc(aim.x + (rnd() - 0.5) * span * 3, 1.0 + rnd() * 2.6, back + 0.4 + rnd() * 1.5, ["#FFB46A", "#FFD9A8", "#FF3A2A", "#3CFF6A", "#FFB46A"][k % 5], 0.07 + rnd() * 0.12, 0.5 + rnd() * 0.3);
+      practical(0xffa860, 3, aim.x - side - 1, 2.2, back + 1);
+      practical(0xffa860, 3, aim.x + side + 1, 2.2, back + 1);
+      break;
+    }
+    case "court": {
+      // wood panelling, the judge's bench, flags and a seal
+      const wood = woodMat("#3A2216");
+      for (let k = -9; k <= 9; k++) add(mesh(new RoundedBoxGeometry(0.9, 4.2, 0.12, 2, 0.02), wood, aim.x + k * 0.95, 2.1, back + 0.3));
+      add(mesh(new RoundedBoxGeometry(span * 1.6 + 2, 0.12, 0.2, 2, 0.02), woodMat("#2A170F"), aim.x, 1.0, back + 0.42));
+      const bench = add(mesh(new RoundedBoxGeometry(Math.min(5, span + 2), 1.25, 0.9, 3, 0.03), woodMat("#4A2A18"), aim.x, 0.62, back + 1.2));
+      bench.add(mesh(new RoundedBoxGeometry(Math.min(5, span + 2) + 0.15, 0.06, 1.0, 2, 0.02), woodMat("#5A3420"), 0, 0.64, 0));
+      [-1, 1].forEach((sd) => { const f = flag(sd < 0 ? "us" : "solid", "#1F2C5E"); f.position.set(aim.x + sd * (Math.min(5, span + 2) / 2 + 0.6), 0, back + 1.0); add(f); flags.push(f.userData.cloth); });
+      add(mesh(new THREE.TorusGeometry(0.55, 0.05, 16, 64), metalMat("#C8A25A", 0.3), aim.x, 2.9, back + 0.42));
+      add(mesh(new THREE.CircleGeometry(0.52, 64), metalMat("#5A4520", 0.5), aim.x, 2.9, back + 0.4));
+      [-1, 1].forEach((sd) => { practical(0xffb070, 5, aim.x + sd * 3.2, 2.6, back + 0.8, 5); disc(aim.x + sd * 3.2, 2.6, back + 0.6, "#FFB46A", 0.28, 0.9); });
+      break;
+    }
+    case "office": {
+      // a window of lit blinds on the back wall, a bookshelf, a lamp
+      const win = new THREE.Group(); win.position.set(aim.x - span * 0.3, 1.0, back + 0.35); add(win);
+      for (let k = 0; k < 18; k++) win.add(new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.06), glowMat("#36405E")).translateY(k * 0.11));
+      win.add(mesh(new RoundedBoxGeometry(2.4, 0.08, 0.08, 2, 0.02), darkMat(), 0, -0.06, 0.02));
+      practical(0x8aa0ff, 5, aim.x - span * 0.3, 2, back + 1.5, 7);
+      const shelf = new THREE.Group(); shelf.position.set(aim.x + span * 0.5 + 0.6, 0, back + 0.5); add(shelf);
+      shelf.add(mesh(new RoundedBoxGeometry(1.4, 2.2, 0.4, 2, 0.02), woodMat("#2A1A14"), 0, 1.1, 0));
+      for (let r = 0; r < 4; r++) for (let k = 0; k < 9; k++) { const h = 0.22 + rnd() * 0.08; shelf.add(mesh(new THREE.BoxGeometry(0.1, h, 0.26), clayMat(["#5A2A22", "#26304A", "#3A3428", "#6A6458"][(k + r) % 4]), -0.55 + k * 0.135, 0.28 + r * 0.5 + h / 2, 0.06)); }
+      const lamp = new THREE.Group(); lamp.position.set(aim.x - side - 0.6, 0, aim.z - 1.2); add(lamp);
+      lamp.add(rod(0.015, 1.55, metalMat("#2E2B31"))); lamp.add(mesh(new THREE.CylinderGeometry(0.12, 0.2, 0.25, 24, 1, true), new THREE.MeshPhysicalMaterial({ color: 0xffe1b0, emissive: 0xffb060, emissiveIntensity: 0.8, side: THREE.DoubleSide, roughness: 0.8 }), 0, 1.6, 0));
+      practical(0xffb060, 4, lamp.position.x, 1.5, lamp.position.z, 4);
+      for (let k = 0; k < 4; k++) disc(aim.x + (rnd() - 0.5) * span * 3, 1.4 + rnd() * 1.6, back + 0.6, k % 2 ? "#FFC890" : "#9FB2FF", 0.1 + rnd() * 0.08, 0.35);
+      break;
+    }
+    case "street": {
+      // night: building fronts with lit windows, street lamps
+      for (let k = -4; k <= 4; k++) {
+        const w = 1.6 + rnd() * 1.2, h = 3 + rnd() * 4, x = aim.x + k * 2.2;
+        const b = add(mesh(new THREE.BoxGeometry(w, h, 1), darkMat("#0F0D12"), x, h / 2, back - 0.2 - rnd() * 1.5));
+        for (let r = 0; r < Math.floor(h / 0.7); r++) for (let q = 0; q < Math.floor(w / 0.5); q++) if (rnd() > 0.62) b.add(new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.3), glowMat(rnd() > 0.3 ? "#FFC27A" : "#B8C8FF")).translateX(-w / 2 + 0.3 + q * 0.5).translateY(-h / 2 + 0.6 + r * 0.7).translateZ(0.51));
+      }
+      [-1, 1].forEach((sd) => { const x = aim.x + sd * (side + 0.8), z = aim.z - 1; const pole = rod(0.04, 3.4, metalMat("#1E1C20"), x, 0, z); add(pole); add(mesh(new THREE.SphereGeometry(0.1, 16, 12), glowMat("#FFC27A"), x, 3.45, z)); practical(0xffb060, 14, x, 3.3, z, 7); disc(x, 3.45, z, "#FFC27A", 0.4, 0.5); });
+      for (let k = 0; k < 10; k++) disc(aim.x + (rnd() - 0.5) * span * 4, 0.8 + rnd() * 2.5, back - 1, ["#FF3A2A", "#3CFF6A", "#FFC27A", "#FFFFFF"][k % 4], 0.1 + rnd() * 0.15, 0.6);
+      break;
+    }
+    case "rally": {
+      // the backs of a crowd in the foreground, either side of a gap, and stage lights staring into the lens
+      const crowdMat = darkMat("#0E0C10");
+      const front = aim.z + 2.2;
+      for (let r = 0; r < 3; r++) for (let k = 0; k < 18; k++) {
+        const x = aim.x + (k - 8.5) * 0.46 + (rnd() - 0.5) * 0.18 + (r % 2) * 0.23;
+        if (Math.abs(x - aim.x) < 0.9 + r * 0.25) continue;
+        const z = front + r * 0.55, h = 1.25 + rnd() * 0.2 - r * 0.08;
+        const sh = add(mesh(new THREE.SphereGeometry(0.24, 16, 10), crowdMat, x, h - 0.32, z)); sh.scale.set(1, 0.55, 0.6);
+        add(mesh(new THREE.CylinderGeometry(0.2, 0.22, h - 0.4, 12), crowdMat, x, (h - 0.4) / 2, z));
+        add(mesh(new THREE.SphereGeometry(0.105, 14, 10), crowdMat, x, h - 0.1, z));
+        if (rnd() > 0.85) { const sign = add(mesh(new THREE.BoxGeometry(0.46, 0.3, 0.02), clayMat(rnd() > 0.5 ? RED : BLUE), x, h + 0.35, z)); sign.add(rod(0.01, 0.4, darkMat(), 0, -0.56, 0)); }
+      }
+      // a dark backdrop with a truss of lights
+      add(mesh(new THREE.BoxGeometry(span * 3 + 4, 0.12, 0.12), metalMat("#1E1C20"), aim.x, 4.3, back + 0.5));
+      for (let k = 0; k < 9; k++) { const x = aim.x + (k - 4) * 1.1; add(mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.22, 16), darkMat(), x, 4.15, back + 0.6)); disc(x, 4.05, back + 0.75, k % 3 === 1 ? "#9FB2FF" : "#FFF2DD", 0.32, 0.9); }
+      [-1, 1].forEach((sd) => practical(sd < 0 ? RED : BLUE, 8, aim.x + sd * 2.5, 3, back + 1, 6));
+      break;
+    }
+    default:
+  }
+  // the soft discs of out-of-focus lights
+  if (bokeh.length) {
+    const tex = bokehTexture();
+    bokeh.forEach((b) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: b.color, transparent: true, opacity: b.opacity * 0.6, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false })); sp.position.set(b.x, b.y, b.z); sp.scale.setScalar(b.size); scene.add(sp); });
+  }
+  return { flags };
+}
+
 // ---------- the scene ----------
 export async function prepare3d(spec, assets = {}, background = null) {
   const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
@@ -335,7 +530,7 @@ export async function prepare3d(spec, assets = {}, background = null) {
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = envTex; scene.environmentIntensity = 0.22;
   pmrem.dispose();
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x120c10, 0.18));
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x120c10, 0.18); scene.add(hemi);
   // lights are placed once the scene's extent is known (below)
   const lights = new THREE.Group(); scene.add(lights);
 
@@ -396,6 +591,13 @@ export async function prepare3d(spec, assets = {}, background = null) {
         obj.rotation.set(rad(p.rx != null ? p.rx : -6), rad(p.ry != null ? p.ry : (i % 2 ? -18 : 18)), rad(p.rz != null ? p.rz : (i % 2 ? 3 : -3)));
         break;
       }
+      case "mics": case "microphones": obj = micCluster(Math.max(1, Math.min(8, +p.count || 5)), p.on ? 0.3 : 1.3); break;
+      case "lectern": obj = lectern(p.color || "red", !!p.seal); break;
+      case "desk": obj = desk(p.color || "wood", p.w || 1.6); break;
+      case "chair": obj = chair(); break;
+      case "flag": obj = flag(p.flag || (p.color ? "solid" : "us"), p.color); break;
+      case "tvcamera": case "camera": obj = tvCamera(); break;
+      case "gavel": obj = gavel(); break;
       case "scales": {
         obj = new THREE.Group();
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.06, 1.6, 24), clayMat("clay")); post.position.y = 0.8; post.castShadow = true; obj.add(post);
@@ -410,6 +612,9 @@ export async function prepare3d(spec, assets = {}, background = null) {
     }
     if (!obj) continue;
     obj.position.x += +p.x || 0; obj.position.y += +p.y || 0; obj.position.z += +p.z || 0;
+    // "on": stand this prop on top of another (microphones on a lectern, a gavel on a desk)
+    const under = p.on && byId[p.on];
+    if (under) { const ub = new THREE.Box3().expandByObject(under); obj.position.x = (p.x != null ? +p.x : (ub.min.x + ub.max.x) / 2); obj.position.z = (p.z != null ? +p.z : (ub.min.z + ub.max.z) / 2 + (p.type === "mics" || p.type === "microphones" ? 0.12 : 0)); obj.position.y = (under.userData.top != null ? under.position.y + under.userData.top : ub.max.y) + (+p.y || 0); }
     if (p.rotate != null && p.type !== "card") obj.rotation.y = rad(+p.rotate);
     obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(obj);
@@ -438,12 +643,18 @@ export async function prepare3d(spec, assets = {}, background = null) {
   const fit = Math.max(size.y * 1.42, (size.x / (W / H)) * 1.4, 2.2);
   const dist = fit / (2 * Math.tan(rad(FOV / 2)));
   centre.y += size.y * 0.06;
-  const base = { target: centre.clone(), dist: dist * 1.05, yaw: rad(spec.yaw != null ? spec.yaw : 18), pitch: rad(spec.pitch != null ? spec.pitch : 8) };
+  const base = { target: centre.clone(), dist: dist * 1.05, yaw: rad(spec.yaw != null ? spec.yaw : spec.set && spec.set !== "studio" ? 6 : 18), pitch: rad(spec.pitch != null ? spec.pitch : spec.set && spec.set !== "studio" ? 4 : 8) };
 
   // ---------- the stage ----------
-  // A seamless studio sweep: floor curving up into a back wall, the way a
-  // product shoot is lit, so the scene sits somewhere instead of on a void.
-  const back = box.min.z - 2.6, rCurve = 2.4, wide = 60;
+  // "studio" is a lit sweep in red and blue. Any other set ("press", "court",
+  // "office", "street", "rally", "dark") is a dark room lit by one hard light
+  // from above, the way a documentary reconstruction is shot.
+  const SETS = ["studio", "press", "court", "office", "street", "rally", "dark"];
+  const set = SETS.includes(spec.set) ? spec.set : "studio";
+  const mood = spec.light === "studio" || spec.light === "spot" ? spec.light : set === "studio" ? "studio" : "spot";
+  const dark = mood === "spot";
+  if (dark) { scene.environmentIntensity = 0.05; scene.fog = new THREE.FogExp2(0x060507, 0.05); hemi.intensity = 0.02; renderer.toneMappingExposure = 0.85; }
+  const back = box.min.z - (set === "studio" || set === "dark" ? 2.6 : 3.6), rCurve = 2.4, wide = 60;
   // the profile in (z, y): floor toward the camera, a quarter curve, then the wall
   const prof = [[18, 0]];
   for (let k = 0; k <= 24; k++) { const a = (k / 24) * (Math.PI / 2); prof.push([back + rCurve - Math.sin(a) * rCurve, rCurve - Math.cos(a) * rCurve]); }
@@ -452,43 +663,63 @@ export async function prepare3d(spec, assets = {}, background = null) {
   prof.forEach(([z, y], k) => { vtx.push(-wide / 2, y, z, wide / 2, y, z); uvs.push(0, k / prof.length, 1, k / prof.length); });
   for (let k = 0; k < prof.length - 1; k++) { const i0 = k * 2; idx.push(i0, i0 + 2, i0 + 1, i0 + 1, i0 + 2, i0 + 3); }
   const cgeo = new THREE.BufferGeometry(); cgeo.setAttribute("position", new THREE.Float32BufferAttribute(vtx, 3)); cgeo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2)); cgeo.setIndex(idx); cgeo.computeVertexNormals();
-  const cyc = new THREE.Mesh(cgeo, new THREE.MeshPhysicalMaterial({ color: 0x18141b, roughness: 0.58, metalness: 0, clearcoat: 0.25, clearcoatRoughness: 0.45, side: THREE.DoubleSide }));
+  const cyc = new THREE.Mesh(cgeo, new THREE.MeshPhysicalMaterial({ color: dark ? 0x0d0b0f : 0x18141b, roughness: set === "street" ? 0.25 : 0.58, metalness: 0, clearcoat: set === "street" ? 0.8 : 0.25, clearcoatRoughness: 0.45, side: THREE.DoubleSide }));
   cyc.receiveShadow = true; scene.add(cyc);
-  // a faint ring on the floor under the action, like a stage mark
-  const mark = new THREE.Mesh(new THREE.RingGeometry(Math.max(1.4, size.x * 0.55), Math.max(1.42, size.x * 0.55) + 0.012, 128), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, depthWrite: false }));
-  mark.rotation.x = -Math.PI / 2; mark.position.set(centre.x, 0.003, (box.min.z + box.max.z) / 2); scene.add(mark);
+  if (!dark) {
+    // a faint ring on the floor under the action, like a stage mark
+    const mark = new THREE.Mesh(new THREE.RingGeometry(Math.max(1.4, size.x * 0.55), Math.max(1.42, size.x * 0.55) + 0.012, 128), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, depthWrite: false }));
+    mark.rotation.x = -Math.PI / 2; mark.position.set(centre.x, 0.003, (box.min.z + box.max.z) / 2); scene.add(mark);
+  }
 
   // ---------- light ----------
   const aim = new THREE.Vector3(centre.x, Math.min(1.1, centre.y), (box.min.z + box.max.z) / 2);
-  const spot = (color, intensity, pos, angle, penumbra, shadow) => {
+  const spot = (color, intensity, pos, angle, penumbra, shadow, at = aim) => {
     const l = new THREE.SpotLight(color, intensity, 0, angle, penumbra, 2);
-    l.position.copy(pos); l.target.position.copy(aim); lights.add(l); lights.add(l.target);
+    l.position.copy(pos); l.target.position.copy(at); lights.add(l); lights.add(l.target);
     if (shadow) { l.castShadow = true; l.shadow.mapSize.set(2048, 2048); l.shadow.bias = -0.0002; l.shadow.normalBias = 0.02; l.shadow.radius = 6; l.shadow.camera.near = 1; l.shadow.camera.far = 30; }
     return l;
   };
-  // key: a warm white spot from high front-left; its edge falls off across the floor
   const span = Math.max(3, size.x);
-  spot(0xfff3e6, 190, new THREE.Vector3(aim.x - span * 0.7, 7.5, aim.z + 5.5), rad(28), 0.85, true);
-  // red and blue rims from behind, high: they draw a coloured edge round every figure
-  spot(RED, 110, new THREE.Vector3(aim.x - span * 0.9, 5.5, aim.z - 4.5), rad(30), 0.7, false);
-  spot(BLUE, 130, new THREE.Vector3(aim.x + span * 0.9, 5.5, aim.z - 4.5), rad(30), 0.7, false);
-  // washes on the back wall: big pools of red and blue behind the action
-  const wash = (color, x) => { const l = new THREE.SpotLight(color, 70, 0, rad(34), 1, 2); l.position.set(x, 1.2, aim.z + 3); l.target.position.set(x * 1.3, 3.2, back); lights.add(l); lights.add(l.target); };
-  wash(RED, aim.x - span * 0.6); wash(BLUE, aim.x + span * 0.6);
-  // a soft fill from the camera side so shadows never go dead black
-  const fill = new THREE.DirectionalLight(0xc8d2ff, 0.28); fill.position.set(aim.x + 4, 2, aim.z + 8); lights.add(fill);
+  let keyFrom;
+  if (dark) {
+    // one hard light from almost straight above, on the subject ("spotOn") or the middle of the action
+    const subj = spec.spotOn && byId[spec.spotOn] ? new THREE.Box3().expandByObject(byId[spec.spotOn]) : null;
+    const at = subj ? subj.getCenter(new THREE.Vector3()).setY(0.9) : aim.clone();
+    keyFrom = new THREE.Vector3(at.x, 6.8, at.z + 1.6);
+    const cone = Math.min(32, Math.max(13, Math.atan((subj ? Math.max(0.7, (subj.max.x - subj.min.x) / 2) : span / 2.2) / 5.8) * 180 / Math.PI + 4));
+    spot(0xfff6ec, 260, keyFrom, rad(cone), 0.3, true, at);
+    // faint red and blue edges from behind, and a whisper of fill so the shadow side has shape
+    spot(RED, 28, new THREE.Vector3(aim.x - span * 0.9, 4.5, aim.z - 4), rad(30), 0.8, false);
+    spot(BLUE, 34, new THREE.Vector3(aim.x + span * 0.9, 4.5, aim.z - 4), rad(30), 0.8, false);
+    const fill = new THREE.DirectionalLight(0xc8d2ff, 0.06); fill.position.set(aim.x + 4, 2, aim.z + 8); lights.add(fill);
+  } else {
+    // key: a warm white spot from high front-left; its edge falls off across the floor
+    keyFrom = new THREE.Vector3(aim.x - span * 0.7, 7.5, aim.z + 5.5);
+    spot(0xfff3e6, 190, keyFrom, rad(28), 0.85, true);
+    // red and blue rims from behind, high: they draw a coloured edge round every figure
+    spot(RED, 110, new THREE.Vector3(aim.x - span * 0.9, 5.5, aim.z - 4.5), rad(30), 0.7, false);
+    spot(BLUE, 130, new THREE.Vector3(aim.x + span * 0.9, 5.5, aim.z - 4.5), rad(30), 0.7, false);
+    // washes on the back wall: big pools of red and blue behind the action
+    const wash = (color, x) => { const l = new THREE.SpotLight(color, 70, 0, rad(34), 1, 2); l.position.set(x, 1.2, aim.z + 3); l.target.position.set(x * 1.3, 3.2, back); lights.add(l); lights.add(l.target); };
+    wash(RED, aim.x - span * 0.6); wash(BLUE, aim.x + span * 0.6);
+    // a soft fill from the camera side so shadows never go dead black
+    const fill = new THREE.DirectionalLight(0xc8d2ff, 0.28); fill.position.set(aim.x + 4, 2, aim.z + 8); lights.add(fill);
+  }
+  let ss = 23; const srnd = () => ((ss = (ss * 16807) % 2147483647) / 2147483647);
+  const setInfo = buildSet(scene, set, { aim, span, back, rnd: srnd });
 
   // ---------- atmosphere ----------
   // a shaft of light from the key, and dust drifting through it
   const shaftMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    uniforms: { uColor: { value: new THREE.Color(0xfff1e0) }, uStrength: { value: 0.07 } },
+    uniforms: { uColor: { value: new THREE.Color(0xfff1e0) }, uStrength: { value: dark ? 0.09 : 0.07 } },
     vertexShader: "varying float vY; varying vec3 vN; varying vec3 vV; void main(){ vY = uv.y; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }",
     fragmentShader: "uniform vec3 uColor; uniform float uStrength; varying float vY; varying vec3 vN; varying vec3 vV; void main(){ float edge = pow(abs(dot(vN, vV)), 2.5); float fall = pow(vY, 1.6); gl_FragColor = vec4(uColor * edge * fall * uStrength, 1.0); }",
   });
-  const shaftLen = 9;
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.15, Math.max(1.6, span * 0.45), shaftLen, 48, 1, true), shaftMat);
-  const from = new THREE.Vector3(aim.x - span * 0.7, 7.5, aim.z + 5.5), dir = aim.clone().sub(from).normalize();
+  const target = dark ? keyFrom.clone().setY(0) : aim;
+  const shaftLen = dark ? 6.8 : 9;
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.12, dark ? Math.max(1.0, Math.tan(rad(16)) * 6.8) : Math.max(1.6, span * 0.45), shaftLen, 48, 1, true), shaftMat);
+  const from = keyFrom, dir = (dark ? new THREE.Vector3(0, -1, -0.2).normalize() : target.clone().sub(from).normalize());
   shaft.position.copy(from.clone().add(dir.clone().multiplyScalar(shaftLen / 2)));
   shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
   scene.add(shaft);
@@ -521,7 +752,7 @@ export async function prepare3d(spec, assets = {}, background = null) {
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(W / 2, H / 2), 0.16, 0.5, 1.25));
   composer.addPass(new OutputPass());
 
-  return { renderer, composer, scene, camera, bokeh, items, links, byId, base, spec, canvas, cueAt, labels, screenLabels: [], dust, envTex };
+  return { renderer, composer, scene, camera, bokeh, items, links, byId, base, spec, canvas, cueAt, labels, screenLabels: [], dust, envTex, flags: setInfo.flags };
 }
 
 // Where the camera is at time t: settle in, drift, and follow the scene's moves.
@@ -611,6 +842,9 @@ export function render3d(r, t, dur) {
       l.group.add(m);
     });
   });
+  // flags move in a light draught
+  (r.flags || []).forEach((c) => waveFlag(c, t));
+  r.items.forEach((it) => { if (it.obj.userData.cloth && it.obj.visible) waveFlag(it.obj.userData.cloth, t); });
   // dust drifts slowly upward and sideways
   if (r.dust) { r.dust.position.set(Math.sin(t * 0.21) * 0.15, (t * 0.05) % 0.6, Math.cos(t * 0.17) * 0.1); r.dust.rotation.y = t * 0.01; }
   // camera and focus
