@@ -815,19 +815,39 @@ const boxPx = (b) => {
 };
 
 // When each element arrives: at its cue word, read at the narration's pace.
+// Where a cue lands in the narration, as a fraction of it (0–1), or null.
+// Exact words first; failing that, the stretch that shares most of the cue's
+// words (the model sometimes paraphrases a word or two), so a cue that is
+// nearly right still lands where it should instead of at the start.
+const cueWords = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9$%.' ]/g, " ").split(/\s+/).filter(Boolean);
+const stem = (w) => w.replace(/'s$/, "").replace(/(ing|ed|es|s)$/, "").slice(0, 6);
+function cueFrac(covers, cue) {
+  const cov = cueWords(covers), want = cueWords(cue);
+  if (!want.length || !cov.length) return null;
+  for (let k = 0; k + want.length <= cov.length; k++) if (want.every((w, j) => cov[k + j] === w)) return k / cov.length;
+  const cs = cov.map(stem), ws = want.map(stem), span = want.length + 2;
+  let best = 0, at = -1;
+  for (let k = 0; k < cs.length; k++) {
+    const win = new Set(cs.slice(k, k + span)), hit = ws.filter((w) => win.has(w)).length;
+    if (hit > best) { best = hit; at = cs.slice(k, k + span).findIndex((w) => ws.includes(w)) + k; }
+  }
+  return want.length && best / want.length >= 0.6 ? at / cov.length : null;
+}
 function sceneTimes(spec, dur) {
-  const cov = String(spec.covers || "").toLowerCase().replace(/[^a-z0-9$%.' ]/g, " ").split(/\s+/).filter(Boolean);
   const els = spec.elements || [];
+  const at = (cue) => { const f = cueFrac(spec.covers, cue); return f == null ? null : Math.max(0, f * dur - 0.25); };
+  const starts = els.map((el) => { const v = at(el.cue); return v != null ? v : isFinite(+el.at) ? Math.min(dur - 0.5, +el.at) : null; });
+  // an element whose cue could not be found keeps its place in the list:
+  // after the one before it, never jumping to the start ahead of what it follows
+  for (let i = 0; i < starts.length; i++) {
+    if (starts[i] != null) continue;
+    const prev = i > 0 ? starts[i - 1] : null;
+    let next = null; for (let j = i + 1; j < starts.length; j++) if (starts[j] != null) { next = starts[j]; break; }
+    starts[i] = prev == null ? (next != null ? Math.max(0.2, next - 0.6) : 0.2 + i * 0.35) : Math.min(dur - 0.5, next != null && next > prev ? (prev + next) / 2 : prev + 0.8);
+  }
   return els.map((el, i) => {
-    const find = (cue) => {
-      const want = String(cue || "").toLowerCase().replace(/[^a-z0-9$%.' ]/g, " ").split(/\s+/).filter(Boolean);
-      if (!want.length || !cov.length) return null;
-      for (let k = 0; k + want.length <= cov.length; k++) if (want.every((w, j) => cov[k + j] === w)) return Math.max(0, (k / cov.length) * dur - 0.25);
-      return null;
-    };
-    const start = find(el.cue) ?? (isFinite(+el.at) ? Math.min(dur - 0.5, +el.at) : Math.min(dur - 0.5, 0.2 + i * 0.35));
-    const end = find(el.exitCue);
-    return { start, end: end != null && end > start ? end : null };
+    const end = at(el.exitCue);
+    return { start: starts[i], end: end != null && end > starts[i] ? end : null };
   });
 }
 
@@ -2047,9 +2067,18 @@ function sceneCamera(spec, t, dur, times, boxes) {
       : { z: Math.max(1, Math.min(1.3, Number(m.zoom) || 1.03)), x: wide.x, y: wide.y, focus: null };
     return { when, target: clampView(target) };
   }).filter(Boolean).sort((a, b) => a.when - b.when);
+  const settle = clampView(wide);
+  // a close-up lasts until something new appears: then the camera pulls back
+  // so the new line is seen sharp and whole, not blurred or cut off at the edge
+  moves.slice().forEach((m, k) => {
+    if (m.target.focus == null) return;
+    const nextMove = k + 1 < moves.length ? moves[k + 1].when : Infinity;
+    const enter = (times || []).map((x, i) => (i !== m.target.focus && x.start > m.when + 0.4 ? x.start : Infinity)).reduce((a, b) => Math.min(a, b), Infinity);
+    if (enter < nextMove && enter < dur) moves.push({ when: Math.max(m.when + 0.6, enter - 0.15), target: settle });
+  });
+  moves.sort((a, b) => a.when - b.when);
   // walk the keyframes
   let v = clampView(startV), focus = null, focusAmt = 0;
-  const settle = clampView(wide);
   const segs = [{ when: 0, dur: 1.8, target: settle }, ...moves.map((m) => ({ when: m.when, dur: 1.3, target: m.target }))];
   let last = 0;
   segs.forEach((sg) => {
@@ -2074,11 +2103,8 @@ function applyCamera(ctx, cam, depth = 1) {
   ctx.translate(-x, -y);
 }
 function cueTime(spec, cue, dur) {
-  const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9$%.' ]/g, " ").split(/\s+/).filter(Boolean);
-  const cov = norm(spec.covers), want = norm(cue);
-  if (!want.length || !cov.length) return null;
-  for (let k = 0; k + want.length <= cov.length; k++) if (want.every((w, j) => cov[k + j] === w)) return Math.max(0, (k / cov.length) * dur - 0.25);
-  return null;
+  const f = cueFrac(spec.covers, cue);
+  return f == null ? null : Math.max(0, f * dur - 0.25);
 }
 
 function drawScene(ctx, spec, t, dur, prep) {

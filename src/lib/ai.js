@@ -1522,12 +1522,12 @@ A scene is a 1920x1080 frame you compose from elements. The app supplies the Fou
     "camera": [ { "cue": "a word or phrase from covers", "focus": the element's number in your list (1 is the first) or "all", "zoom": 1.2 to 1.6 } ],
     "elements": [ ... ] }
 Every element has:
-  "type", "box": [x, y, width, height] in percent of the frame (keep inside 5–95, leave room, never overlap another element's box), "cue": the word or short phrase from "covers" at which it appears (so it lands as the narrator says it), and optionally "enter": "fade" | "rise" | "slide-left" | "slide-right" | "pop" | "wipe" | "draw" | "type" | "stamp" (lands hard, for a charge, a verdict, a figure that should hit), and "exitCue" to leave on a later word.
+  "type", "box": [x, y, width, height] in percent of the frame (keep inside 5–95, leave room, never overlap another element's box), "cue": the word or short phrase from "covers" at which it appears, copied exactly, character for character, from "covers" (so it lands as the narrator says it; list the elements in the order the narration reaches them — what happened before how it ended), and optionally "enter": "fade" | "rise" | "slide-left" | "slide-right" | "pop" | "wipe" | "draw" | "type" | "stamp" (lands hard, for a charge, a verdict, a figure that should hit), and "exitCue" to leave on a later word.
 Colours are names only: "white", "soft", "red", "blue", "peach".
 Element types and their own fields:
   text — "text", "size": "xl" | "l" | "m" | "s" | "kicker", "align": "left" | "center" | "right", "color", optional "highlight" (words within the text to colour) and "highlightColor".
   number — "value" (a number), "prefix", "suffix", "size", "align", "color"; counts up as it appears.
-  icon — "name" from this list only: ${ICON_LIST}; "color".
+  icon — "name" from this list only: ${ICON_LIST}; "color". An icon must mean what the line means, read the way a viewer reads it at a glance. A heart means love or approval, never a death or an injury. For a death use "memorial" (flowers) or "grief", or no icon; for an injury "injury" or "ambulance"; for an attack "assault". When no icon fits, leave it out: no icon is better than a wrong one. A death is never in red with a cheerful enter; use "soft" or "white" and "fade".
   shape — "shape": "rect" | "circle" | "line", "fill": "solid" | "outline" | "fade" | "glass", "color", "dashed" (lines).
   arrow — "from": [x, y], "to": [x, y] in percent, "curve" (-1 to 1, 0 straight), "color", "dashed".
   person — "name", "role", "color" (shows initials in a coloured circle; never a photo).

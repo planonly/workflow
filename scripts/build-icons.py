@@ -18,6 +18,7 @@ NAMES = {
  "fence": "fence", "tent": "tent", "siren": "siren", "fingerprint": "fingerprint", "id-card": "identification-card", "shirt": "t-shirt",
  "vote": "envelope-simple", "prison": "lock-key", "court": "gavel", "cctv": "security-camera", "passport": "identification-badge",
  "oil": "drop", "chart": "chart-bar", "pie": "chart-pie", "crown": "crown", "church": "church", "virus": "virus", "tank": "truck",
+ "memorial": "flower-tulip", "ambulance": "ambulance", "injury": "bandaids", "grief": "heart-break", "assault": "hand-fist", "knife": "knife", "medical": "first-aid-kit",
 }
 root = "node_modules/@phosphor-icons/core/assets/duotone"
 icons = {}
