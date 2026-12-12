@@ -14,6 +14,10 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { BokehPass } from "three/examples/jsm/postprocessing/BokehPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import ICONS from "./icons.json";
 
 const W = 1920, H = 1080;
@@ -24,8 +28,24 @@ const easeOut = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
 const rad = (d) => (d * Math.PI) / 180;
 
 // ---------- materials ----------
-const clayMat = (c = CLAY) => new THREE.MeshStandardMaterial({ color: colorOf(c), roughness: 0.82, metalness: 0.02 });
-const glossMat = (c) => new THREE.MeshStandardMaterial({ color: colorOf(c), roughness: 0.32, metalness: 0.08, emissive: colorOf(c), emissiveIntensity: 0.12 });
+// A fine, uneven surface shared by every clay piece, so it reads as something
+// modelled by hand rather than smooth plastic.
+let clayBump = null;
+function clayTexture() {
+  if (clayBump) return clayBump;
+  const n = 256, c = document.createElement("canvas"); c.width = c.height = n;
+  const g = c.getContext("2d"), img = g.createImageData(n, n);
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < n * n; i++) { const v = 128 + (rnd() - 0.5) * 70; img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  // soft thumb-press blotches over the fine grain
+  for (let i = 0; i < 90; i++) { const x = rnd() * n, y = rnd() * n, r = 6 + rnd() * 18, gr = g.createRadialGradient(x, y, 0, x, y, r); const d = rnd() > 0.5 ? 255 : 0; gr.addColorStop(0, `rgba(${d},${d},${d},0.16)`); gr.addColorStop(1, `rgba(${d},${d},${d},0)`); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  clayBump = new THREE.CanvasTexture(c); clayBump.wrapS = clayBump.wrapT = THREE.RepeatWrapping; clayBump.repeat.set(3, 3);
+  return clayBump;
+}
+const clayMat = (c = CLAY) => new THREE.MeshPhysicalMaterial({ color: colorOf(c), roughness: 0.62, metalness: 0, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffffff), clearcoat: 0.06, clearcoatRoughness: 0.6, bumpMap: clayTexture(), bumpScale: 0.3 });
+// coloured pieces are glazed: glossy, with a touch of glow so bloom catches them
+const glossMat = (c) => new THREE.MeshPhysicalMaterial({ color: colorOf(c), roughness: 0.22, metalness: 0.05, clearcoat: 0.8, clearcoatRoughness: 0.15, emissive: colorOf(c), emissiveIntensity: 0.22 });
 
 // ---------- text as a texture ----------
 function textCanvas(text, { size = 64, weight = 600, color = "#FFFFFF", bg = null, pad = 28, maxWidth = 1400, font = "FP Figtree, system-ui, sans-serif", radius = 999, upper = false } = {}) {
@@ -61,6 +81,8 @@ function limb(parent, r, len, mat, y0 = 0) {
   const joint = new THREE.Group(); joint.position.y = y0; parent.add(joint);
   const seg = capsule(r, len, mat); seg.position.y = -len / 2 - r * 0.2; joint.add(seg);
   const end = new THREE.Group(); end.position.y = -len - r * 0.4; joint.add(end);
+  // a ball at each joint, like an artist's mannequin
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(r * 1.08, 20, 14), mat); ball.castShadow = true; ball.userData.joint = true; end.add(ball);
   return { joint, end };
 }
 // ---------- what makes a figure read as a particular person ----------
@@ -127,10 +149,13 @@ function addSuit(j, look) {
   j.spine.children.forEach((c) => { if (c.isMesh) c.material = sm; });
   [j.armL.sh, j.armR.sh, j.armL.el, j.armR.el].forEach((g) => g.children.forEach((c) => { if (c.isMesh && c.geometry.type === "CapsuleGeometry") c.material = sm; }));
   [j.armL.sh.parent, j.armR.sh.parent].forEach((g) => g.children.forEach((c) => { if (c.isMesh && c.geometry.type === "SphereGeometry") c.material = sm; }));
+  // elbow balls
+  [j.armL.el.parent, j.armR.el.parent].forEach((g) => g.children.forEach((c) => { if (c.isMesh && c.userData.joint) c.material = sm; }));
   if (look.trousers !== false) {
     const tm = clayMat(SUIT[look.trousers] || suit);
     j.hips.children.forEach((c) => { if (c.isMesh) c.material = tm; });
     [j.legL.hip, j.legR.hip, j.legL.knee, j.legR.knee].forEach((g) => g.children.forEach((c) => { if (c.isMesh && c.geometry.type === "CapsuleGeometry") c.material = tm; }));
+    [j.legL.knee.parent, j.legR.knee.parent].forEach((g) => g.children.forEach((c) => { if (c.isMesh && c.userData.joint) c.material = tm; }));
   }
   // the shirt's V at the collar, and the tie
   const v = new THREE.Shape(); v.moveTo(-0.055, 0.36); v.lineTo(0.055, 0.36); v.lineTo(0, 0.2); v.closePath();
@@ -300,29 +325,19 @@ export async function prepare3d(spec, assets = {}, background = null) {
   renderer.setPixelRatio(1); renderer.setSize(W, H, false);
   renderer.setClearColor(0x000000, 0);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;
   const scene = new THREE.Scene();
   // the 2D background (gradient and light) painted behind the 3D, so depth of field and fog sit on it
   if (background) { const bt = new THREE.CanvasTexture(background); bt.colorSpace = THREE.SRGBColorSpace; scene.background = bt; }
-  scene.fog = new THREE.Fog(0x0d0b0f, 12, 26);
-
-  // light: a soft key from above left, red and blue rims behind, a low fill
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x1a1214, 0.55));
-  const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(-4, 7, 5); key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 8; key.shadow.bias = -0.0004;
-  Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 25 });
-  scene.add(key);
-  const rimR = new THREE.PointLight(RED, 14, 14, 1.6); rimR.position.set(-3.5, 2.4, -2.5); scene.add(rimR);
-  const rimB = new THREE.PointLight(BLUE, 14, 14, 1.6); rimB.position.set(3.5, 2.4, -2.5); scene.add(rimB);
-  const fill = new THREE.DirectionalLight(0xffffff, 0.35); fill.position.set(4, 2, 6); scene.add(fill);
-
-  // the stage: a dark floor that catches light and shadow and fades out at its edge
-  const fc = document.createElement("canvas"); fc.width = fc.height = 512;
-  const fg = fc.getContext("2d"), rg = fg.createRadialGradient(256, 256, 40, 256, 256, 256);
-  rg.addColorStop(0, "rgba(255,255,255,1)"); rg.addColorStop(0.6, "rgba(255,255,255,0.6)"); rg.addColorStop(1, "rgba(255,255,255,0)");
-  fg.fillStyle = rg; fg.fillRect(0, 0, 512, 512);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(9, 64), new THREE.MeshStandardMaterial({ color: 0x19151c, roughness: 0.9, metalness: 0, alphaMap: new THREE.CanvasTexture(fc), transparent: true }));
-  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  scene.fog = new THREE.FogExp2(0x0b090d, 0.035);
+  // soft studio reflections on every surface
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = envTex; scene.environmentIntensity = 0.22;
+  pmrem.dispose();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x120c10, 0.18));
+  // lights are placed once the scene's extent is known (below)
+  const lights = new THREE.Group(); scene.add(lights);
 
   const byId = {};
   const items = []; // { obj, start, kind, data }
@@ -366,7 +381,7 @@ export async function prepare3d(spec, assets = {}, background = null) {
       case "ring": obj = new THREE.Mesh(new THREE.TorusGeometry(0.6 * sz, 0.07 * sz, 24, 80), glossMat(col)); break;
       case "pillar": obj = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * sz, 0.22 * sz, p.h || 2, 32), clayMat(p.color || "clay")); obj.position.y = (p.h || 2) / 2; break;
       case "arrow": { const s = new THREE.Shape(); s.moveTo(0, 0.12); s.lineTo(0.6, 0.12); s.lineTo(0.6, 0.28); s.lineTo(1, 0); s.lineTo(0.6, -0.28); s.lineTo(0.6, -0.12); s.lineTo(0, -0.12); s.closePath(); obj = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02 }), glossMat(col)); obj.scale.setScalar(sz); break; }
-      case "spotlight": { obj = new THREE.Group(); const cone = new THREE.Mesh(new THREE.ConeGeometry(0.9 * sz, 3.4, 48, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })); cone.position.y = 1.7; obj.add(cone); const pool = new THREE.Mesh(new THREE.CircleGeometry(0.95 * sz, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending })); pool.rotation.x = -Math.PI / 2; pool.position.y = 0.005; obj.add(pool); const sl = new THREE.SpotLight(0xffffff, 30, 8, 0.4, 0.5, 1.5); sl.position.set(0, 3.6, 0); sl.castShadow = true; sl.target.position.set(0, 0, 0); obj.add(sl); obj.add(sl.target); break; }
+      case "spotlight": { obj = new THREE.Group(); const cone = new THREE.Mesh(new THREE.ConeGeometry(0.9 * sz, 3.4, 48, 1, true), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })); cone.position.y = 1.7; obj.add(cone); const pool = new THREE.Mesh(new THREE.CircleGeometry(0.95 * sz, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending })); pool.rotation.x = -Math.PI / 2; pool.position.y = 0.005; obj.add(pool); const sl = new THREE.SpotLight(0xffffff, 45, 0, 0.42, 0.55, 2); sl.position.set(0, 3.6, 0); sl.castShadow = true; sl.target.position.set(0, 0, 0); obj.add(sl); obj.add(sl.target); break; }
       case "text": case "label": { obj = new THREE.Object3D(); labels.push({ anchor: obj, text: p.text, style: p.type === "text" ? "text" : "tag", color: p.color || (p.type === "text" ? "white" : "red"), size: sz, owner: obj }); break; }
       case "card": {
         const img = assets.cards && assets.cards[p.id || `p${i + 1}`] ? await loadImage(assets.cards[p.id || `p${i + 1}`]) : p.image ? await loadImage(p.image) : null;
@@ -375,7 +390,7 @@ export async function prepare3d(spec, assets = {}, background = null) {
         const wM = (p.w || 2) * sz, hM = wM / aspect;
         const tex = new THREE.Texture(src); tex.needsUpdate = true; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
         // the printed face is lit evenly so the headline always reads; the edges take the scene's light
-        const front = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.85 }), side = clayMat("clay");
+        const front = new THREE.MeshBasicMaterial({ map: tex, color: 0xdedad4, toneMapped: false }), side = clayMat("clay");
         obj = new THREE.Mesh(new RoundedBoxGeometry(wM, hM, 0.025, 2, 0.012), [side, side, side, side, front, side]);
         obj.castShadow = true;
         obj.rotation.set(rad(p.rx != null ? p.rx : -6), rad(p.ry != null ? p.ry : (i % 2 ? -18 : 18)), rad(p.rz != null ? p.rz : (i % 2 ? 3 : -3)));
@@ -412,27 +427,101 @@ export async function prepare3d(spec, assets = {}, background = null) {
     links.push({ ...l, fromObj: from, toObj: to, group, mat, cue: cueAt(l.cue, null) });
   }
 
-  // camera
-  const camera = new THREE.PerspectiveCamera(30, W / H, 0.1, 60);
+  // camera: a longer lens than before, so the stage compresses and the background falls out of focus
+  const FOV = 26;
+  const camera = new THREE.PerspectiveCamera(FOV, W / H, 0.1, 80);
   const box = new THREE.Box3();
   items.forEach((it) => box.expandByObject(it.obj));
   if (box.isEmpty()) box.set(new THREE.Vector3(-2, 0, -1), new THREE.Vector3(2, 2, 1));
   const centre = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
   // frame everything with room for the title above and the source below
   const fit = Math.max(size.y * 1.42, (size.x / (W / H)) * 1.4, 2.2);
-  const dist = fit / (2 * Math.tan(rad(15)));
+  const dist = fit / (2 * Math.tan(rad(FOV / 2)));
   centre.y += size.y * 0.06;
-  const base = { target: centre.clone(), dist: dist * 1.05, yaw: rad(spec.yaw != null ? spec.yaw : 18), pitch: rad(spec.pitch != null ? spec.pitch : 10) };
+  const base = { target: centre.clone(), dist: dist * 1.05, yaw: rad(spec.yaw != null ? spec.yaw : 18), pitch: rad(spec.pitch != null ? spec.pitch : 8) };
 
-  // depth of field
+  // ---------- the stage ----------
+  // A seamless studio sweep: floor curving up into a back wall, the way a
+  // product shoot is lit, so the scene sits somewhere instead of on a void.
+  const back = box.min.z - 2.6, rCurve = 2.4, wide = 60;
+  // the profile in (z, y): floor toward the camera, a quarter curve, then the wall
+  const prof = [[18, 0]];
+  for (let k = 0; k <= 24; k++) { const a = (k / 24) * (Math.PI / 2); prof.push([back + rCurve - Math.sin(a) * rCurve, rCurve - Math.cos(a) * rCurve]); }
+  prof.push([back, 14]);
+  const vtx = [], idx = [], uvs = [];
+  prof.forEach(([z, y], k) => { vtx.push(-wide / 2, y, z, wide / 2, y, z); uvs.push(0, k / prof.length, 1, k / prof.length); });
+  for (let k = 0; k < prof.length - 1; k++) { const i0 = k * 2; idx.push(i0, i0 + 2, i0 + 1, i0 + 1, i0 + 2, i0 + 3); }
+  const cgeo = new THREE.BufferGeometry(); cgeo.setAttribute("position", new THREE.Float32BufferAttribute(vtx, 3)); cgeo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2)); cgeo.setIndex(idx); cgeo.computeVertexNormals();
+  const cyc = new THREE.Mesh(cgeo, new THREE.MeshPhysicalMaterial({ color: 0x18141b, roughness: 0.58, metalness: 0, clearcoat: 0.25, clearcoatRoughness: 0.45, side: THREE.DoubleSide }));
+  cyc.receiveShadow = true; scene.add(cyc);
+  // a faint ring on the floor under the action, like a stage mark
+  const mark = new THREE.Mesh(new THREE.RingGeometry(Math.max(1.4, size.x * 0.55), Math.max(1.42, size.x * 0.55) + 0.012, 128), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, depthWrite: false }));
+  mark.rotation.x = -Math.PI / 2; mark.position.set(centre.x, 0.003, (box.min.z + box.max.z) / 2); scene.add(mark);
+
+  // ---------- light ----------
+  const aim = new THREE.Vector3(centre.x, Math.min(1.1, centre.y), (box.min.z + box.max.z) / 2);
+  const spot = (color, intensity, pos, angle, penumbra, shadow) => {
+    const l = new THREE.SpotLight(color, intensity, 0, angle, penumbra, 2);
+    l.position.copy(pos); l.target.position.copy(aim); lights.add(l); lights.add(l.target);
+    if (shadow) { l.castShadow = true; l.shadow.mapSize.set(2048, 2048); l.shadow.bias = -0.0002; l.shadow.normalBias = 0.02; l.shadow.radius = 6; l.shadow.camera.near = 1; l.shadow.camera.far = 30; }
+    return l;
+  };
+  // key: a warm white spot from high front-left; its edge falls off across the floor
+  const span = Math.max(3, size.x);
+  spot(0xfff3e6, 190, new THREE.Vector3(aim.x - span * 0.7, 7.5, aim.z + 5.5), rad(28), 0.85, true);
+  // red and blue rims from behind, high: they draw a coloured edge round every figure
+  spot(RED, 110, new THREE.Vector3(aim.x - span * 0.9, 5.5, aim.z - 4.5), rad(30), 0.7, false);
+  spot(BLUE, 130, new THREE.Vector3(aim.x + span * 0.9, 5.5, aim.z - 4.5), rad(30), 0.7, false);
+  // washes on the back wall: big pools of red and blue behind the action
+  const wash = (color, x) => { const l = new THREE.SpotLight(color, 70, 0, rad(34), 1, 2); l.position.set(x, 1.2, aim.z + 3); l.target.position.set(x * 1.3, 3.2, back); lights.add(l); lights.add(l.target); };
+  wash(RED, aim.x - span * 0.6); wash(BLUE, aim.x + span * 0.6);
+  // a soft fill from the camera side so shadows never go dead black
+  const fill = new THREE.DirectionalLight(0xc8d2ff, 0.28); fill.position.set(aim.x + 4, 2, aim.z + 8); lights.add(fill);
+
+  // ---------- atmosphere ----------
+  // a shaft of light from the key, and dust drifting through it
+  const shaftMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { uColor: { value: new THREE.Color(0xfff1e0) }, uStrength: { value: 0.07 } },
+    vertexShader: "varying float vY; varying vec3 vN; varying vec3 vV; void main(){ vY = uv.y; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }",
+    fragmentShader: "uniform vec3 uColor; uniform float uStrength; varying float vY; varying vec3 vN; varying vec3 vV; void main(){ float edge = pow(abs(dot(vN, vV)), 2.5); float fall = pow(vY, 1.6); gl_FragColor = vec4(uColor * edge * fall * uStrength, 1.0); }",
+  });
+  const shaftLen = 9;
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.15, Math.max(1.6, span * 0.45), shaftLen, 48, 1, true), shaftMat);
+  const from = new THREE.Vector3(aim.x - span * 0.7, 7.5, aim.z + 5.5), dir = aim.clone().sub(from).normalize();
+  shaft.position.copy(from.clone().add(dir.clone().multiplyScalar(shaftLen / 2)));
+  shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
+  scene.add(shaft);
+  const dustN = 420, dpos = new Float32Array(dustN * 3);
+  let ds = 11; const drnd = () => ((ds = (ds * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < dustN; k++) { dpos[k * 3] = aim.x + (drnd() - 0.5) * span * 2.2; dpos[k * 3 + 1] = drnd() * 4.5; dpos[k * 3 + 2] = aim.z + (drnd() - 0.5) * 6; }
+  const dgeo = new THREE.BufferGeometry(); dgeo.setAttribute("position", new THREE.BufferAttribute(dpos, 3));
+  const dc = document.createElement("canvas"); dc.width = dc.height = 64; const dg = dc.getContext("2d"), dgr = dg.createRadialGradient(32, 32, 0, 32, 32, 32);
+  dgr.addColorStop(0, "rgba(255,255,255,1)"); dgr.addColorStop(0.35, "rgba(255,255,255,0.35)"); dgr.addColorStop(1, "rgba(255,255,255,0)"); dg.fillStyle = dgr; dg.fillRect(0, 0, 64, 64);
+  const dust = new THREE.Points(dgeo, new THREE.PointsMaterial({ size: 0.035, map: new THREE.CanvasTexture(dc), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xfff4e8 }));
+  scene.add(dust);
+
+  // ---------- finish ----------
+  // ambient occlusion (contact shadows where things meet), depth of field, and a gentle bloom on the lit edges
   const composer = new EffectComposer(renderer);
   composer.setPixelRatio(1); composer.setSize(W, H);
   composer.addPass(new RenderPass(scene, camera));
-  const bokeh = new BokehPass(scene, camera, { focus: base.dist, aperture: 0.0024, maxblur: 0.012 });
+  const ao = new GTAOPass(scene, camera, W, H);
+  ao.updateGtaoMaterial({ radius: 0.5, distanceExponent: 1.5, thickness: 1.5, scale: 1.2, samples: 16 });
+  ao.blendIntensity = 0.9;
+  composer.addPass(ao);
+  // a stray highlight can come out as NaN or infinity; clamp it here, or bloom smears it over the whole frame
+  composer.addPass(new ShaderPass({
+    uniforms: { tDiffuse: { value: null } },
+    vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
+    fragmentShader: "uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = vec4(clamp(c.rgb, 0.0, 12.0), clamp(c.a, 0.0, 1.0)); }",
+  }));
+  const bokeh = new BokehPass(scene, camera, { focus: base.dist, aperture: 0.0011, maxblur: 0.006 });
   composer.addPass(bokeh);
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(W / 2, H / 2), 0.16, 0.5, 1.25));
   composer.addPass(new OutputPass());
 
-  return { renderer, composer, scene, camera, bokeh, items, links, byId, base, spec, canvas, cueAt, labels, screenLabels: [] };
+  return { renderer, composer, scene, camera, bokeh, items, links, byId, base, spec, canvas, cueAt, labels, screenLabels: [], dust, envTex };
 }
 
 // Where the camera is at time t: settle in, drift, and follow the scene's moves.
@@ -449,7 +538,7 @@ function cameraAt(r, t, dur) {
     const u = ease((t - m.when) / 1.4);
     let tg = base.target, d = base.dist;
     const obj = m.focus != null && m.focus !== "all" ? r.byId[m.focus] : null;
-    if (obj) { const bx = new THREE.Box3().expandByObject(obj); tg = bx.getCenter(new THREE.Vector3()); const s = bx.getSize(new THREE.Vector3()); d = Math.max(2.4, Math.max(s.y * 1.6, (s.x / (W / H)) * 1.6) / (2 * Math.tan(rad(15)))); tg = tg.clone(); tg.y += s.y * 0.06; }
+    if (obj) { const bx = new THREE.Box3().expandByObject(obj); tg = bx.getCenter(new THREE.Vector3()); const s = bx.getSize(new THREE.Vector3()); d = Math.max(2.8, Math.max(s.y * 1.6, (s.x / (W / H)) * 1.6) / (2 * Math.tan(rad(13)))); tg = tg.clone(); tg.y += s.y * 0.06; }
     d /= Math.max(0.6, +m.zoom || 1);
     target = target.clone().lerp(tg, u); dist = dist + (d - dist) * u;
     if (m.orbit != null) yaw = yaw + rad(+m.orbit) * u;
@@ -522,6 +611,8 @@ export function render3d(r, t, dur) {
       l.group.add(m);
     });
   });
+  // dust drifts slowly upward and sideways
+  if (r.dust) { r.dust.position.set(Math.sin(t * 0.21) * 0.15, (t * 0.05) % 0.6, Math.cos(t * 0.17) * 0.1); r.dust.rotation.y = t * 0.01; }
   // camera and focus
   const cam = cameraAt(r, t, dur);
   r.camera.position.set(cam.target.x + cam.dist * Math.sin(cam.yaw) * Math.cos(cam.pitch), cam.target.y + cam.dist * Math.sin(cam.pitch), cam.target.z + cam.dist * Math.cos(cam.yaw) * Math.cos(cam.pitch));
@@ -540,5 +631,5 @@ export function render3d(r, t, dur) {
 }
 
 export function dispose3d(r) {
-  try { r.composer.dispose(); r.renderer.dispose(); r.renderer.forceContextLoss(); } catch (e) { /* gone */ }
+  try { if (r.envTex) r.envTex.dispose(); r.composer.dispose(); r.renderer.dispose(); r.renderer.forceContextLoss(); } catch (e) { /* gone */ }
 }

@@ -2208,7 +2208,7 @@ export function drawFrame(ctx, spec, t, dur, prep) {
   }
   // a map carries detail of its own, so it gets about half the grain
   const hasMap = spec.kind === "map" || (spec.kind === "scene" && (spec.elements || []).some((e) => e && e.type === "map"));
-  grain(ctx, t, hasMap ? 0.45 : 1);
+  grain(ctx, t, hasMap ? 0.45 : spec.kind === "scene3d" ? 0.5 : 1);
   mark(ctx);
   ctx.restore();
 }
