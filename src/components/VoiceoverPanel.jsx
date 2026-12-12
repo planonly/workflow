@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
 import { buildPlan, clock, srcClock, len, textHash, words } from "../lib/voPlan";
 import { speak, audioSeconds } from "../lib/eleven";
+import PictureFinder from "./PictureFinder";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 
 // The voice-over video Clip Studio wrote: a cold open, narration blocks and
@@ -250,6 +251,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
             {it.gaps.map((g) => (
               <div key={g.text} className="flex flex-col gap-1">
                 <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">"{g.text}"</span>
+                {g.search && <PictureFinder shot={{ id: `${it.id}-gap-${g.text.length}`, find: g.search, show: "" }} />}
                 {g.search && <a href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(g.search)}`} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: TONE.vis.soft, color: TONE.vis.text }} className="self-start rounded-lg px-2.5 py-1.5 text-xs hover:brightness-125">Find: {g.search}</a>}
               </div>
             ))}
@@ -265,6 +267,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
                   <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">{x.show}</span>
                 </div>
                 {x.covers && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">Over: "{x.covers}"</span>}
+                {!x.from && (x.find || x.show) && <PictureFinder shot={x} />}
                 <div className="flex flex-wrap items-center gap-1.5">
                   {x.from && <span style={{ backgroundColor: TONE.clip.soft, color: TONE.clip.text }} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold">From the source · {x.from.replace(/^source\s*/i, "")}</span>}
                   {[x.find, ...(x.extra || [])].filter(Boolean).map((q) => <a key={q} href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: TONE.vis.soft, color: TONE.vis.text }} className="rounded-lg px-2.5 py-1.5 text-xs hover:brightness-125">Find: {q}</a>)}
