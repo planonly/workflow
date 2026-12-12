@@ -503,6 +503,10 @@ function placeLabels(prep) {
 function drawMap(ctx, spec, t, dur, prep) {
   base(ctx);
   if (!prep) return;
+  if (!spec._pointStarts && Array.isArray(spec.points) && spec.points.some((pt) => pt && pt.cue)) {
+    let last = 0.8;
+    spec = { ...spec, _pointStarts: spec.points.map((pt) => { const c = pt && pt.cue ? cueTime(spec, pt.cue, dur) : null; last = c != null && c > last ? c : last + 0.4; return last; }) };
+  }
   mapLayer(ctx, spec, t, dur, prep);
   title(ctx, t, spec.title);
   if (spec.caption) {
@@ -836,18 +840,24 @@ function cueFrac(covers, cue) {
 function sceneTimes(spec, dur) {
   const els = spec.elements || [];
   const at = (cue) => { const f = cueFrac(spec.covers, cue); return f == null ? null : Math.max(0, f * dur - 0.25); };
-  const starts = els.map((el) => { const v = at(el.cue); return v != null ? v : isFinite(+el.at) ? Math.min(dur - 0.5, +el.at) : null; });
-  // an element whose cue could not be found keeps its place in the list:
-  // after the one before it, never jumping to the start ahead of what it follows
-  for (let i = 0; i < starts.length; i++) {
-    if (starts[i] != null) continue;
-    const prev = i > 0 ? starts[i - 1] : null;
-    let next = null; for (let j = i + 1; j < starts.length; j++) if (starts[j] != null) { next = starts[j]; break; }
-    starts[i] = prev == null ? (next != null ? Math.max(0.2, next - 0.6) : 0.2 + i * 0.35) : Math.min(dur - 0.5, next != null && next > prev ? (prev + next) / 2 : prev + 0.8);
+  // Elements always appear in the order they are listed: that is the reading
+  // order (heading before details, cause before outcome). A cue word only says
+  // how far along the narration an element arrives; one that would put it
+  // ahead of what is listed before it is ignored.
+  const n = els.length, gap = Math.min(0.9, Math.max(0.35, (dur * 0.6) / Math.max(1, n)));
+  const raw = els.map((el) => { const v = at(el.cue); return v != null ? v : isFinite(+el.at) ? +el.at : null; });
+  const starts = [];
+  for (let i = 0; i < n; i++) {
+    const prev = i ? starts[i - 1] : 0.15 - gap;
+    let v = raw[i];
+    if (v == null || v < prev + 0.3) v = prev + gap;
+    // leave room for everything still to come
+    starts.push(Math.min(v, dur - 0.6 - (n - 1 - i) * 0.3));
   }
+  for (let i = 1; i < n; i++) if (starts[i] < starts[i - 1]) starts[i] = starts[i - 1];
   return els.map((el, i) => {
     const end = at(el.exitCue);
-    return { start: starts[i], end: end != null && end > starts[i] ? end : null };
+    return { start: Math.max(0.15, starts[i]), end: end != null && end > starts[i] + 1 ? end : null };
   });
 }
 
@@ -2036,6 +2046,19 @@ const ease2 = (a, b, u) => a + (b - a) * easeInOut(u);
 function drift(t) {
   return { dx: Math.sin(t * 0.52) * 7 + Math.sin(t * 1.3) * 1.5, dy: Math.cos(t * 0.41) * 5 + Math.cos(t * 1.1) * 1.2, rot: Math.sin(t * 0.33) * 0.0028 };
 }
+// A push toward one element that never cuts another off: the zoom stops where
+// the whole layout still fits, and the view slides only as far as it can while
+// keeping every element inside the frame.
+function keepInFrame(v, boxes) {
+  if (!boxes || !boxes.length) return v;
+  const m = 40;
+  const x0 = Math.min(...boxes.map((b) => b.x)) - m, x1 = Math.max(...boxes.map((b) => b.x + b.w)) + m;
+  const y0 = Math.min(...boxes.map((b) => b.y)) - m, y1 = Math.max(...boxes.map((b) => b.y + b.h)) + m;
+  const z = Math.max(1, Math.min(v.z, W / Math.max(1, x1 - x0), H / Math.max(1, y1 - y0)));
+  const hw = W / (2 * z), hh = H / (2 * z);
+  const clampC = (c, lo, hi, half) => (hi - lo <= 2 * half ? Math.min(Math.max(c, hi - half), lo + half) : (lo + hi) / 2);
+  return { ...v, z, x: clampC(v.x, x0, x1, hw), y: clampC(v.y, y0, y1, hh) };
+}
 function clampView(v) {
   const z = Math.max(1, v.z), hw = W / (2 * z), hh = H / (2 * z);
   return { ...v, z, x: Math.min(W - hw, Math.max(hw, v.x)), y: Math.min(H - hh, Math.max(hh, v.y)) };
@@ -2063,11 +2086,11 @@ function sceneCamera(spec, t, dur, times, boxes) {
     const idx = Number(m.focus) - 1;
     const b = boxes[idx];
     const target = b && m.focus !== "all"
-      ? { z: Math.max(1.05, Math.min(1.8, Number(m.zoom) || 1.35)), ...centre(b), focus: idx }
+      ? keepInFrame({ z: Math.min(1.18, Math.max(1.04, (Number(m.zoom) || 1.15) * 0.85)), ...centre(b), focus: idx }, boxes)
       : { z: Math.max(1, Math.min(1.3, Number(m.zoom) || 1.03)), x: wide.x, y: wide.y, focus: null };
     return { when, target: clampView(target) };
   }).filter(Boolean).sort((a, b) => a.when - b.when);
-  const settle = clampView(wide);
+  const settle = clampView(keepInFrame(wide, boxes));
   // a close-up lasts until something new appears: then the camera pulls back
   // so the new line is seen sharp and whole, not blurred or cut off at the edge
   moves.slice().forEach((m, k) => {
@@ -2078,7 +2101,7 @@ function sceneCamera(spec, t, dur, times, boxes) {
   });
   moves.sort((a, b) => a.when - b.when);
   // walk the keyframes
-  let v = clampView(startV), focus = null, focusAmt = 0;
+  let v = clampView(keepInFrame(startV, boxes)), focus = null, focusAmt = 0;
   const segs = [{ when: 0, dur: 1.8, target: settle }, ...moves.map((m) => ({ when: m.when, dur: 1.3, target: m.target }))];
   let last = 0;
   segs.forEach((sg) => {
@@ -2135,8 +2158,8 @@ function drawScene(ctx, spec, t, dur, prep) {
     ctx.save();
     // while the camera is on one element, the others fall softly out of focus
     const soft = cam.focus != null && cam.focus !== i ? cam.focusAmt : 0;
-    ctx.globalAlpha = (enter === "draw" || enter === "wipe" ? Math.min(1, p * 3) : p) * out * (1 - 0.4 * soft);
-    if (soft > 0.02 && "filter" in ctx) ctx.filter = `blur(${(soft * 5).toFixed(1)}px)`;
+    // the rest of the frame dims a little while the camera leans in; nothing is blurred
+    ctx.globalAlpha = (enter === "draw" || enter === "wipe" ? Math.min(1, p * 3) : p) * out * (1 - 0.25 * soft);
     if (enter === "rise") ctx.translate(0, 28 * (1 - p));
     if (enter === "slide-left") ctx.translate(-70 * (1 - p), 0);
     if (enter === "slide-right") ctx.translate(70 * (1 - p), 0);
