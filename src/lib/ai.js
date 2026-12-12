@@ -1508,7 +1508,8 @@ ANIMATIONS (graphics) — the app draws each one and the editor downloads it as 
     { "kind": "timeline", "covers": "", "title": "", "events": [ { "date": "short date", "text": "a few words" } ] }
     { "kind": "card", "covers": "", "kicker": "two or three words above, e.g. THE SENTENCE", "text": "the fact itself, at most ten words, e.g. 30 years for the 2019 murder of her ex-husband", "source": "who says so, or empty" }
     { "kind": "scene", ... } — see DESIGNING A SCENE
-  - Scenes are where the video gets its variety: two people set against each other, a document with the key line highlighted, a vote split, a street map with the site and a fact beside it, a route across a region, a number beside the thing it measures, a quote with its speaker. Compose each for its moment.
+  - Scenes are where the video gets its variety. Reach across the whole toolkit, not the same few pieces: a chamber of seats for a vote, a line for a trend, a network of who is connected to whom, a roster of the people involved, a before-and-after figure, a countdown to a deadline, a post or a quote with its speaker, the steps of a process with where things stand, two sides set against each other, a document with the key line highlighted, a fall from the country to the street where it happened, a breaking banner to open. Compose each for its moment, and use a piece only where the story has what it needs.
+  - A post's or a headline's words must appear exactly in the script or the transcript; never write one from memory.
   - bars: two to six items. timeline: three to six events, in order. map: "highlight" the one to four countries or states the line is about (world and us only); "points" for the cities, sites and addresses the narration names.
   - Facts: use only what the script or the transcript states — figures, dates, names, places, quotes, exactly as stated there. Do not add a number, a date or a detail that is not in them. Never round a figure into something the source did not say, never invent a value to complete a chart, and give the source of every number. If you cannot verify it, leave the animation out.
   - The text on screen is short: headings and labels of a few words, in plain English.
@@ -1520,7 +1521,7 @@ A scene is a 1920x1080 frame you compose from elements. The app supplies the Fou
     "camera": [ { "cue": "a word or phrase from covers", "focus": the element's number in your list (1 is the first) or "all", "zoom": 1.2 to 1.6 } ],
     "elements": [ ... ] }
 Every element has:
-  "type", "box": [x, y, width, height] in percent of the frame (keep inside 5–95, leave room, never overlap another element's box), "cue": the word or short phrase from "covers" at which it appears (so it lands as the narrator says it), and optionally "enter": "fade" | "rise" | "slide-left" | "slide-right" | "pop" | "wipe" | "draw" | "type", and "exitCue" to leave on a later word.
+  "type", "box": [x, y, width, height] in percent of the frame (keep inside 5–95, leave room, never overlap another element's box), "cue": the word or short phrase from "covers" at which it appears (so it lands as the narrator says it), and optionally "enter": "fade" | "rise" | "slide-left" | "slide-right" | "pop" | "wipe" | "draw" | "type" | "stamp" (lands hard, for a charge, a verdict, a figure that should hit), and "exitCue" to leave on a later word.
 Colours are names only: "white", "soft", "red", "blue", "peach".
 Element types and their own fields:
   text — "text", "size": "xl" | "l" | "m" | "s" | "kicker", "align": "left" | "center" | "right", "color", optional "highlight" (words within the text to colour) and "highlightColor".
@@ -1533,9 +1534,22 @@ Element types and their own fields:
   document — "title" (the real document's name), "lines" (its real wording, a few short lines), "highlight": index of the line to mark.
   splitbar — "title", "parts": [ { "label", "value", "color" } ], "unit"; for votes, shares, splits.
   list — "items": ["short", "points"], "numbered" true/false.
-  map — "region": "world" | "us" | "city" (a street map, for anything within a city), "highlight": [places] (world and us only), "points": [ { "name", "place", "alt", "lat", "lon" } ] as above, "measure": true (city: distance between the first two points), "arrow": { "from", "to" } or null, "route": [point names in order] for a journey. A map usually takes half the frame or more.
+  map — "region": "world" | "us" | "city" (a street map, for anything within a city), "highlight": [places] (world and us only), "points": [ { "name", "place", "alt", "lat", "lon", "cue" } ] as above — each point may have its own "cue" so places appear one by one as they are named, "measure": true (city: distance between the first two points), "arrow": { "from", "to" } or null, "route": [point names in order] for a journey, "zoomFrom": "country" | "state" | "city" (city maps: the camera falls from that height down to the street before the pins land — use it the first time the video reaches the scene of an event). A map usually takes half the frame or more.
   bars — "items": [ { "label", "value" } ], "unit".
-  timeline — "events": [ { "date", "text" } ].
+  timeline — "events": [ { "date", "text", "now": true on the event that is today, if any } ].
+  seats — "title", "groups": [ { "label", "count", "color" } ], "layout": "arc" (a chamber: Senate, House, a court, a council) or "grid". For votes and rulings: who voted which way, who crossed over (a group of its own, in "peach").
+  linechart — "title", "unit", "series": [ { "label", "color", "points": [ { "x": "label", "y": number } ] } ] (one to three series, three or more points each). For polls, prices, counts over time.
+  network — "nodes": [ { "id", "label", "role", "color" } ], "links": [ { "from", "to", "label", "dashed" } ], optional "center": id. Who is connected to whom: suspects and victims, a donor and a campaign, an official and a company.
+  orgchart — "nodes": [ { "id", "label", "role", "parent": id or null, "highlight": true for the one the story is about } ]. Who answers to whom.
+  roster — "title", "rows": [ { "name", "party": "R" | "D" | "I" or empty, "role", "value" } ], "highlight": row index. A panel, a committee, the members who broke ranks.
+  units — "items": [ { "label", "value", "color" } ], "per" (what one square stands for), "prefix", "suffix". A sense of scale: one amount set against another, square by square.
+  change — "from", "to", "prefix", "suffix", "fromLabel", "toLabel", "label". A figure before and after: a sentence, a budget, a count.
+  countdown — "value", "unit" ("days", "hours"), "label". A deadline that is coming.
+  post — "author", "handle", "date", "text" (the post's exact words), "platform" (named in words only), optional "highlight". A post someone made, shown as a clean card, never imitating the platform's own design.
+  headlines — "items": [ { "outlet", "headline", "date" } ]. How the story is being reported: real headlines, word for word, two to five.
+  steps — "steps": [ { "label", "icon" } ], "current": index of where things stand. A process: a bill's path, a case's stages, how something works.
+  versus — "left": { "label", "text", "speaker", "color" }, "right": { ... }, optional "divider". Two sides, two claims, a claim and the correction.
+  banner — "kicker" ("BREAKING", "DEVELOPING", "UPDATE"), "headline". A strong open or a turn in the story.
 Design rules:
   - Two to seven elements. One idea per scene, readable in a second: a clear headline or focal point, then what supports it.
   - Elements arrive in the order the narrator says them; give each a cue from "covers".
