@@ -419,10 +419,11 @@ export async function prepareMap(spec, box) {
   const found = highlights.filter((h) => h.f);
   // Draw it on OpenStreetMap when the map server is reachable; the outline
   // map below is the fallback.
-  try {
-    const osm = await prepareWideOsm(spec, box, { d3, found, points, missing: highlights.filter((h) => !h.f).map((h) => h.name), region });
-    if (osm) return osm;
-  } catch (e) { /* fall back to the outline map */ }
+  // Every map is drawn on OpenStreetMap. If the map server can't be reached,
+  // say so rather than quietly drawing a different kind of map.
+  const osm = await prepareWideOsm(spec, box, { d3, found, points, missing: highlights.filter((h) => !h.f).map((h) => h.name), region });
+  if (osm) return osm;
+  throw new Error("Couldn't reach the map server. Check your internet connection and try again.");
   const fitParts = [...found.map((h) => mainland(h.f, d3)), ...points.map((p) => ({ type: "Feature", geometry: { type: "Point", coordinates: p.coords } }))];
   let projection;
   if (region === "us") projection = d3.geoAlbersUsa();

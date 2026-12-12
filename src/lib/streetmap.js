@@ -98,7 +98,7 @@ export async function renderStreetMap({ points = [], width, height, pad, zoom, b
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("The street map took too long to load.")), 25000);
       map.once("idle", () => { clearTimeout(timer); resolve(); });
-      map.once("error", (e) => { if (e && e.error && /Failed to fetch|NetworkError|Load failed/i.test(String(e.error.message))) { clearTimeout(timer); reject(new Error("Couldn't reach the street map server.")); } });
+      map.once("error", (e) => { if (e && e.error && /Failed to fetch|NetworkError|Load failed/i.test(String(e.error.message))) { clearTimeout(timer); reject(new Error("Couldn't reach the map server. Check your internet connection and try again.")); } });
     });
     const src = map.getCanvas();
     const img = document.createElement("canvas"); img.width = width; img.height = height;
