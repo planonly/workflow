@@ -114,9 +114,10 @@ export async function renderStreetMap({ points = [], width, height, pad, zoom, b
     const alsoProj = also.map(([lo, la]) => project(lo, la));
     // the zoom ladder: the same spot at wider zooms, for a fall from country to street
     const ladder = [];
+    const zEnd = map.getZoom();
     if (ladderFrom != null) {
-      const c = map.getCenter(), zEnd = map.getZoom();
-      for (let z = ladderFrom; z < zEnd - 0.25; z += 1) {
+      const c = map.getCenter();
+      for (let z = ladderFrom; z < zEnd - 0.4; z += 1.25) {
         map.jumpTo({ center: c, zoom: z });
         await new Promise((resolve) => { const tm = setTimeout(resolve, 15000); map.once("idle", () => { clearTimeout(tm); resolve(); }); });
         const im = document.createElement("canvas"); im.width = width; im.height = height;
@@ -124,7 +125,7 @@ export async function renderStreetMap({ points = [], width, height, pad, zoom, b
         ladder.push({ z, img: im });
       }
     }
-    return { img, proj, rings, alsoProj, zoom: map.getZoom(), ladder, finalZoom: ladder.length ? null : map.getZoom() };
+    return { img, proj, rings, alsoProj, zoom: zEnd, ladder };
   } finally {
     map.remove(); div.remove();
   }
