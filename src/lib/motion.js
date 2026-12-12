@@ -576,7 +576,7 @@ async function prepareStreet(spec, box) {
 }
 
 // How long the fall from wide to street takes, and where in it we are.
-export function zoomWindow(prep, dur) {
+function zoomWindow(prep, dur) {
   if (!prep.ladder) return null;
   const start = 0.3, len = Math.max(2.6, Math.min(6, dur * 0.5));
   return { start, end: start + len, z0: prep.ladder[0].z, z1: prep.finalZoom };
@@ -815,7 +815,7 @@ const boxPx = (b) => {
 };
 
 // When each element arrives: at its cue word, read at the narration's pace.
-export function sceneTimes(spec, dur) {
+function sceneTimes(spec, dur) {
   const cov = String(spec.covers || "").toLowerCase().replace(/[^a-z0-9$%.' ]/g, " ").split(/\s+/).filter(Boolean);
   const els = spec.elements || [];
   return els.map((el, i) => {
@@ -2073,7 +2073,7 @@ function applyCamera(ctx, cam, depth = 1) {
   ctx.scale(z, z);
   ctx.translate(-x, -y);
 }
-export function cueTime(spec, cue, dur) {
+function cueTime(spec, cue, dur) {
   const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9$%.' ]/g, " ").split(/\s+/).filter(Boolean);
   const cov = norm(spec.covers), want = norm(cue);
   if (!want.length || !cov.length) return null;
