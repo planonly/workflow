@@ -1514,7 +1514,12 @@ ANIMATIONS (graphics) — the app draws each one and the editor downloads it as 
   - Scenes are where the video gets its variety. Reach across the whole toolkit, not the same few pieces: a chamber of seats for a vote, a line for a trend, a network of who is connected to whom, a roster of the people involved, a before-and-after figure, a countdown to a deadline, a post or a quote with its speaker, the steps of a process with where things stand, two sides set against each other, a document with the key line highlighted, a fall from the country to the street where it happened, a breaking banner to open, a status board of where everyone stands, two cases side by side, who came in and who walked out, a phone call between two leaders, what we know and what we don't, a clock for the time of day, a calendar of the days ahead, a schematic of the route someone took, rings spreading from where a search began. Compose each for its moment, and use a piece only where the story has what it needs.
   - A post's or a headline's words must appear exactly in the script or the transcript; never write one from memory. A clock's time, a calendar's dates and a status must also come from them.
   - bars: two to six items. timeline: three to six events, in order. map: "highlight" the one to four countries or states the line is about (world and us only); "points" for the cities, sites and addresses the narration names.
-  - Facts: use only what the script or the transcript states — figures, dates, names, places, quotes, exactly as stated there. Do not add a number, a date or a detail that is not in them. Never round a figure into something the source did not say, never invent a value to complete a chart, and give the source of every number. If you cannot verify it, leave the animation out.
+  - EVERY ANIMATION IS DATA-RICH. An animation earns its place by showing what the narration does not: the exact figure, date, time, age, name, place, count, charge, amount or distance, laid out so the viewer sees something they could not hear. It never just restates the voice-over in fewer words.
+    Every value on screen is specific. Never a vague word where a fact should be:
+      "Afternoon, broad daylight" → "Thu, Dec 11 · about 4 p.m." ; "Teenagers" → "3 boys, ages 15, 15, 14" ; "Recently" → the date ; "Several" → the number ; "Officials" → who (NYPD Chief of Patrol John Chell) ; "Hospitalized" → where and in what condition, if known ; "A station in Brooklyn" → the station's name and line.
+    If you cannot find the specific value, drop that row, item or element — never fill it with a general word. Two specific rows beat four vague ones; a scene with nothing specific to show should be a shot instead.
+    Choose the rows, items and labels that reveal something: in a comparison, the dimensions where the cases differ or match in a way that matters (the date and time, the place, the number and ages of attackers, the victim, the charges, what happened next), not generic headings.
+  - Where the facts come from: the script, the transcript, and what you check with web search. Search to get the specifics the animation needs (an exact date or time, the full name and title of an official, the station and line, the charge, the figure and its source). Use only facts you found stated in one of these, exactly as stated; never guess, never round a figure into something the source did not say, never invent a value to complete a chart. Every animation with a fact from the web names that outlet in "source".
   - The text on screen is short: headings and labels of a few words, in plain English.
 
 DESIGNING A SCENE
@@ -1655,6 +1660,28 @@ export function animationTargets(blocks) {
   });
 }
 
+// Values that say nothing: a time of day without a time, a group without a
+// number, a when without a date. Found anywhere in an animation's on-screen
+// text, they are sent back to be replaced with the fact or dropped.
+const VAGUE = /\b(morning|afternoon|evening|night(?:time)?|overnight|daytime|broad daylight|recently|earlier|later|soon|several|many|some|a few|multiple|numerous|various|teens|teenagers|youths|juveniles|officials|authorities|people|someone|a man|a woman|a person|unknown|unclear|tbd|n\/a)\b/i;
+const SKIP_KEYS = new Set(["covers", "kind", "type", "id", "source", "enter", "box", "size", "color", "highlightColor", "align", "valign", "weight", "shape", "name", "region", "place", "alt", "lat", "lon", "style", "glows"]);
+function vagueValues(g) {
+  const out = [];
+  const walk = (v, key) => {
+    if (v == null || SKIP_KEYS.has(key)) return;
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, key));
+    if (typeof v === "object") return Object.entries(v).forEach(([k, x]) => walk(x, k));
+    if (typeof v !== "string") return;
+    const t = v.trim();
+    // short values only: a label or a cell, not a sentence of context
+    if (!t || t.split(/\s+/).length > 8 || /\d/.test(t)) return;
+    if (key === "title" || key === "kicker" || key === "label" && t.split(/\s+/).length <= 2 && !VAGUE.test(t)) return;
+    if (VAGUE.test(t)) out.push(t);
+  };
+  walk(g, "");
+  return [...new Set(out)];
+}
+
 function checkVisuals(parsed, targets, blocks = []) {
   const byId = {};
   ((parsed && parsed.blocks) || []).forEach((b) => { if (b && b.id) byId[b.id] = b; });
@@ -1673,13 +1700,15 @@ function checkVisuals(parsed, targets, blocks = []) {
   });
   const scenes = all.filter((g) => g.kind === "scene" && Array.isArray(g.elements) && g.elements.length >= 2).length;
   const needScenes = Math.ceil((all.length || 1) * 0.6);
+  const vague = [];
+  all.forEach((g) => { const v = vagueValues(g); if (v.length) vague.push({ what: g.title || g.kicker || g.kind, values: v }); });
   const repeats = [];
   for (let i = 1; i < all.length; i++) if (all[i].kind !== "scene" && all[i].kind === all[i - 1].kind) repeats.push(`${all[i - 1].kind} twice in a row`);
-  return { byId, short, scenes, needScenes, gaps, total: all.length, ok: !short.length && scenes >= needScenes && !gaps.length, repeats };
+  return { byId, short, scenes, needScenes, gaps, vague, total: all.length, ok: !short.length && scenes >= needScenes && !gaps.length && !vague.length, repeats };
 }
 
 // The second step: plan shots and animations for the finished script.
-export async function generateVisuals({ voiceover, transcript = "", title = "", apiKey, model, onStatus, signal }) {
+export async function generateVisuals({ voiceover, transcript = "", title = "", noSearch = false, apiKey, model, onStatus, signal }) {
   const blocks = (voiceover.blocks || []);
   const targets = animationTargets(blocks);
   const script = blocks.map((b) => b.type === "vo"
@@ -1698,7 +1727,7 @@ THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for 
 ${String(transcript || "").slice(0, 60000)}`;
   const messages = [{ role: "user", content: user }];
   const status = (s) => onStatus && onStatus(s.phase === "writing" ? { ...s, field: "Designing the animations and shots…", labels: [] } : s);
-  let { parsed, text } = await streamAndParse({ system: VISUALS_RULES, messages, model, apiKey, maxTokens: 48000, maxSearches: 0, onStatus: status, signal });
+  let { parsed, text } = await streamAndParse({ system: VISUALS_RULES, messages, model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 5, onStatus: status, signal });
   let check = checkVisuals(parsed, targets, blocks);
   if (parsed && !check.ok) {
     // One round of corrections, naming exactly what is missing.
@@ -1706,10 +1735,11 @@ ${String(transcript || "").slice(0, 60000)}`;
       ...check.short.map((x) => `- ${x}.`),
       check.scenes < check.needScenes ? `- Only ${check.scenes} of your ${check.total} animations are designed scenes with two or more elements; at least ${check.needScenes} must be. Turn ready-made layouts into scenes composed for their moment.` : null,
       ...check.repeats.slice(0, 3).map((x) => `- Avoid the same layout ${x}.`),
+      ...check.vague.map((v) => `- "${v.what}" shows vague values instead of facts: ${v.values.map((x) => `"${x}"`).join(", ")}. Replace each with the specific fact (the date and time, the number and ages, the name and title, the place) from the transcript or a search, or drop that row or element. Never a general word where a fact should be.`),
       ...check.gaps.map((g) => `- ${g.id}: nothing on screen for ${g.sentences.map((x) => `"${x}"`).join(" ")} — give each a shot (with "show", and "from" or "find" and "also") or an animation, its "covers" copied exactly.`),
     ].filter(Boolean).join("\n");
     onStatus && onStatus({ phase: "writing", field: "Adding the missing animations…", labels: [] });
-    const again = await streamAndParse({ system: VISUALS_RULES, messages: [...messages, { role: "assistant", content: text }, { role: "user", content: `Not enough yet:\n${fix}\n\nReturn the complete JSON again, for every block, with these fixed.` }], model, apiKey, maxTokens: 48000, maxSearches: 0, onStatus: status, signal });
+    const again = await streamAndParse({ system: VISUALS_RULES, messages: [...messages, { role: "assistant", content: text }, { role: "user", content: `Not enough yet:\n${fix}\n\nReturn the complete JSON again, for every block, with these fixed.` }], model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 3, onStatus: status, signal });
     if (again.parsed && Array.isArray(again.parsed.blocks)) { parsed = again.parsed; check = checkVisuals(parsed, targets, blocks); }
   }
   if (!parsed || !Array.isArray(parsed.blocks)) return null;
@@ -1750,7 +1780,7 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
     // script still stands and the editor sees the blocks without visuals.
     let visualsNote = "";
     try {
-      const vis = await generateVisuals({ voiceover: vo, transcript, title, apiKey, model, onStatus, signal });
+      const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal });
       if (vis) vo.blocks = vo.blocks.map((b) => (b.type === "vo" && vis.byId[b.id] ? { ...b, graphics: vis.byId[b.id].graphics || [], shots: vis.byId[b.id].shots || [] } : b));
       else visualsNote = "The animations and shots couldn't be planned this time. Ask for them in the refine box, or generate again.";
     } catch (e) {
