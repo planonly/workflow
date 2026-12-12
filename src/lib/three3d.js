@@ -573,12 +573,10 @@ export async function prepare3d(spec, assets = {}, background = null) {
   const byId = {};
   const items = []; // { obj, start, kind, data }
   const labels = []; // drawn flat over the render, crisp and never blurred
-  const cueAt = (cue, fallback) => {
-    const norm = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9$%.' ]/g, " ").split(/\s+/).filter(Boolean);
-    const cov = norm(spec.covers), want = norm(cue);
-    if (want.length && cov.length) for (let k = 0; k + want.length <= cov.length; k++) if (want.every((w, i) => cov[k + i] === w)) return { frac: k / cov.length };
-    return { at: fallback };
-  };
+  // When things arrive is a design choice, not tied to the narration's words:
+  // the set and props first, then the people, then what links them.
+  const cueAt = (cue, fallback) => ({ at: fallback });
+  const nProps = (spec.props || []).length, nFigs = Math.min(8, (spec.figures || []).length);
 
   // figures
   for (const [i, f] of (spec.figures || []).slice(0, 8).entries()) {
@@ -594,7 +592,7 @@ export async function prepare3d(spec, assets = {}, background = null) {
     if (photo) { const ph = photoHead(photo); ph.position.y = 0.06; fig.userData.joints.head.add(ph); fig.userData.joints.skull.visible = false; }
     if (f.label) { const a = new THREE.Object3D(); a.position.set(0, 2.05, 0); fig.add(a); labels.push({ anchor: a, text: f.label, style: "tag", color: f.labelColor || (f.color && f.color !== "clay" && f.color !== "white" ? f.color : null), owner: fig }); }
     byId[f.id || `f${i + 1}`] = fig;
-    items.push({ obj: fig, kind: "figure", data: f, cue: cueAt(f.cue, 0.2 + i * 0.3) });
+    items.push({ obj: fig, kind: "figure", data: f, cue: cueAt(f.cue, 0.4 + Math.min(nProps, 6) * 0.2 + i * 0.5) });
   }
 
   // props
@@ -655,7 +653,7 @@ export async function prepare3d(spec, assets = {}, background = null) {
     obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(obj);
     byId[p.id || `p${i + 1}`] = obj;
-    items.push({ obj, kind: p.type, data: p, cue: cueAt(p.cue, 0.15 + i * 0.25) });
+    items.push({ obj, kind: p.type, data: p, cue: cueAt(p.cue, 0.15 + Math.min(i, 6) * 0.2) });
   }
 
   // strings and ropes, rebuilt each frame so they follow the figures
@@ -665,7 +663,7 @@ export async function prepare3d(spec, assets = {}, background = null) {
     if (!from || !to) continue;
     const mat = glossMat(l.color || (l.type === "rope" ? "clay" : "blue"));
     const group = new THREE.Group(); scene.add(group);
-    links.push({ ...l, fromObj: from, toObj: to, group, mat, cue: cueAt(l.cue, null) });
+    links.push({ ...l, fromObj: from, toObj: to, group, mat, cue: cueAt(l.cue, 0.8 + Math.min(nProps, 6) * 0.2 + nFigs * 0.5) });
   }
 
   // camera: a longer lens than before, so the stage compresses and the background falls out of focus
@@ -795,11 +793,9 @@ export async function prepare3d(spec, assets = {}, background = null) {
 function cameraAt(r, t, dur) {
   const { base, spec } = r;
   let target = base.target.clone(), dist = base.dist * (1.12 - 0.1 * ease(t / 2.2)), yaw = base.yaw + rad(-6 * ease(t / 2.2)), pitch = base.pitch;
-  const moves = (Array.isArray(spec.camera) ? spec.camera : []).map((m) => {
-    const c = r.cueAt(m.cue, m.at != null ? +m.at : null);
-    const when = c.frac != null ? Math.max(0, c.frac * dur - 0.25) : c.at;
-    return when == null ? null : { ...m, when };
-  }).filter(Boolean).sort((a, b) => a.when - b.when);
+  // the camera's moves, in the order given, spread evenly through the scene
+  const list = (Array.isArray(spec.camera) ? spec.camera : []).filter(Boolean);
+  const moves = list.map((m, k) => ({ ...m, when: ((k + 1) * dur) / (list.length + 1.5) }));
   moves.forEach((m) => {
     if (t < m.when) return;
     const u = ease((t - m.when) / 1.4);
@@ -850,7 +846,7 @@ export function render3d(r, t, dur) {
     const fromIt = r.items.find((x) => x.obj === l.fromObj), toIt = r.items.find((x) => x.obj === l.toObj);
     const shown = Math.min(fromIt ? fromIt.obj.visible : 1, toIt ? toIt.obj.visible : 1);
     if (!shown) return;
-    const lstart = l.cue && l.cue.frac != null ? Math.max(0, l.cue.frac * dur - 0.25) : 0.9;
+    const lstart = l.cue && l.cue.frac != null ? Math.max(0, l.cue.frac * dur - 0.25) : l.cue && l.cue.at != null ? l.cue.at : 0.9;
     const grow = ease((t - lstart) / 1.0);
     if (grow <= 0) return;
     const ends = [];

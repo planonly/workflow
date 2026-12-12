@@ -503,9 +503,10 @@ function placeLabels(prep) {
 function drawMap(ctx, spec, t, dur, prep) {
   base(ctx);
   if (!prep) return;
-  if (!spec._pointStarts && Array.isArray(spec.points) && spec.points.some((pt) => pt && pt.cue)) {
-    let last = 0.8;
-    spec = { ...spec, _pointStarts: spec.points.map((pt) => { const c = pt && pt.cue ? cueTime(spec, pt.cue, dur) : null; last = c != null && c > last ? c : last + 0.4; return last; }) };
+  // places land one after another, in the order listed
+  if (!spec._pointStarts && Array.isArray(spec.points) && spec.points.length > 1) {
+    const step = Math.min(1.6, Math.max(0.5, (dur * 0.5) / spec.points.length));
+    spec = { ...spec, _pointStarts: spec.points.map((pt, i) => 1.0 + i * step) };
   }
   mapLayer(ctx, spec, t, dur, prep);
   title(ctx, t, spec.title);
@@ -837,28 +838,15 @@ function cueFrac(covers, cue) {
   }
   return want.length && best / want.length >= 0.6 ? at / cov.length : null;
 }
+// When each element arrives. The order is the design: elements come in the
+// order they are listed, one after another at an even pace, and then the
+// finished frame holds. The narration's words play no part.
 function sceneTimes(spec, dur) {
   const els = spec.elements || [];
-  const at = (cue) => { const f = cueFrac(spec.covers, cue); return f == null ? null : Math.max(0, f * dur - 0.25); };
-  // Elements always appear in the order they are listed: that is the reading
-  // order (heading before details, cause before outcome). A cue word only says
-  // how far along the narration an element arrives; one that would put it
-  // ahead of what is listed before it is ignored.
-  const n = els.length, gap = Math.min(0.9, Math.max(0.35, (dur * 0.6) / Math.max(1, n)));
-  const raw = els.map((el) => { const v = at(el.cue); return v != null ? v : isFinite(+el.at) ? +el.at : null; });
-  const starts = [];
-  for (let i = 0; i < n; i++) {
-    const prev = i ? starts[i - 1] : 0.15 - gap;
-    let v = raw[i];
-    if (v == null || v < prev + 0.3) v = prev + gap;
-    // leave room for everything still to come
-    starts.push(Math.min(v, dur - 0.6 - (n - 1 - i) * 0.3));
-  }
-  for (let i = 1; i < n; i++) if (starts[i] < starts[i - 1]) starts[i] = starts[i - 1];
-  return els.map((el, i) => {
-    const end = at(el.exitCue);
-    return { start: Math.max(0.15, starts[i]), end: end != null && end > starts[i] + 1 ? end : null };
-  });
+  const n = els.length;
+  const build = Math.min(dur * 0.6, Math.max(1.2, n * 1.4));
+  const step = n > 1 ? Math.min(2.2, Math.max(0.45, build / (n - 1))) : 0;
+  return els.map((el, i) => ({ start: Math.min(dur - 0.6, 0.4 + i * step), end: null }));
 }
 
 function fitLines(ctx, text, box, size, weight, minSize = 22) {
@@ -2138,7 +2126,8 @@ function drawScene(ctx, spec, t, dur, prep) {
   const firstAt = times.length ? Math.min(...times.map((x) => x.start)) : 0;
   const glows = Array.isArray(spec.glows) && spec.glows.length ? spec.glows : [{ x: 62, y: 52, color: "red", size: "l" }, { x: 36, y: 48, color: "blue", size: "m" }];
   const boxes = els.map((el) => boxPx(el.box));
-  const cam = spec.camera === "none" ? { z: 1, x: W / 2, y: H / 2, dx: 0, dy: 0, rot: 0, focus: null, focusAmt: 0 } : sceneCamera(spec, t, dur, times, boxes);
+  // a still camera: elements move, the frame does not
+  const cam = { z: 1, x: W / 2, y: H / 2, dx: 0, dy: 0, rot: 0, focus: null, focusAmt: 0 };
   // the light sits further back, so it moves less than the elements (parallax)
   ctx.save();
   applyCamera(ctx, cam, 0.4);
@@ -2172,7 +2161,7 @@ function drawScene(ctx, spec, t, dur, prep) {
       ctx.translate(box.x + box.w / 2 + jolt, box.y + box.h / 2); ctx.rotate((-2 * Math.PI / 180) * sp); ctx.scale(k, k); ctx.translate(-(box.x + box.w / 2), -(box.y + box.h / 2));
     }
     if (enter === "wipe") { ctx.beginPath(); ctx.rect(box.x - 10, box.y - 10, (box.w + 20) * easeInOut(step(lt, 0, 0.8)), box.h + 20); ctx.clip(); }
-    const extra = el.type === "map" && Array.isArray(el.points) ? { _pointStarts: el.points.map((pt) => { const c = pt && pt.cue ? cueTime(spec, pt.cue, dur) : null; return c != null ? Math.max(0, c - start) : null; }) } : {};
+    const extra = el.type === "map" && Array.isArray(el.points) ? { _pointStarts: el.points.map((pt, k) => 0.6 + k * 0.6) } : {};
     drawElement(ctx, { ...el, ...extra, _i: i, enter }, lt, box, { maps: prep && prep.maps, dur });
     ctx.restore();
   });
@@ -2244,10 +2233,9 @@ export function drawFrame(ctx, spec, t, dur, prep) {
   if (spec.kind === "scene3d") drawScene3d(ctx, spec, t, dur, prep);
   else if (spec.kind === "scene") drawScene(ctx, spec, t, dur, prep);
   else {
-    // ready-made layouts: the whole frame on a gently moving camera
+    // ready-made layouts, on a still camera
     base(ctx);
     ctx.save();
-    applyCamera(ctx, simpleCamera(t, dur), 1);
     if (spec.kind === "number") drawNumber(ctx, spec, t);
     else if (spec.kind === "bars") drawBars(ctx, spec, t);
     else if (spec.kind === "timeline") drawTimeline(ctx, spec, t);
