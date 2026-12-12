@@ -484,10 +484,12 @@ function placeLabels(prep) {
   const area = prep.box ? { x0: prep.box.x + 10, x1: prep.box.x + prep.box.w - 10, y0: prep.box.y + 10, y1: prep.box.y + prep.box.h - 10 } : { x0: 20, x1: W - 20, y0: 0, y1: H };
   const hit = (b) => b.x0 < area.x0 || b.x1 > area.x1 || b.y0 < area.y0 || b.y1 > area.y1 || boxes.some((o) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0);
   const tries = [[0, 0], [0, 100], [0, -70], [0, 140], [0, -140], [200, 50], [-200, 50], [200, -50], [-200, -50], [0, 210], [0, -210]];
+  // country and state names only move a little: a name far from its place is worse than a slight overlap
+  const nearTries = [[0, 0], [0, 40], [0, -40], [70, 0], [-70, 0], [0, 75], [0, -75]];
   return want.map((l) => {
     const w = widthOf(l.text, l.big);
     let pick = null;
-    for (const [ox, oy] of tries) {
+    for (const [ox, oy] of (l.big ? nearTries : tries)) {
       const x = l.anchor[0] + ox, y = l.anchor[1] + l.dy + oy;
       const b = { x0: x - w / 2 - 6, x1: x + w / 2 + 6, y0: y - 36, y1: y + 36 };
       if (!hit(b)) { pick = { xy: [x, y], b, inside: ox === 0 && oy === 0 }; break; }
