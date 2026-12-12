@@ -19,6 +19,41 @@ export default function MotionCard({ g }) {
   const [progress, setProgress] = useState(null);
   const [err, setErr] = useState("");
   const [playing, setPlaying] = useState(false);
+  const [sfxBusy, setSfxBusy] = useState(false);
+  const sfxRef = useRef(null);      // the rendered sound, made once per animation
+  const audioRef = useRef(null);    // what is playing now, so Stop stops it
+  const sfxLib = () => import("../lib/sfx");
+  const getSfx = async () => {
+    if (!sfxRef.current) { const m = await sfxLib(); sfxRef.current = await m.renderSfx(g, dur, prep); }
+    return sfxRef.current;
+  };
+  const stopAudio = () => { try { if (audioRef.current) { audioRef.current.src.stop(); audioRef.current.ctx.close(); } } catch (e) { /* already stopped */ } audioRef.current = null; };
+  // Preview plays with its sound; if the sound can't be made, it plays silent.
+  const togglePlay = async () => {
+    if (playing) { stopAudio(); setPlaying(false); return; }
+    try {
+      const buf = await getSfx();
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination); src.start();
+      audioRef.current = { ctx, src };
+    } catch (e) { /* silent preview */ }
+    setPlaying(true);
+  };
+  useEffect(() => () => stopAudio(), []);
+  useEffect(() => { sfxRef.current = null; }, [g, prep]);
+  const downloadSfx = async () => {
+    if (sfxBusy) return;
+    setSfxBusy(true); setErr("");
+    try {
+      const m = await sfxLib();
+      const blob = m.wavBlob(await getSfx());
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = url; a.download = `${fileName(g)}-sound.wav`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch (e) { setErr(e && /browser/.test(e.message || "") ? e.message : "Couldn't make the sound file. Try again."); }
+    setSfxBusy(false);
+  };
   const abortRef = useRef(null);
   const dur = Math.max(4, Math.min(20, Math.round(g.seconds || 6)));
 
@@ -50,7 +85,7 @@ export default function MotionCard({ g }) {
     let raf, t0 = performance.now();
     const tick = () => {
       const t = (performance.now() - t0) / 1000;
-      if (t >= dur) { setPlaying(false); return; }
+      if (t >= dur) { setPlaying(false); stopAudio(); return; }
       draw(t); raf = requestAnimationFrame(tick);
     };
     tick();
@@ -79,7 +114,7 @@ export default function MotionCard({ g }) {
 
   return (
     <div style={{ backgroundColor: COLORS.bg, borderColor: GFX.border }} className="rounded-xl border p-3 flex flex-wrap gap-3" data-testid={`gfx-${g.id}`}>
-      <button type="button" onClick={() => setPlaying((p) => !p)} aria-label={playing ? "Stop the preview" : "Play the preview"}
+      <button type="button" onClick={togglePlay} aria-label={playing ? "Stop the preview" : "Play the preview"}
         style={{ flex: "0 0 auto" }} className="relative rounded-lg overflow-hidden w-full sm:w-[320px] aspect-video bg-black" data-testid={`gfx-preview-${g.id}`}>
         <canvas ref={canvasRef} width={640} height={360} className="w-full h-full block" />
         {!playing && (
@@ -97,6 +132,11 @@ export default function MotionCard({ g }) {
           <button type="button" onClick={download} disabled={!motion || progress != null || (g.kind === "map" && !prep)} data-testid={`gfx-download-${g.id}`}
             style={{ backgroundColor: GFX.soft, color: GFX.text }} className="min-h-[40px] px-3.5 rounded-lg text-[13px] font-bold disabled:opacity-40">
             {progress != null ? `Making the video… ${Math.round(progress * 100)}%` : "Download MP4"}
+          </button>
+          <button type="button" onClick={downloadSfx} disabled={!motion || sfxBusy || (g.kind === "map" && !prep)} data-testid={`gfx-sound-${g.id}`}
+            style={{ backgroundColor: "rgba(255,255,255,0.06)", color: COLORS.textPrimary }} className="min-h-[40px] px-3.5 rounded-lg text-[13px] font-bold disabled:opacity-40"
+            title="Sound effects for this animation, timed to it — put it on its own audio track under the MP4">
+            {sfxBusy ? "Making the sound…" : "Download sound"}
           </button>
           {progress != null && <button type="button" onClick={() => abortRef.current && abortRef.current.abort()} style={{ color: COLORS.textMuted }} className="min-h-[40px] px-2 text-[13px] font-semibold">Cancel</button>}
         </div>
