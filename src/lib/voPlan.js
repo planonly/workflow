@@ -46,7 +46,7 @@ export function coverSpan(text, covers) {
   }
   return null;
 }
-const GRAPHIC_KINDS = ["map", "number", "bars", "timeline", "card"];
+const GRAPHIC_KINDS = ["map", "number", "bars", "timeline", "card", "scene", "scene3d"];
 
 export const words = (t) => (t || "").trim().split(/\s+/).filter(Boolean).length;
 
@@ -134,7 +134,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   const graphics = [], shots = [];
   items.forEach((it) => {
     if (it.type !== "vo") return;
-    it.graphics = (Array.isArray(it.graphics) ? it.graphics : []).filter((g) => g && GRAPHIC_KINDS.includes(g.kind) && (g.kind !== "scene" || (Array.isArray(g.elements) && g.elements.length))).map((g, i) => {
+    it.graphics = (Array.isArray(it.graphics) ? it.graphics : []).filter((g) => g && GRAPHIC_KINDS.includes(g.kind) && (g.kind !== "scene" || (Array.isArray(g.elements) && g.elements.length)) && (g.kind !== "scene3d" || (Array.isArray(g.figures) && g.figures.length) || (Array.isArray(g.props) && g.props.length))).map((g, i) => {
       const spanOf = coverSpan(it.text, g.covers);
       const from = spanOf ? spanOf.from : 0, to = spanOf ? spanOf.to : 1;
       const seconds = Math.max(3, (to - from) * it.seconds);

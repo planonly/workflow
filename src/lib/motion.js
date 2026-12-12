@@ -2142,17 +2142,58 @@ export async function prepareScene(spec) {
 
 // ---------- public ----------
 
-export async function prepare(spec) {
+export async function prepare(spec, assets) {
+  if (spec && spec.kind === "scene3d") {
+    const m = await import("./three3d.js");
+    // the background the 3D sits on: our gradient and red and blue light, without grain (that goes on top)
+    const bg = document.createElement("canvas"); bg.width = W; bg.height = H;
+    const bctx = bg.getContext("2d"); base(bctx);
+    glow(bctx, W * 0.3, H * 0.45, 560, T.glows[0], 0.75, 0.7); glow(bctx, W * 0.72, H * 0.42, 560, T.glows[1], 0.75, 0.7);
+    return { three: m, r: await m.prepare3d(spec, assets || {}, bg) };
+  }
   if (spec && spec.kind === "map") return prepareMap(spec);
   if (spec && spec.kind === "scene") return prepareScene(spec);
   return null;
 }
 
 // One frame at time t (seconds) of an animation lasting dur seconds.
+// A 3D scene: our background and light behind, the 3D render over it, then
+// the title, source, and a small "Illustration" mark in the corner.
+function drawScene3d(ctx, spec, t, dur, prep) {
+  base(ctx);
+  if (prep && prep.r) {
+    ctx.drawImage(prep.three.render3d(prep.r, t, dur), 0, 0, W, H);
+    // names and words in the scene, drawn flat so they stay sharp
+    (prep.r.screenLabels || []).forEach((l) => {
+      if (!l.on || l.p <= 0) return;
+      ctx.save(); ctx.globalAlpha = l.p;
+      if (l.style === "text") {
+        ctx.font = font(600, Math.round(64 * l.size)); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 18; ctx.fillStyle = toneOf(l.color || "white");
+        ctx.fillText(l.text, l.x, l.y + 10 * (1 - l.p));
+      } else {
+        ctx.font = font(700, Math.round(30 * l.size)); if ("letterSpacing" in ctx) ctx.letterSpacing = "3px";
+        const txt = String(l.text || "").toUpperCase(), w = ctx.measureText(txt).width + 40, h = 52 * l.size;
+        ctx.fillStyle = l.color ? toneOf(l.color) : "rgba(16,13,19,0.85)"; roundRect(ctx, l.x - w / 2, l.y - h / 2 + 8 * (1 - l.p), w, h, h / 2); ctx.fill();
+        if (!l.color) { ctx.strokeStyle = "rgba(255,255,255,0.3)"; ctx.lineWidth = 1.5; ctx.stroke(); }
+        ctx.fillStyle = T.text; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(txt, l.x, l.y + 1 + 8 * (1 - l.p));
+        if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+      }
+      ctx.restore();
+    });
+  }
+  if (spec.title) title(ctx, t, spec.title);
+  if (spec.source) sourceLine(ctx, t, spec.source);
+  ctx.save(); ctx.font = font(600, 20); if ("letterSpacing" in ctx) ctx.letterSpacing = "4px";
+  ctx.fillStyle = "rgba(255,255,255,0.55)"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+  ctx.fillText("ILLUSTRATION", 40, 34); if ("letterSpacing" in ctx) ctx.letterSpacing = "0px"; ctx.restore();
+}
+
 export function drawFrame(ctx, spec, t, dur, prep) {
   ctx.save();
   ctx.textAlign = "left";
-  if (spec.kind === "scene") drawScene(ctx, spec, t, dur, prep);
+  if (spec.kind === "scene3d") drawScene3d(ctx, spec, t, dur, prep);
+  else if (spec.kind === "scene") drawScene(ctx, spec, t, dur, prep);
   else {
     // ready-made layouts: the whole frame on a gently moving camera
     base(ctx);
@@ -2187,8 +2228,8 @@ async function pickCodec() {
 
 // Render the whole animation and return { blob, ext }. MP4 (H.264) wherever the
 // browser can encode it; otherwise a WebM recorded in real time.
-export async function renderVideo(spec, seconds, { onProgress, signal } = {}) {
-  const prep = await prepare(spec);
+export async function renderVideo(spec, seconds, { onProgress, signal, assets } = {}) {
+  const prep = await prepare(spec, assets);
   await brandReady();
   if (document.fonts && document.fonts.ready) await document.fonts.ready;
   const canvas = document.createElement("canvas");
@@ -2217,7 +2258,8 @@ export async function renderVideo(spec, seconds, { onProgress, signal } = {}) {
     if (failed) throw failed;
     muxer.finalize();
     if (onProgress) onProgress(1);
-    return { blob: new Blob([muxer.target.buffer], { type: "video/mp4" }), ext: "mp4" };
+    if (prep && prep.three) prep.three.dispose3d(prep.r);
+  return { blob: new Blob([muxer.target.buffer], { type: "video/mp4" }), ext: "mp4" };
   }
   // Fallback: record the canvas as it plays.
   const type = ["video/mp4;codecs=avc1", "video/webm;codecs=vp9", "video/webm"].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));

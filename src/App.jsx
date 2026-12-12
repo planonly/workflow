@@ -1531,6 +1531,17 @@ function WorkflowController({ user }) {
     }
   };
   // Voice-over audio goes to storage; the package keeps only its link and length.
+  // An editor's screenshot or photo for a 3D animation, kept with the package.
+  const uploadMotionAsset = async (packageId, name, blob) => {
+    try {
+      const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg");
+      const snap = await firebase.storage().ref(`motion/${packageId}/${name}-${Date.now()}.${ext}`).put(blob, { contentType: blob.type || "image/png" });
+      return await snap.ref.getDownloadURL();
+    } catch (e) {
+      return null;
+    }
+  };
+
   const uploadVoAudio = async (packageId, blockId, blob) => {
     try {
       const snap = await firebase.storage().ref(`voiceover/${packageId}/${blockId}-${Date.now()}.mp3`).put(blob, { contentType: "audio/mpeg" });
@@ -2113,7 +2124,7 @@ function WorkflowController({ user }) {
           profiles={profiles} onCreateShortsTask={createShortsTask} onCreateScriptTask={createScriptTask}
           layoutPref={(profiles[user.uid] && profiles[user.uid].studioLayout) || "classic"} onSetLayoutPref={setStudioLayout}
           onSetVideoDone={setClipVideoDone}
-          onUpdatePackage={updateClipPackage} onUploadVoAudio={uploadVoAudio}
+          onUpdatePackage={updateClipPackage} onUploadVoAudio={uploadVoAudio} onUploadAsset={uploadMotionAsset}
           onStudioBeat={tracksTime ? dayApi.studioBeat : null}
         />
       ) : mode === "messages" ? (
