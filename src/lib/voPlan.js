@@ -146,6 +146,16 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   // Animations: each one placed over the line of narration it covers.
   const graphics = [], shots = [];
   items.forEach((it) => {
+    if (it.type === "clip" && Array.isArray(it.graphics) && it.graphics.length) {
+      // half-screen scenes that play beside a long clip, over the stretch of the quote they cover
+      it.graphics = it.graphics.filter((g) => g && g.kind === "scene" && Array.isArray(g.elements) && g.elements.length).map((g, i, arr) => {
+        const spanOf = coverSpan(it.quote || "", g.covers);
+        const from = spanOf ? spanOf.from : i / arr.length, to = spanOf ? spanOf.to : (i + 1) / arr.length;
+        return { ...g, half: true, id: `${it.id}-g${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds: Math.max(4, (to - from) * it.seconds), found: !!spanOf };
+      });
+      graphics.push(...it.graphics);
+      return;
+    }
     if (it.type !== "vo") return;
     it.graphics = (Array.isArray(it.graphics) ? it.graphics : []).map(mapOutOfScene).filter((g) => g && GRAPHIC_KINDS.includes(g.kind) && (g.kind !== "scene" || (Array.isArray(g.elements) && g.elements.length))).map((g, i) => {
       const spanOf = coverSpan(it.text, g.covers);

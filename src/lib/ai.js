@@ -1498,6 +1498,8 @@ SHOTS — footage and photos only:
   - One shot covers one to two sentences. A thirty-second block has three to five shots or graphics, not one.
   - No sentence is left bare. A sentence with no animation gets a shot: if nothing specific exists, the closest real picture of what the sentence is about (the place, the person, the building, the document) with searches that find it. The app checks every sentence and sends back any that have nothing.
 
+BESIDE A LONG CLIP — a source clip longer than about 25 seconds never plays alone full screen. Answer for that clip's id too, with "graphics" only: half-screen scenes ("kind": "scene", "half": true) that play beside it while the clip runs in the left half of the frame. Each one's "covers" is a stretch of the clip's quote, copied exactly, and its boxes are in percent of the RIGHT HALF only (0–100 across that half). Design them like any scene, with what the speaker is talking about: the figures, the dates, the document, the people named, the timeline — specific facts, never a restatement of the quote. One per 15 seconds or so of clip. No shots for clips.
+
 ANIMATIONS (graphics) — the app draws each one and the editor downloads it as a video:
   - Use them for whatever a viewer would otherwise have to imagine: where something happened, how far apart two places are, a figure, a comparison, the order of events, who is on which side, the key line of a document, a fact worth holding on screen.
   - "covers" is the exact sentence or sentences of this block's "text" that the animation plays over, copied character for character. The animation runs for exactly that stretch of the narration.
@@ -1590,6 +1592,7 @@ The source is a news video — very often another outlet's broadcast segment —
 
 WHAT THE VIDEO IS
   1. COLD OPEN — ALWAYS a stretch of the source video itself, 5 to 25 seconds, word for word. Never narration, never an empty field, never skipped: every voice-over video opens on the source. Pick the moment that lands hardest with no setup — a sharp exchange, an admission, a refusal, a striking claim or line. It can be anyone in the source: a newsmaker, a witness, or the outlet's own anchor, host, reporter or guest. When a newsmaker and an anchor are equally strong, take the newsmaker.
+     The source's own opening can be the cold open when it is short (under about 20 seconds) and strong on its own: the outlet's headline open, the anchor's first line that sets up the story. Use it now and then, when it works better than a moment from the middle; otherwise take the moment that lands hardest.
   2. Then the body: voice-over blocks and source clips in the order the story is best told, which need not be the source's order. Start with a voice-over block that tells the viewer who, where and why it matters. End with a voice-over block that closes the story.
 
 LENGTH
@@ -1599,7 +1602,8 @@ THE CHANNEL'S OWN VOICE MUST CARRY THE VIDEO
 This matters for the channel's standing on YouTube, which penalises re-uploaded footage with little added. Voice-over should be the larger share of the running time — aim for at least 55 to 60 percent. Source clips are evidence, not the video itself:
   - Any part of the source can be a clip: a newsmaker, a witness, or the outlet's own anchor, host, reporter or guest. Use whatever moment best carries the story; when a newsmaker says it as well as the anchor does, prefer the newsmaker. When the clip is the outlet's own presenter or reporter, the voice-over leading into it names them and the outlet ("NBC's Hallie Jackson reported…"), so the viewer knows whose reporting it is.
   - Every voice-over video has source clips. A video that is all narration is not what this assignment is for.
-  - Keep each clip tight: usually 8 to 45 seconds, never more than about 75. Cut in on the line that matters, not on the preamble.
+  - Keep each clip tight: usually 6 to 20 seconds, never more than about 40. Cut in on the line that matters, not on the preamble; take the sentence that proves the point, not the whole answer. Long stretches of someone else's footage are a problem for the channel, so a clip runs past 25 seconds only when the moment cannot be cut shorter (a full exchange, an answer that turns at the end). Such a clip gets an animation beside it on screen, planned in the second step, so it is never just the other outlet's picture.
+  - Altogether, source clips (with the cold open) stay under about a third of the running time.
   - Never place two clips back to back without narration between them unless it is one continuous exchange.
 
 WRITING THE VOICE-OVER
@@ -1693,6 +1697,15 @@ function checkVisuals(parsed, targets, blocks = []) {
     if (left.length) gaps.push({ id: b.id, sentences: left });
   });
   const short = [], all = [];
+  // long clips need half-screen scenes beside them
+  blocks.filter((b) => b.type === "clip").forEach((b) => {
+    const sec = Math.round(wordsIn(b.quote || "") / 2.5);
+    if (sec <= 25) return;
+    const need = Math.max(1, Math.round(sec / 15));
+    const g = ((byId[b.id] || {}).graphics || []).filter((x) => x && x.kind === "scene" && Array.isArray(x.elements) && x.elements.length);
+    all.push(...g);
+    if (g.length < need) short.push(`${b.id} is a source clip of about ${sec}s and needs ${need} half-screen scene${need > 1 ? "s" : ""} beside it ("kind": "scene", "half": true, see BESIDE A LONG CLIP); you gave ${g.length}`);
+  });
   targets.forEach((t) => {
     const g = ((byId[t.id] || {}).graphics || []).filter((x) => x && x.kind);
     all.push(...g);
@@ -1713,7 +1726,7 @@ export async function generateVisuals({ voiceover, transcript = "", title = "", 
   const targets = animationTargets(blocks);
   const script = blocks.map((b) => b.type === "vo"
     ? `[${b.id}] VOICE-OVER — ${b.label || ""} (about ${Math.round(wordsIn(b.text) / 2.5)}s, needs at least ${Math.max(1, Math.round(Math.round(wordsIn(b.text) / 2.5) / 15))} animation${Math.round(wordsIn(b.text) / 2.5) >= 23 ? "s" : ""})\n${b.text}`
-    : `[${b.id}] SOURCE CLIP — ${b.speaker || ""}: "${(b.quote || b.startsWith || "").slice(0, 300)}"`).join("\n\n");
+    : (() => { const sec = Math.round(wordsIn(b.quote || "") / 2.5); return `[${b.id}] SOURCE CLIP — ${b.speaker || ""} (about ${sec}s${sec > 25 ? `; long: needs ${Math.max(1, Math.round(sec / 15))} half-screen animation${sec >= 23 * 2 ? "s" : ""} beside it` : ""}): "${(b.quote || b.startsWith || "").slice(0, 600)}"`; })()).join("\n\n");
   const total = targets.reduce((a, t) => a + t.need, 0);
   const user = `VIDEO: ${title || voiceover.angle || ""}
 ${voiceover.angle ? `ANGLE: ${voiceover.angle}\n` : ""}
@@ -1781,7 +1794,9 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
     let visualsNote = "";
     try {
       const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal });
-      if (vis) vo.blocks = vo.blocks.map((b) => (b.type === "vo" && vis.byId[b.id] ? { ...b, graphics: vis.byId[b.id].graphics || [], shots: vis.byId[b.id].shots || [] } : b));
+      if (vis) vo.blocks = vo.blocks.map((b) => (!vis.byId[b.id] ? b
+        : b.type === "vo" ? { ...b, graphics: vis.byId[b.id].graphics || [], shots: vis.byId[b.id].shots || [] }
+        : { ...b, graphics: (vis.byId[b.id].graphics || []).filter((g) => g && g.kind === "scene").map((g) => ({ ...g, half: true })) }));
       else visualsNote = "The animations and shots couldn't be planned this time. Ask for them in the refine box, or generate again.";
     } catch (e) {
       if (e && (e.cancelled || e.name === "AbortError")) throw e;

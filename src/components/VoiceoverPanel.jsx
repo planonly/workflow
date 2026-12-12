@@ -296,6 +296,13 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
                 {it.quote && <p style={{ color: "#C9CED8" }} className="text-[15px] leading-relaxed">"{it.quote}"</p>}
                 {clipFacts(it)}
                 {it.why && <span style={{ color: COLORS.textMuted }} className="text-xs">Why: {it.why}</span>}
+                {(it.graphics || []).length > 0 && (
+                  <div className="flex flex-col gap-2" data-testid={`clip-side-${it.id}`}>
+                    <Label color={TONE.vis.text}>Beside this clip</Label>
+                    <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">A long clip shouldn't play alone. Put the animation full screen, then the clip on top at 50% size in the left half: 960 × 540, top-left corner at 0, 270.</span>
+                    {it.graphics.map((g) => <MotionCard key={g.id} g={g} />)}
+                  </div>
+                )}
               </React.Fragment>
             )}
           </article>

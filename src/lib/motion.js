@@ -162,12 +162,12 @@ function title(ctx, t, text, { x = 120, y = 110, size = 60, maxWidth = 1500 } = 
   return lines.length * size * 1.18;
 }
 
-function sourceLine(ctx, t, text) {
+function sourceLine(ctx, t, text, x = 120) {
   if (!text) return;
   ctx.save();
   ctx.globalAlpha = easeOut(step(t, 1.0, 0.6));
   ctx.font = font(400, 28); ctx.fillStyle = T.faint; ctx.textBaseline = "alphabetic";
-  ctx.fillText(`Source: ${text}`, 120, H - 80);
+  ctx.fillText(`Source: ${text}`, x, H - 80);
   ctx.restore();
 }
 
@@ -505,7 +505,7 @@ function drawMap(ctx, spec, t, dur, prep) {
   if (!prep) return;
   // places land one after another, in the order listed
   if (!spec._pointStarts && Array.isArray(spec.points) && spec.points.length > 1) {
-    const step = Math.min(1.6, Math.max(0.5, (dur * 0.5) / spec.points.length));
+    const step = Math.min(0.8, Math.max(0.4, (dur * 0.35) / spec.points.length));
     spec = { ...spec, _pointStarts: spec.points.map((pt, i) => 1.0 + i * step) };
   }
   mapLayer(ctx, spec, t, dur, prep);
@@ -844,9 +844,10 @@ function cueFrac(covers, cue) {
 function sceneTimes(spec, dur) {
   const els = spec.elements || [];
   const n = els.length;
-  const build = Math.min(dur * 0.6, Math.max(1.2, n * 1.4));
-  const step = n > 1 ? Math.min(2.2, Math.max(0.45, build / (n - 1))) : 0;
-  return els.map((el, i) => ({ start: Math.min(dur - 0.6, 0.4 + i * step), end: null }));
+  // brisk: the frame is built in the first few seconds, never dragged out
+  const build = Math.min(dur * 0.4, 3.6, Math.max(0.8, n * 0.6));
+  const step = n > 1 ? Math.min(0.85, Math.max(0.3, build / (n - 1))) : 0;
+  return els.map((el, i) => ({ start: Math.min(dur - 0.6, 0.3 + i * step), end: null }));
 }
 
 function fitLines(ctx, text, box, size, weight, minSize = 22) {
@@ -2118,7 +2119,18 @@ function cueTime(spec, cue, dur) {
   return f == null ? null : Math.max(0, f * dur - 0.25);
 }
 
+// A half-screen scene plays beside a source clip: the editor puts the clip,
+// scaled to half size, in the left half (0–960 across, 270–810 down) and the
+// scene fills the right half. Its boxes are given for that half and placed here.
+export function halfSpec(spec) {
+  if (!spec || !spec.half || spec._halved) return spec;
+  const mapBox = (b) => { const [x = 0, y = 0, w = 100, h = 10] = Array.isArray(b) ? b.map(Number) : []; return [52 + x * 0.44, y, w * 0.44, h]; };
+  return { ...spec, _halved: true,
+    elements: (spec.elements || []).map((e) => (e && e.box ? { ...e, box: mapBox(e.box) } : e)),
+    glows: (Array.isArray(spec.glows) && spec.glows.length ? spec.glows : [{ x: 70, y: 50, color: "red", size: "l" }, { x: 86, y: 40, color: "blue", size: "m" }]).map((g) => ({ ...g, x: g._h ? g.x : 52 + (Number(g.x) || 50) * 0.44 })) };
+}
 function drawScene(ctx, spec, t, dur, prep) {
+  spec = halfSpec(spec);
   base(ctx);
   const els = (spec.elements || []).slice(0, 16);
   const times = (prep && prep.times) || sceneTimes(spec, dur);
@@ -2161,15 +2173,16 @@ function drawScene(ctx, spec, t, dur, prep) {
       ctx.translate(box.x + box.w / 2 + jolt, box.y + box.h / 2); ctx.rotate((-2 * Math.PI / 180) * sp); ctx.scale(k, k); ctx.translate(-(box.x + box.w / 2), -(box.y + box.h / 2));
     }
     if (enter === "wipe") { ctx.beginPath(); ctx.rect(box.x - 10, box.y - 10, (box.w + 20) * easeInOut(step(lt, 0, 0.8)), box.h + 20); ctx.clip(); }
-    const extra = el.type === "map" && Array.isArray(el.points) ? { _pointStarts: el.points.map((pt, k) => 0.6 + k * 0.6) } : {};
+    const extra = el.type === "map" && Array.isArray(el.points) ? { _pointStarts: el.points.map((pt, k) => 0.5 + k * 0.45) } : {};
     drawElement(ctx, { ...el, ...extra, _i: i, enter }, lt, box, { maps: prep && prep.maps, dur });
     ctx.restore();
   });
   ctx.restore();
-  if (spec.source) sourceLine(ctx, t, spec.source);
+  if (spec.source) sourceLine(ctx, t, spec.source, spec.half ? 1020 : 120);
 }
 
 export async function prepareScene(spec) {
+  spec = halfSpec(spec);
   const maps = {};
   await Promise.all((spec.elements || []).map(async (el, i) => {
     if (el && el.type === "map") { try { maps[i] = await prepareMap(el, boxPx(el.box)); } catch (e) { /* map left out */ } }
