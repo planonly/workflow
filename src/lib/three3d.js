@@ -355,7 +355,7 @@ function cameraAt(r, t, dur) {
     const u = ease((t - m.when) / 1.4);
     let tg = base.target, d = base.dist;
     const obj = m.focus != null && m.focus !== "all" ? r.byId[m.focus] : null;
-    if (obj) { const bx = new THREE.Box3().expandByObject(obj); tg = bx.getCenter(new THREE.Vector3()); const s = bx.getSize(new THREE.Vector3()); d = Math.max(1.6, Math.max(s.y, s.x / (W / H)) * 1.5 / (2 * Math.tan(rad(15)))); }
+    if (obj) { const bx = new THREE.Box3().expandByObject(obj); tg = bx.getCenter(new THREE.Vector3()); const s = bx.getSize(new THREE.Vector3()); d = Math.max(2.2, Math.max(s.y * 1.35, s.x / (W / H)) * 1.9 / (2 * Math.tan(rad(15)))); tg = tg.clone(); tg.y += s.y * 0.08; }
     d /= Math.max(0.6, +m.zoom || 1);
     target = target.clone().lerp(tg, u); dist = dist + (d - dist) * u;
     if (m.orbit != null) yaw = yaw + rad(+m.orbit) * u;
