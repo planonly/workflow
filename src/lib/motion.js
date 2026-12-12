@@ -595,9 +595,10 @@ function mapLayer(ctx, spec, t, dur, prep) {
     ctx.save();
     ctx.beginPath();
     sh.rings.forEach((ring) => ring.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y))));
-    ctx.globalAlpha = (0.2 + 0.5 * p) * (i === 0 ? 1 : 0.85);
+    // translucent, so the cities and roads underneath still read
+    ctx.globalAlpha = (0.12 + 0.28 * p) * (i === 0 ? 1 : 0.85);
     ctx.fillStyle = T.hi[i === 0 ? 0 : 1]; ctx.fill("evenodd");
-    ctx.globalAlpha = p; ctx.strokeStyle = T.hi[i === 0 ? 0 : 1]; ctx.lineWidth = 2.5 / zoom; ctx.stroke();
+    ctx.globalAlpha = p; ctx.strokeStyle = T.hi[i === 0 ? 0 : 1]; ctx.lineWidth = 3 / zoom; ctx.lineJoin = "round"; ctx.stroke();
     ctx.restore();
   });
   const path = prep.path(ctx);
