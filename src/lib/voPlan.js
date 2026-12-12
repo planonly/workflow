@@ -3,6 +3,7 @@
 // source clips — where to find it in the source. Pure functions, no React.
 
 import { cleanTranscript } from "./ai";
+import { gapsIn, searchFor } from "./coverage";
 
 const WORDS_PER_SEC = 2.5;
 const MARK = /\[(\d{2}:\d{2}:\d{2})-(\d{2}:\d{2}:\d{2})\]/g;
@@ -151,10 +152,14 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     // Older packages have one "visuals" line for the whole block instead.
     const raw = Array.isArray(it.shots) && it.shots.length ? it.shots
       : it.visuals ? [{ covers: "", show: it.visuals, from: "", find: (it.searchTerms || [])[0] || "", extra: (it.searchTerms || []).slice(1), whole: true }] : [];
+    // sentences nothing was planned for, so the editor is told rather than left with a gap
+    it.gaps = it.type === "vo" && (raw.length || (it.graphics || []).length)
+      ? gapsIn(it.text, [...(it.graphics || []), ...raw.filter((sh) => sh && !sh.whole)]).map((x) => ({ text: x, search: searchFor(x) }))
+      : [];
     it.shots = raw.filter((sh) => sh && (sh.show || sh.find)).map((sh, i) => {
       const spanOf = sh.whole ? null : coverSpan(it.text, sh.covers);
       const from = spanOf ? spanOf.from : 0, to = spanOf ? spanOf.to : 1;
-      return { ...sh, id: `${it.id}-s${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds: Math.max(1, (to - from) * it.seconds), found: !!spanOf || !!sh.whole };
+      return { ...sh, extra: Array.isArray(sh.extra) ? sh.extra : Array.isArray(sh.also) ? sh.also.filter((q) => typeof q === "string" && q.trim()).slice(0, 2) : [], id: `${it.id}-s${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds: Math.max(1, (to - from) * it.seconds), found: !!spanOf || !!sh.whole };
     }).sort((a, b) => a.at - b.at);
     shots.push(...it.shots);
   });

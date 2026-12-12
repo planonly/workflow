@@ -1,4 +1,5 @@
 import ICONS from "./icons.json";
+import { gapsIn } from "./coverage";
 // Claude client for turning a clip transcript into a publishing package.
 //
 // The API key is held in this browser only — never committed, never synced to
@@ -1489,11 +1490,13 @@ const VISUAL_TEXT = `Every sentence of narration has something on screen, and yo
 You make the graphics; the editor only fetches footage. Anything that is a map, a location pin, a number, a figure or sentence length, a comparison, a sequence of dates, or a key fact or statement on screen is a graphic in "graphics" — never written as a shot, never left as an instruction like "map graphic of…" or "on-screen text restating…".
 
 SHOTS — footage and photos only:
-  { "covers": "", "show": "", "from": "", "find": "" }
+  { "covers": "", "show": "", "from": "", "find": "", "also": [] }
   - "show" is what the viewer sees, concretely, in a few words: "Haren Prison's main gate from the road", "Jessica Lancini, the police wanted photo". Not a direction to the editor ("establishing shot of…", "use B-roll of…").
   - "from": if it is in the source video, "source HH:MM:SS" (or the first words spoken over it when there are no timestamps); otherwise empty.
   - "find": one Google search that finds that exact image or footage, only when it is not in the source. Never for someone who appears in the source footage, never with an invented specific. Empty when "from" is set.
+  - "also": one or two more searches that would turn up the same picture another way (a different name for the place, the outlet that filmed it, the date), or [] when "from" is set.
   - One shot covers one to two sentences. A thirty-second block has three to five shots or graphics, not one.
+  - No sentence is left bare. A sentence with no animation gets a shot: if nothing specific exists, the closest real picture of what the sentence is about (the place, the person, the building, the document) with searches that find it. The app checks every sentence and sends back any that have nothing.
 
 ANIMATIONS (graphics) — the app draws each one and the editor downloads it as a video:
   - Use them for whatever a viewer would otherwise have to imagine: where something happened, how far apart two places are, a figure, a comparison, the order of events, who is on which side, the key line of a document, a fact worth holding on screen.
@@ -1671,9 +1674,16 @@ export function animationTargets(blocks) {
   });
 }
 
-function checkVisuals(parsed, targets) {
+function checkVisuals(parsed, targets, blocks = []) {
   const byId = {};
   ((parsed && parsed.blocks) || []).forEach((b) => { if (b && b.id) byId[b.id] = b; });
+  // sentences with nothing on screen
+  const gaps = [];
+  blocks.filter((b) => b.type === "vo").forEach((b) => {
+    const got = byId[b.id] || {};
+    const left = gapsIn(b.text, [...(got.graphics || []), ...(got.shots || [])]);
+    if (left.length) gaps.push({ id: b.id, sentences: left });
+  });
   const short = [], all = [];
   targets.forEach((t) => {
     const g = ((byId[t.id] || {}).graphics || []).filter((x) => x && x.kind);
@@ -1688,7 +1698,7 @@ function checkVisuals(parsed, targets) {
   const need3d = seconds >= 60 ? 1 : 0;
   const repeats = [];
   for (let i = 1; i < all.length; i++) if (all[i].kind !== "scene" && all[i].kind === all[i - 1].kind) repeats.push(`${all[i - 1].kind} twice in a row`);
-  return { byId, short, scenes, needScenes, scenes3d, need3d, total: all.length, ok: !short.length && scenes >= needScenes && scenes3d >= need3d, repeats };
+  return { byId, short, scenes, needScenes, scenes3d, need3d, gaps, total: all.length, ok: !short.length && scenes >= needScenes && scenes3d >= need3d && !gaps.length, repeats };
 }
 
 // The second step: plan shots and animations for the finished script.
@@ -1715,7 +1725,7 @@ ${String(transcript || "").slice(0, 60000)}`;
   const messages = [{ role: "user", content: user }];
   const status = (s) => onStatus && onStatus(s.phase === "writing" ? { ...s, field: "Designing the animations and shots…", labels: [] } : s);
   let { parsed, text } = await streamAndParse({ system: VISUALS_RULES, messages, model, apiKey, maxTokens: 48000, maxSearches: 0, onStatus: status, signal });
-  let check = checkVisuals(parsed, targets);
+  let check = checkVisuals(parsed, targets, blocks);
   if (parsed && !check.ok) {
     // One round of corrections, naming exactly what is missing.
     const fix = [
@@ -1723,13 +1733,33 @@ ${String(transcript || "").slice(0, 60000)}`;
       check.scenes < check.needScenes ? `- Only ${check.scenes} of your ${check.total} animations are designed scenes with two or more elements; at least ${check.needScenes} must be. Turn ready-made layouts into scenes composed for their moment.` : null,
       check.scenes3d < check.need3d ? `- There is no 3D scene. Add at least one ("kind": "scene3d", see 3D SCENES): a reconstruction of where the story happens, in the set that fits it, or a metaphor on the studio stage. It replaces an animation or takes a stretch that has none.` : null,
       ...check.repeats.slice(0, 3).map((x) => `- Avoid the same layout ${x}.`),
+      ...check.gaps.map((g) => `- ${g.id}: nothing on screen for ${g.sentences.map((x) => `"${x}"`).join(" ")} — give each a shot (with "show", and "from" or "find" and "also") or an animation, its "covers" copied exactly.`),
     ].filter(Boolean).join("\n");
     onStatus && onStatus({ phase: "writing", field: "Adding the missing animations…", labels: [] });
     const again = await streamAndParse({ system: VISUALS_RULES, messages: [...messages, { role: "assistant", content: text }, { role: "user", content: `Not enough yet:\n${fix}\n\nReturn the complete JSON again, for every block, with these fixed.` }], model, apiKey, maxTokens: 48000, maxSearches: 0, onStatus: status, signal });
-    if (again.parsed && Array.isArray(again.parsed.blocks)) { parsed = again.parsed; check = checkVisuals(parsed, targets); }
+    if (again.parsed && Array.isArray(again.parsed.blocks)) { parsed = again.parsed; check = checkVisuals(parsed, targets, blocks); }
   }
   if (!parsed || !Array.isArray(parsed.blocks)) return null;
-  return { byId: check.byId, total: check.total, scenes: check.scenes };
+  // Anything still bare gets a small, separate request: just shots, just for those sentences.
+  if (check.gaps.length) {
+    try {
+      onStatus && onStatus({ phase: "writing", field: "Finding pictures for the uncovered lines…", labels: [] });
+      const list = check.gaps.map((g) => g.sentences.map((x) => `[${g.id}] ${x}`).join("\n")).join("\n");
+      const fill = await streamAndParse({
+        system: `You plan footage and photos for a news video's voice-over. For each sentence below, give one shot: what the viewer sees, and Google searches that find that real picture or footage. Use only what the sentence and the transcript say; never invent a specific. If the moment is in the source video, give its "from" time instead of searches.
+Return ONLY JSON: { "shots": [ { "id": "the block id in brackets", "covers": "the sentence, copied exactly", "show": "what the viewer sees, a few words", "from": "source HH:MM:SS or empty", "find": "one Google search", "also": ["one or two more searches"] } ] }`,
+        messages: [{ role: "user", content: `SENTENCES WITH NOTHING ON SCREEN:\n${list}\n\nTHE SOURCE TRANSCRIPT:\n${String(transcript || "").slice(0, 30000)}` }],
+        model, apiKey, maxTokens: 6000, maxSearches: 0, signal,
+      });
+      ((fill.parsed && fill.parsed.shots) || []).forEach((sh) => {
+        const b = sh && check.byId[sh.id];
+        if (!b || !(sh.show || sh.find)) return;
+        b.shots = [...(Array.isArray(b.shots) ? b.shots : []), { covers: sh.covers || "", show: sh.show || "", from: sh.from || "", find: sh.find || "", also: Array.isArray(sh.also) ? sh.also : [] }];
+      });
+      check = checkVisuals(parsed, targets, blocks);
+    } catch (e) { if (signal && signal.aborted) throw e; }
+  }
+  return { byId: check.byId, total: check.total, scenes: check.scenes, gaps: check.gaps };
 }
 
 export async function generateVoiceover({ history = [], apiKey, model = "claude-sonnet-5", onStatus, signal, noSearch = false, transcript = "", title = "", looks = {} }) {

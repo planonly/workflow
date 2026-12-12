@@ -245,6 +245,17 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
           {editing !== it.id && <button type="button" onClick={() => { setEditing(it.id); setDraft(it.text); }} style={{ borderColor: "transparent", color: COLORS.textMuted }} className={ghost} data-testid={`vo-edit-open-${it.id}`}>Edit the script</button>}
         </div>
         {errors[it.id] && <p style={{ color: "#F08A8A" }} className="text-xs" data-testid={`vo-error-${it.id}`}>{errors[it.id]}</p>}
+        {(it.gaps || []).length > 0 && (
+          <div style={{ backgroundColor: COLORS.bg, borderColor: COLORS.orange }} className="rounded-xl border border-dashed px-3.5 py-3 flex flex-col gap-2" data-testid={`vo-gaps-${it.id}`}>
+            <span style={{ color: COLORS.orange }} className="text-xs font-bold">Nothing planned for {it.gaps.length === 1 ? "this line" : `these ${it.gaps.length} lines`}. Put footage or a photo over {it.gaps.length === 1 ? "it" : "them"}:</span>
+            {it.gaps.map((g) => (
+              <div key={g.text} className="flex flex-col gap-1">
+                <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">"{g.text}"</span>
+                {g.search && <a href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(g.search)}`} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: TONE.vis.soft, color: TONE.vis.text }} className="self-start rounded-lg px-2.5 py-1.5 text-xs hover:brightness-125">Find: {g.search}</a>}
+              </div>
+            ))}
+          </div>
+        )}
         {((it.shots || []).length > 0 || (it.graphics || []).length > 0) && (
           <div className="flex flex-col gap-2" data-testid={`vo-screen-${it.id}`}>
             <Label color={TONE.vis.text}>On screen, line by line</Label>
