@@ -1485,23 +1485,6 @@ export async function generatePackage({ history = [], apiKey, model = "claude-so
 // Icon names Clip Studio may use in a designed scene (drawn by src/lib/motion.js).
 const ICON_LIST = Object.keys(ICONS).join(", ");
 
-const THREED_TEXT = `3D SCENES
-A 3D scene is a reconstruction or a visual metaphor, built from clay figures and props, with the camera moving through it. A reconstruction puts the story's moment in its room: the press conference, the courtroom, the office where it was decided, the street at night, the rally. It is lit like a documentary: a dark room, one hard light from above on the person who matters, the room's own lights soft and out of focus behind. A metaphor sits on the plain red-and-blue lit stage ("set": "studio"). Every video of a minute or more has at least one, and up to three: find the moment the story happens somewhere a viewer can picture (a platform, a courtroom, a press conference, a street) or the idea a metaphor says faster than a chart. Metaphors: someone pulling another's strings, two sides in a tug of war, one person singled out in a spotlight while others look on, justice out of balance on a scale, a climb up stairs or onto a podium, someone stopped by a wall, how a story was reported as article cards tilted in space. Never use one for figures or facts that need numbers. A loaded metaphor (strings, a puppet) only when the source supports it.
-  { "kind": "scene3d", "covers": "", "title": "a few words", "source": "",
-    "set": "studio" (the lit stage, for metaphors) | "press" (TV cameras on tripods behind, for a statement or press conference) | "court" (wood panelling, the bench, flags, a seal) | "office" (a window with blinds, a bookshelf, a lamp) | "street" (night: buildings with lit windows, street lamps, wet ground) | "rally" (the backs of a crowd in the foreground, stage lights behind) | "subway" (a station platform: tiled wall, pillars, the yellow edge strip, a train standing at the platform, fluorescent strip lights) | "dark" (a bare dark room),
-    "spotOn": the id of the figure the overhead light falls on (any set but studio),
-    "figures": [ { "id", "pose": "stand" | "walk" | "point" | "phone" | "armsUp" | "shrug" | "crossArms" | "pull" | "push" | "kneel" | "sit" | "podium" | "puppet" | "head_down" | "wave" | "fallen", "x": -3 to 3, "z": -2 to 2, "facing": degrees (0 faces the camera, 90 faces right, -90 faces left), "label": the name on the figure's tag, "color": "clay" | "red" | "blue", "walkTo": [x, z] to walk there,
-      "look": { "hair": "swoop" | "short" | "sidepart" | "balding" | "bald" | "long" | "bun" | "ponytail" | "curly", "hairColor": "blond" | "dark" | "brown" | "grey" | "white" | "red", "beard": "stubble" | "short" | "full" | "moustache", "glasses": "dark" | "gold", "suit": "navy" | "charcoal" | "black" | "grey" | "blue" | "tan", "tie": "red" | "blue" | "none", "longTie": true, "build": "slight" | "broad" | "heavy", "height": 0.9 to 1.1 } } ],
-    "props": [ { "id", "type": "frame" | "icon" | "box" | "podium" | "stairs" | "wall" | "ring" | "pillar" | "arrow" | "spotlight" | "scales" | "card" | "text" | "label" | "lectern" | "mics" (a cluster of press microphones) | "desk" | "chair" | "flag" | "tvcamera" | "gavel", "on": another prop's id to stand this one on top of it (mics on a lectern, a gavel on a desk), "count": mics only, 1 to 8, "seal": true (lectern with a round seal), "flag": "us" or omit with a "color", "x", "y", "z", "size", "color": "red" | "blue" | "clay" | "dark", "icon": a name from the icon list, "text": for text and label, "tip": scales only, degrees (positive tips the left pan down), "outlet", "headline", "deck", "date", "style": "light" | "blue" (cards), "float": true to bob gently, } ],
-    "links": [ { "type": "strings" | "rope", "from": id, "to": id, "color" } ],
-    "camera": [ { "focus": an id or "all", "zoom": 1 to 2, "orbit": degrees to swing around } ] }
-  - The stage is about six metres wide; a figure is 1.75 m tall. A controller for strings (a frame or an icon) floats above the figure at y 2.8 to 3.2, and the strings run to its head, hands and knees. A rope runs between two figures' hands, facing each other.
-  - Article cards: two or three, side by side at y about 1.2, tilted ("ry" ±10 to 20 degrees). The outlet and headline must be the real ones, word for word from the script or transcript; the editor can add a screenshot of the actual article, which replaces the card's face.
-  - For depth, one or two icons can float near the camera (z about 1.5, high or low in the frame) — they blur, like objects close to a lens.
-  - A real person is a clay figure with their name on its tag, made recognisable the way a caricature is: hair, suit and tie, glasses, beard, build — whatever they are known for. Use a saved look when there is one. Never a photographic likeness; the editor can add a photo, shown as a flat cut-out head.
-  - A reconstruction: a speaker at a lectern faces the camera (figure at z -0.45 with pose "podium", lectern at z 0, mics "on" the lectern, spotOn the speaker); someone at a desk sits behind it (pose "sit", desk at z 0, figure at z -0.55, a chair under them). Keep the action within x -2 to 2; the set fills the room around it on its own. On the subway set the platform runs left to right across the frame with the track behind; put figures on the platform (z -1 to 1.5). Show only what the source describes: a press conference only if there was one, a courtroom only for a hearing or trial.
-  - One idea per scene, two to six objects. The set and props appear first, then the figures in the order you list them, then the strings or ropes; the camera's moves happen in the order you list them, spread through the scene.`;
-
 const VISUAL_TEXT = `Every sentence of narration has something on screen, and you decide what. Two lists per block cover it between them, in order, with no gaps: "graphics" (animations the app makes itself) and "shots" (footage or photos the editor puts in). Each entry names, in "covers", the exact sentence or sentences of this block's "text" it plays over, copied character for character.
 
 You make the graphics; the editor only fetches footage. Anything that is a map, a location pin, a number, a figure or sentence length, a comparison, a sequence of dates, or a key fact or statement on screen is a graphic in "graphics" — never written as a shot, never left as an instruction like "map graphic of…" or "on-screen text restating…".
@@ -1528,8 +1511,7 @@ ANIMATIONS (graphics) — the app draws each one and the editor downloads it as 
     { "kind": "timeline", "covers": "", "title": "", "events": [ { "date": "short date", "text": "a few words" } ] }
     { "kind": "card", "covers": "", "kicker": "two or three words above, e.g. THE SENTENCE", "text": "the fact itself, at most ten words, e.g. 30 years for the 2019 murder of her ex-husband", "source": "who says so, or empty" }
     { "kind": "scene", ... } — see DESIGNING A SCENE
-    { "kind": "scene3d", ... } — see 3D SCENES
-  - Scenes are where the video gets its variety. Reach across the whole toolkit, not the same few pieces: a chamber of seats for a vote, a line for a trend, a network of who is connected to whom, a roster of the people involved, a before-and-after figure, a countdown to a deadline, a post or a quote with its speaker, the steps of a process with where things stand, two sides set against each other, a document with the key line highlighted, a fall from the country to the street where it happened, a breaking banner to open, a status board of where everyone stands, two cases side by side, who came in and who walked out, a phone call between two leaders, what we know and what we don't, a clock for the time of day, a calendar of the days ahead, a schematic of the route someone took, rings spreading from where a search began, and now and then a 3D metaphor. Compose each for its moment, and use a piece only where the story has what it needs.
+  - Scenes are where the video gets its variety. Reach across the whole toolkit, not the same few pieces: a chamber of seats for a vote, a line for a trend, a network of who is connected to whom, a roster of the people involved, a before-and-after figure, a countdown to a deadline, a post or a quote with its speaker, the steps of a process with where things stand, two sides set against each other, a document with the key line highlighted, a fall from the country to the street where it happened, a breaking banner to open, a status board of where everyone stands, two cases side by side, who came in and who walked out, a phone call between two leaders, what we know and what we don't, a clock for the time of day, a calendar of the days ahead, a schematic of the route someone took, rings spreading from where a search began. Compose each for its moment, and use a piece only where the story has what it needs.
   - A post's or a headline's words must appear exactly in the script or the transcript; never write one from memory. A clock's time, a calendar's dates and a status must also come from them.
   - bars: two to six items. timeline: three to six events, in order. map: "highlight" the one to four countries or states the line is about (world and us only); "points" for the cities, sites and addresses the narration names.
   - Facts: use only what the script or the transcript states — figures, dates, names, places, quotes, exactly as stated there. Do not add a number, a date or a detail that is not in them. Never round a figure into something the source did not say, never invent a value to complete a chart, and give the source of every number. If you cannot verify it, leave the animation out.
@@ -1588,8 +1570,6 @@ Design rules:
   - Example: { "kind": "scene", "covers": "The Senate passed the bill fifty-two to forty-eight, with two Democrats crossing over.", "title": "Senate vote", "source": "Senate roll call", "elements": [ { "type": "icon", "name": "ballot", "box": [8, 14, 5, 9] }, { "type": "text", "text": "Senate passes the bill", "size": "l", "box": [15, 15, 70, 10] }, { "type": "splitbar", "parts": [ { "label": "Yes", "value": 52, "color": "red" }, { "label": "No", "value": 48, "color": "blue" } ], "box": [8, 36, 84, 40] }, { "type": "text", "text": "Two Democrats voted yes", "highlight": "Two Democrats", "highlightColor": "blue", "size": "s", "color": "soft", "box": [8, 78, 84, 8] } ] }
   - Example of a street map: { "kind": "map", "covers": "The new attack happened on an L train platform at First Avenue, a few miles from the station where Liang was attacked.", "title": "Two stations", "region": "city", "points": [ { "name": "1 Av (L)", "place": "1st Avenue station, Manhattan, New York", "alt": ["First Avenue subway station, New York"], "lat": 40.73, "lon": -73.98 }, { "name": "Fort Hamilton Pkwy", "place": "Fort Hamilton Parkway station, Brooklyn, New York", "alt": [], "lat": 40.65, "lon": -73.98 } ], "measure": true, "zoomFrom": "city", "caption": "" }
 
-
-${THREED_TEXT}
 `;
 
 const VISUALS_RULES = `You are the visual director for a voice-over news video. The script is written. Your only job is to decide what is on screen for every sentence of every voice-over block: footage and photos the editor fetches ("shots"), and animations the app draws itself ("graphics"). This is the most visual part of the video; make it look designed, specific to this story, and varied from one moment to the next.
@@ -1691,19 +1671,15 @@ function checkVisuals(parsed, targets, blocks = []) {
     all.push(...g);
     if (g.length < t.need) short.push(`${t.id} (about ${t.seconds}s of narration) needs ${t.need} animation${t.need > 1 ? "s" : ""}; you gave ${g.length}`);
   });
-  const scenes = all.filter((g) => (g.kind === "scene" && Array.isArray(g.elements) && g.elements.length >= 2) || g.kind === "scene3d").length;
+  const scenes = all.filter((g) => g.kind === "scene" && Array.isArray(g.elements) && g.elements.length >= 2).length;
   const needScenes = Math.ceil((all.length || 1) * 0.6);
-  // a video of a minute or more gets at least one 3D scene
-  const seconds = targets.reduce((a, t) => a + (t.seconds || 0), 0);
-  const scenes3d = all.filter((g) => g.kind === "scene3d" && ((Array.isArray(g.figures) && g.figures.length) || (Array.isArray(g.props) && g.props.length))).length;
-  const need3d = seconds >= 60 ? 1 : 0;
   const repeats = [];
   for (let i = 1; i < all.length; i++) if (all[i].kind !== "scene" && all[i].kind === all[i - 1].kind) repeats.push(`${all[i - 1].kind} twice in a row`);
-  return { byId, short, scenes, needScenes, scenes3d, need3d, gaps, total: all.length, ok: !short.length && scenes >= needScenes && scenes3d >= need3d && !gaps.length, repeats };
+  return { byId, short, scenes, needScenes, gaps, total: all.length, ok: !short.length && scenes >= needScenes && !gaps.length, repeats };
 }
 
 // The second step: plan shots and animations for the finished script.
-export async function generateVisuals({ voiceover, transcript = "", title = "", looks = {}, apiKey, model, onStatus, signal }) {
+export async function generateVisuals({ voiceover, transcript = "", title = "", apiKey, model, onStatus, signal }) {
   const blocks = (voiceover.blocks || []);
   const targets = animationTargets(blocks);
   const script = blocks.map((b) => b.type === "vo"
@@ -1716,12 +1692,9 @@ THE SCRIPT, IN ORDER (voice-over blocks carry the ids you answer for):
 
 ${script}
 
-HOW MANY: ${total} animations in all — at least the number given for each block. At least three in five of them are scenes you design (two or more elements each), and at least one is a 3D scene. Any place the narration names goes on a map the first time it matters.
+HOW MANY: ${total} animations in all — at least the number given for each block. At least three in five of them are scenes you design (two or more elements each). Any place the narration names goes on a map the first time it matters.
 
-${Object.keys(looks || {}).length ? `SAVED LOOKS — when one of these people is a figure in a 3D scene, give it exactly this "look":
-${Object.entries(looks).map(([n, l]) => `${n}: ${JSON.stringify(l)}`).join("\n")}
-
-` : ""}THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
+THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
 ${String(transcript || "").slice(0, 60000)}`;
   const messages = [{ role: "user", content: user }];
   const status = (s) => onStatus && onStatus(s.phase === "writing" ? { ...s, field: "Designing the animations and shots…", labels: [] } : s);
@@ -1732,7 +1705,6 @@ ${String(transcript || "").slice(0, 60000)}`;
     const fix = [
       ...check.short.map((x) => `- ${x}.`),
       check.scenes < check.needScenes ? `- Only ${check.scenes} of your ${check.total} animations are designed scenes with two or more elements; at least ${check.needScenes} must be. Turn ready-made layouts into scenes composed for their moment.` : null,
-      check.scenes3d < check.need3d ? `- There is no 3D scene. Add at least one ("kind": "scene3d", see 3D SCENES): a reconstruction of where the story happens, in the set that fits it, or a metaphor on the studio stage. It replaces an animation or takes a stretch that has none.` : null,
       ...check.repeats.slice(0, 3).map((x) => `- Avoid the same layout ${x}.`),
       ...check.gaps.map((g) => `- ${g.id}: nothing on screen for ${g.sentences.map((x) => `"${x}"`).join(" ")} — give each a shot (with "show", and "from" or "find" and "also") or an animation, its "covers" copied exactly.`),
     ].filter(Boolean).join("\n");
@@ -1760,34 +1732,10 @@ Return ONLY JSON: { "shots": [ { "id": "the block id in brackets", "covers": "th
       check = checkVisuals(parsed, targets, blocks);
     } catch (e) { if (signal && signal.aborted) throw e; }
   }
-  // A video of a minute or more always has a 3D scene. If the plan still has
-  // none, one is designed on its own, for the moment that suits it best.
-  if (check.scenes3d < check.need3d) {
-    try {
-      onStatus && onStatus({ phase: "writing", field: "Designing a 3D scene…", labels: [] });
-      const one = await streamAndParse({
-        system: `You design one 3D scene for a voice-over news video. Pick the single moment in the script that a 3D scene shows best: where the story happens (a platform, a courtroom, a press conference, a street, an office, a rally) or an idea a metaphor says faster than a chart. Use only what the script and transcript say.
-
-${THREED_TEXT}
-
-Return ONLY JSON: { "id": "the voice-over block id in brackets", "graphic": { "kind": "scene3d", "covers": "the sentence or sentences it plays over, copied exactly from that block", ... } }`,
-        messages: [{ role: "user", content: `THE SCRIPT:\n\n${script}\n\n${Object.keys(looks || {}).length ? `SAVED LOOKS:\n${Object.entries(looks).map(([n, l]) => `${n}: ${JSON.stringify(l)}`).join("\n")}\n\n` : ""}THE SOURCE TRANSCRIPT:\n${String(transcript || "").slice(0, 30000)}` }],
-        model, apiKey, maxTokens: 8000, maxSearches: 0, signal,
-      });
-      const p = one.parsed, g = p && p.graphic, b = p && check.byId[p.id];
-      if (b && g && g.kind === "scene3d" && ((Array.isArray(g.figures) && g.figures.length) || (Array.isArray(g.props) && g.props.length))) {
-        // it takes over from whatever animation was on the same lines
-        const key = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 5).join(" ");
-        const k = key(g.covers);
-        b.graphics = [...(Array.isArray(b.graphics) ? b.graphics : []).filter((x) => !x || key(x.covers) !== k), g];
-        check = checkVisuals(parsed, targets, blocks);
-      }
-    } catch (e) { if (signal && signal.aborted) throw e; }
-  }
   return { byId: check.byId, total: check.total, scenes: check.scenes, gaps: check.gaps };
 }
 
-export async function generateVoiceover({ history = [], apiKey, model = "claude-sonnet-5", onStatus, signal, noSearch = false, transcript = "", title = "", looks = {} }) {
+export async function generateVoiceover({ history = [], apiKey, model = "claude-sonnet-5", onStatus, signal, noSearch = false, transcript = "", title = "" }) {
   const { parsed, text, truncated, searchCount, cacheInfo, stats } = await streamAndParse({
     system: SYSTEM_PROMPT, messages: history, model, apiKey,
     maxTokens: 64000, maxSearches: noSearch ? 0 : 6, onStatus, signal,
@@ -1802,7 +1750,7 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
     // script still stands and the editor sees the blocks without visuals.
     let visualsNote = "";
     try {
-      const vis = await generateVisuals({ voiceover: vo, transcript, title, looks, apiKey, model, onStatus, signal });
+      const vis = await generateVisuals({ voiceover: vo, transcript, title, apiKey, model, onStatus, signal });
       if (vis) vo.blocks = vo.blocks.map((b) => (b.type === "vo" && vis.byId[b.id] ? { ...b, graphics: vis.byId[b.id].graphics || [], shots: vis.byId[b.id].shots || [] } : b));
       else visualsNote = "The animations and shots couldn't be planned this time. Ask for them in the refine box, or generate again.";
     } catch (e) {
