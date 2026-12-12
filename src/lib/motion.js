@@ -717,6 +717,21 @@ function mapLayer(ctx, spec, t0, dur, prep) {
       ctx.restore();
     }
   }
+  // search rings: spreading out from a place, with no distances implied
+  if (spec.rings) {
+    const n0 = typeof spec.rings === "string" ? normName(spec.rings) : null;
+    const src = (n0 && prep.points.find((p) => normName(p.name) === n0)) || prep.points[0];
+    const rp = step(t, 1.2, 0.6);
+    if (src && rp > 0) {
+      const maxR = Math.max(prep.imgSize ? prep.imgSize[0] : W, prep.imgSize ? prep.imgSize[1] : H) * 0.45;
+      for (let k = 0; k < 4; k++) {
+        const u = ((t - 1.2) * 0.25 + k / 4) % 1;
+        if (u < 0) continue;
+        ctx.save(); ctx.globalAlpha = rp * (1 - u) * 0.8; ctx.strokeStyle = T.glows[0]; ctx.lineWidth = 3 / zoom;
+        ctx.beginPath(); ctx.arc(src.xy[0], src.xy[1], (20 + maxR * u) / zoom, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+      }
+    }
+  }
   // city / site markers
   prep.points.forEach((pt, i) => {
     const p = easeOut(step(t, pStart(i), 0.5));
@@ -778,7 +793,7 @@ function mapLayer(ctx, spec, t0, dur, prep) {
 // and brought in on a cue word from the narration it plays over.
 
 export const ICON_NAMES = Object.keys(ICONS);
-export const SCENE_TYPES = ["text", "number", "icon", "shape", "arrow", "person", "quote", "document", "splitbar", "list", "map", "bars", "timeline", "seats", "linechart", "network", "orgchart", "roster", "units", "change", "countdown", "post", "headlines", "steps", "versus", "banner"];
+export const SCENE_TYPES = ["text", "number", "icon", "shape", "arrow", "person", "quote", "document", "splitbar", "list", "map", "bars", "timeline", "seats", "linechart", "network", "orgchart", "roster", "units", "change", "countdown", "post", "headlines", "steps", "versus", "banner", "status", "compare", "inout", "call", "knowns", "clock", "calendar", "path"];
 
 const pathCache = {};
 function iconPaths(name) {
@@ -1063,6 +1078,14 @@ function drawElement(ctx, el, lt, box, scene) {
     case "steps": drawSteps(ctx, el, lt, box); break;
     case "versus": drawVersus(ctx, el, lt, box); break;
     case "banner": drawBanner(ctx, el, lt, box); break;
+    case "status": drawStatus(ctx, el, lt, box); break;
+    case "compare": drawCompare(ctx, el, lt, box); break;
+    case "inout": drawInOut(ctx, el, lt, box); break;
+    case "call": drawCall(ctx, el, lt, box); break;
+    case "knowns": drawKnowns(ctx, el, lt, box); break;
+    case "clock": drawClock(ctx, el, lt, box); break;
+    case "calendar": drawCalendar(ctx, el, lt, box); break;
+    case "path": drawPath(ctx, el, lt, box); break;
     default:
   }
 }
@@ -1531,6 +1554,324 @@ function drawBanner(ctx, el, lt, box) {
     textIn(ctx, el.headline, { x: box.x + kh * 0.45, y: box.y + kh + 12, w: box.w - kh * 0.9, h: box.h - kh - 24 }, { size: el.size || "l", weight: 600, valign: "middle", reveal: clamp01((lt - 0.5) / Math.max(0.6, String(el.headline || "").length * 0.03)) });
     ctx.restore();
   }
+}
+
+// ---------- pieces for developing stories ----------
+// Status board, case comparison, who came in and who left, phone call,
+// what we know and don't, clock, calendar, escape path diagram.
+
+// A simple standing figure: a head and shoulders, filled with a gradient.
+function drawFigure(ctx, x, y, h, color, alpha = 1, ring = false) {
+  const tone = toneOf(color || "soft");
+  ctx.save(); ctx.globalAlpha *= alpha;
+  const g = ctx.createLinearGradient(0, y - h, 0, y);
+  g.addColorStop(0, hexA(tone.startsWith("#") ? tone : "#FFFFFF", 0.95)); g.addColorStop(1, hexA(tone.startsWith("#") ? tone : "#FFFFFF", 0.35));
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(x, y - h * 0.8, h * 0.15, 0, Math.PI * 2); ctx.fill();
+  const w = h * 0.46, top = y - h * 0.6;
+  ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x - w / 2, top + w * 0.35); ctx.quadraticCurveTo(x - w / 2, top, x, top); ctx.quadraticCurveTo(x + w / 2, top, x + w / 2, top + w * 0.35); ctx.lineTo(x + w / 2, y); ctx.closePath(); ctx.fill();
+  if (ring) { ctx.strokeStyle = tone; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y - h * 0.48, h * 0.42, h * 0.62, 0, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.restore();
+}
+
+function drawStatus(ctx, el, lt, box) {
+  const rows = (el.rows || []).filter((r) => r && r.name).slice(0, 7);
+  const top = el.title ? 76 : 0;
+  if (el.title) textIn(ctx, el.title, { x: box.x, y: box.y, w: box.w, h: 64 }, { size: "m", weight: 500 });
+  const rowH = Math.min(130, (box.h - top) / Math.max(1, rows.length));
+  const STATE = { alert: "red", ok: "blue", unknown: "soft", neutral: "white" };
+  rows.forEach((r, i) => {
+    const p = easeOut(step(lt, 0.25 + i * 0.35, 0.45));
+    if (p <= 0) return;
+    const y = box.y + top + i * rowH, col = toneOf(STATE[r.state] || "white");
+    ctx.save(); ctx.globalAlpha *= p; ctx.translate(-30 * (1 - p), 0);
+    ctx.fillStyle = "rgba(255,255,255,0.05)"; roundRect(ctx, box.x, y + 6, box.w, rowH - 12, 14); ctx.fill();
+    ctx.fillStyle = col; roundRect(ctx, box.x, y + 6, 8, rowH - 12, 4); ctx.fill();
+    textIn(ctx, r.name, { x: box.x + 34, y: y + rowH * 0.14, w: box.w * 0.5, h: rowH * 0.42 }, { size: 40, weight: 600, valign: "middle" });
+    if (r.note) textIn(ctx, r.note, { x: box.x + 34, y: y + rowH * 0.56, w: box.w * 0.52, h: rowH * 0.34 }, { size: 26, weight: 400, color: "soft" });
+    // the status, as a chip; "alert" pulses
+    const sx = box.x + box.w - 30, sy = y + rowH / 2;
+    ctx.font = font(700, 26); if ("letterSpacing" in ctx) ctx.letterSpacing = "3px";
+    const label = String(r.status || "").toUpperCase(), tw = ctx.measureText(label).width + 64;
+    ctx.fillStyle = hexA(col.startsWith("#") ? col : "#FFFFFF", 0.18); roundRect(ctx, sx - tw, sy - 26, tw, 52, 26); ctx.fill();
+    ctx.strokeStyle = hexA(col.startsWith("#") ? col : "#FFFFFF", 0.7); ctx.lineWidth = 1.5; ctx.stroke();
+    if (r.state === "alert") { const pulse = (lt * 1.2 + i * 0.2) % 1; ctx.save(); ctx.globalAlpha *= 1 - pulse; ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx - tw + 28, sy, 8 + 14 * pulse, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(sx - tw + 28, sy, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = T.text; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(label, sx - tw + 46, sy + 1);
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+    ctx.restore();
+  });
+}
+
+function drawCompare(ctx, el, lt, box) {
+  const cols = (el.columns || []).filter(Boolean).slice(0, 3);
+  const rows = (el.rows || []).filter((r) => r && r.label).slice(0, 7);
+  if (!cols.length || !rows.length) return;
+  const top = el.title ? 76 : 0;
+  if (el.title) textIn(ctx, el.title, { x: box.x, y: box.y, w: box.w, h: 64 }, { size: "m", weight: 500 });
+  const labelW = box.w * 0.26, colW = (box.w - labelW) / cols.length, headH = 70;
+  const rowH = Math.min(110, (box.h - top - headH) / rows.length);
+  cols.forEach((c, j) => {
+    const p = easeOut(step(lt, 0.2 + j * 0.2, 0.5));
+    ctx.save(); ctx.globalAlpha *= p;
+    const x = box.x + labelW + colW * j, col = toneOf(c.color || ["red", "blue", "peach"][j]);
+    glow(ctx, x + colW / 2, box.y + top + headH / 2, colW * 0.5, col, 0.35, 0.5);
+    textIn(ctx, c.label, { x: x + 12, y: box.y + top, w: colW - 24, h: headH - 14 }, { size: 34, weight: 600, align: "center", valign: "middle" });
+    ctx.fillStyle = col; ctx.fillRect(x + 24, box.y + top + headH - 8, colW - 48, 4);
+    ctx.restore();
+  });
+  rows.forEach((r, i) => {
+    const p = easeOut(step(lt, 0.7 + i * 0.3, 0.45));
+    if (p <= 0) return;
+    const y = box.y + top + headH + i * rowH;
+    const vals = (r.values || []).slice(0, cols.length).map((v) => String(v == null ? "" : v));
+    const same = r.same != null ? !!r.same : vals.every((v) => v.toLowerCase() === (vals[0] || "").toLowerCase());
+    ctx.save(); ctx.globalAlpha *= p;
+    if (i % 2 === 0) { ctx.fillStyle = "rgba(255,255,255,0.03)"; ctx.fillRect(box.x, y, box.w, rowH); }
+    textIn(ctx, r.label, { x: box.x + 16, y, w: labelW - 24, h: rowH }, { size: 28, weight: 500, color: "soft", valign: "middle" });
+    vals.forEach((v, j) => {
+      const x = box.x + labelW + colW * j;
+      if (!same) { const hp = easeOut(step(lt, 0.9 + i * 0.3, 0.5)); ctx.fillStyle = hexA(toneOf(cols[j].color || ["red", "blue", "peach"][j]), 0.16 * hp); roundRect(ctx, x + 10, y + 8, colW - 20, rowH - 16, 10); ctx.fill(); }
+      textIn(ctx, v, { x: x + 20, y, w: colW - 40, h: rowH }, { size: 32, weight: same ? 400 : 600, align: "center", valign: "middle", color: same ? "soft" : "white" });
+    });
+    if (same && vals.length > 1) { ctx.font = font(500, 26); ctx.fillStyle = T.faint; ctx.textAlign = "center"; ctx.textBaseline = "middle"; for (let j = 1; j < vals.length; j++) ctx.fillText("=", box.x + labelW + colW * j, y + rowH / 2); }
+    ctx.restore();
+  });
+}
+
+function drawInOut(ctx, el, lt, box) {
+  const ins = (el.in || []).filter(Boolean).slice(0, 5), outs = (el.out || []).filter(Boolean).slice(0, 5), stayed = (el.stayed || []).filter(Boolean).slice(0, 3);
+  const lab = (x) => (typeof x === "string" ? x : x.label || "");
+  const room = { x: box.x + box.w * 0.3, y: box.y + box.h * 0.12, w: box.w * 0.4, h: box.h * 0.62 };
+  ctx.save();
+  ctx.fillStyle = "rgba(255,255,255,0.04)"; roundRect(ctx, room.x, room.y, room.w, room.h, 22); ctx.fill();
+  ctx.setLineDash([10, 10]); ctx.strokeStyle = "rgba(255,255,255,0.25)"; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+  ctx.restore();
+  if (el.place) textIn(ctx, el.place, { x: room.x, y: room.y - 54, w: room.w, h: 48 }, { size: "kicker", align: "center", color: "soft" });
+  const fh = Math.min(room.h * 0.5, 190), floor = room.y + room.h - 40;
+  const spread = (n, i, x0, w) => x0 + (w * (i + 0.5)) / Math.max(1, n);
+  // in: walk from the left into the room
+  const inP = easeInOut(step(lt, 0.3, 1.3)), swap = step(lt, 2.0, 0.5), outP = easeInOut(step(lt, 2.4, 1.4));
+  if (swap < 1) ins.forEach((f, i) => {
+    const tx = spread(ins.length, i, room.x + 30, room.w - 60), sx = box.x + 40 + i * 30;
+    const x = sx + (tx - sx) * inP;
+    drawFigure(ctx, x, floor, fh, (f && f.color) || "soft", (1 - swap) * Math.min(1, inP * 3));
+    if (inP > 0.9) { ctx.save(); ctx.globalAlpha *= (1 - swap); textIn(ctx, lab(f), { x: x - 110, y: floor + 10, w: 220, h: 60 }, { size: 24, weight: 500, align: "center" }); ctx.restore(); }
+  });
+  if (el.inLabel && inP > 0) { ctx.save(); ctx.globalAlpha *= (1 - swap) * inP; textIn(ctx, el.inLabel, { x: box.x, y: box.y + box.h - 70, w: box.w, h: 60 }, { size: "s", align: "center", color: "soft" }); ctx.restore(); }
+  // then: some leave to the right, someone stays behind
+  if (swap > 0) {
+    outs.forEach((f, i) => {
+      const gap = Math.min(250, (box.x + box.w - (room.x + room.w)) / Math.max(1, outs.length) + 40);
+      const sx = spread(outs.length, i, room.x + 30, room.w - 60), tx = box.x + box.w - 110 - (outs.length - 1 - i) * gap;
+      const x = sx + (tx - sx) * outP;
+      drawFigure(ctx, x, floor, fh, (f && f.color) || "blue", swap);
+      ctx.save(); ctx.globalAlpha *= swap; textIn(ctx, lab(f), { x: x - 105, y: floor + 10, w: 210, h: 70 }, { size: 24, weight: 500, align: "center" }); ctx.restore();
+    });
+    stayed.forEach((f, i) => {
+      const x = spread(stayed.length, i, room.x + room.w * 0.25, room.w * 0.5);
+      const sp = easeOut(step(lt, 2.8, 0.6));
+      glow(ctx, x, floor - fh * 0.5, fh * 1.2, toneOf((f && f.color) || "red"), 0.7 * sp, 1);
+      drawFigure(ctx, x, floor, fh, (f && f.color) || "red", swap, sp > 0.5);
+      ctx.save(); ctx.globalAlpha *= swap; textIn(ctx, lab(f), { x: x - 120, y: floor + 10, w: 240, h: 60 }, { size: 26, weight: 600, align: "center" }); ctx.restore();
+    });
+    if (el.outLabel) { ctx.save(); ctx.globalAlpha *= easeOut(step(lt, 3.2, 0.5)); textIn(ctx, el.outLabel, { x: box.x, y: box.y + box.h - 70, w: box.w, h: 60 }, { size: "s", align: "center" }); ctx.restore(); }
+  }
+}
+
+function drawCall(ctx, el, lt, box) {
+  const L = el.left || {}, R = el.right || {};
+  const cy = box.y + box.h * 0.38, r = Math.min(box.h * 0.2, 110);
+  const lx = box.x + box.w * 0.16, rx = box.x + box.w * 0.84;
+  const pl = easeOut(step(lt, 0.2, 0.5)), pr = easeOut(step(lt, 0.5, 0.5));
+  nodeDisc(ctx, lx, cy, r, L.name, L.color || "red", pl);
+  nodeDisc(ctx, rx, cy, r, R.name, R.color || "blue", pr);
+  [[L, lx, pl], [R, rx, pr]].forEach(([s, x, p]) => {
+    ctx.save(); ctx.globalAlpha *= p;
+    textIn(ctx, s.name, { x: x - 220, y: cy + r + 18, w: 440, h: 50 }, { size: 36, weight: 600, align: "center" });
+    if (s.role) textIn(ctx, s.role, { x: x - 220, y: cy + r + 66, w: 440, h: 40 }, { size: 26, weight: 400, align: "center", color: "soft" });
+    ctx.restore();
+  });
+  // the line between them, with signal travelling both ways
+  const lp = easeInOut(step(lt, 0.8, 0.6));
+  const a = lx + r + 20, b = rx - r - 20;
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,255,255,0.2)"; ctx.lineWidth = 3; ctx.setLineDash([6, 10]);
+  ctx.beginPath(); ctx.moveTo(a, cy); ctx.lineTo(a + (b - a) * lp, cy); ctx.stroke(); ctx.setLineDash([]);
+  if (lp >= 1) for (let k = 0; k < 6; k++) {
+    const u = ((lt * 0.6 + k / 6) % 1), dir = k % 2 ? 1 : -1, x = dir > 0 ? a + (b - a) * u : b - (b - a) * u;
+    ctx.fillStyle = toneOf(dir > 0 ? L.color || "red" : R.color || "blue"); ctx.globalAlpha = Math.sin(u * Math.PI);
+    ctx.beginPath(); ctx.arc(x, cy, 6, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+  const ip = easeOut(step(lt, 1.0, 0.5));
+  if (ip > 0) drawIcon(ctx, { name: el.icon || "phone", color: "white" }, { x: box.x + box.w / 2 - 55, y: cy - 55, w: 110, h: 110 }, lt);
+  if (el.label) { ctx.save(); ctx.globalAlpha *= ip; textIn(ctx, el.label, { x: box.x + box.w / 2 - 260, y: cy - 130, w: 520, h: 50 }, { size: "kicker", align: "center", color: "soft" }); ctx.restore(); }
+  if (el.date) { ctx.save(); ctx.globalAlpha *= ip; textIn(ctx, el.date, { x: box.x + box.w / 2 - 260, y: cy + 70, w: 520, h: 40 }, { size: 24, weight: 400, align: "center", color: "soft" }); ctx.restore(); }
+  if (el.result) {
+    const rp = easeOut(step(lt, 2.0, 0.5));
+    if (rp > 0) { ctx.save(); ctx.globalAlpha *= rp; pill(ctx, box.x + box.w / 2, box.y + box.h * 0.86 + 16 * (1 - rp), el.result, { size: 34, bg: hexA(T.glows[0], 0.25), border: hexA(T.glows[0], 0.8) }); ctx.restore(); }
+  }
+}
+
+function drawKnowns(ctx, el, lt, box) {
+  const known = (el.known || []).filter(Boolean).slice(0, 6), unknown = (el.unknown || []).filter(Boolean).slice(0, 6);
+  const colW = box.w * 0.47;
+  const column = (items, x, title, mark, color, delay) => {
+    const tp = easeOut(step(lt, delay, 0.5));
+    ctx.save(); ctx.globalAlpha *= tp;
+    textIn(ctx, title, { x, y: box.y, w: colW, h: 50 }, { size: "kicker", color });
+    ctx.fillStyle = toneOf(color); ctx.fillRect(x, box.y + 52, colW * tp, 3);
+    ctx.restore();
+    const rowH = Math.min(120, (box.h - 80) / Math.max(1, items.length));
+    items.forEach((it, i) => {
+      const p = easeOut(step(lt, delay + 0.4 + i * 0.35, 0.4));
+      if (p <= 0) return;
+      const y = box.y + 80 + i * rowH;
+      ctx.save(); ctx.globalAlpha *= p;
+      ctx.fillStyle = hexA(toneOf(color), 0.2); ctx.beginPath(); ctx.arc(x + 24, y + 28, 22, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = toneOf(color); ctx.lineWidth = 2; ctx.stroke();
+      ctx.font = font(700, 26); ctx.fillStyle = T.text; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(mark, x + 24, y + 29);
+      textIn(ctx, typeof it === "string" ? it : it.text, { x: x + 64, y: y + 4, w: colW - 70, h: rowH - 10 }, { size: 32, weight: 500, color: mark === "?" ? "soft" : "white" });
+      ctx.restore();
+    });
+  };
+  column(known, box.x, el.knownLabel || "What we know", "✓", "blue", 0.2);
+  column(unknown, box.x + box.w - colW, el.unknownLabel || "What we don't know", "?", "red", 0.8);
+}
+
+function parseTime(el) {
+  let h = Number(el.hour), m = Number(el.minute) || 0;
+  if (!isFinite(h) && el.time) {
+    const mt = String(el.time).toLowerCase().match(/(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?/);
+    if (mt) { h = +mt[1]; m = +(mt[2] || 0); if (mt[3] && mt[3][0] === "p" && h < 12) h += 12; if (mt[3] && mt[3][0] === "a" && h === 12) h = 0; }
+  }
+  return isFinite(h) ? { h: ((h % 24) + 24) % 24, m: Math.max(0, Math.min(59, m)) } : null;
+}
+function drawClock(ctx, el, lt, box) {
+  const tm = parseTime(el);
+  if (!tm) return;
+  const r = Math.min(box.w, box.h) * 0.36, cx = box.x + box.w / 2, cy = box.y + r + 12;
+  const p = easeInOut(step(lt, 0.3, 1.8));
+  const total = (tm.h % 12) * 60 + tm.m, now = total * p;
+  ctx.save();
+  glow(ctx, cx, cy, r * 1.6, toneOf(el.color || "red"), 0.5 * p, 1);
+  ctx.fillStyle = "rgba(255,255,255,0.04)"; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.3)"; ctx.lineWidth = 3; ctx.stroke();
+  for (let i = 0; i < 60; i++) {
+    const a = (Math.PI * 2 * i) / 60, big = i % 5 === 0;
+    ctx.strokeStyle = big ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.18)"; ctx.lineWidth = big ? 4 : 2;
+    ctx.beginPath(); ctx.moveTo(cx + Math.sin(a) * (r - (big ? 34 : 18)), cy - Math.cos(a) * (r - (big ? 34 : 18))); ctx.lineTo(cx + Math.sin(a) * (r - 8), cy - Math.cos(a) * (r - 8)); ctx.stroke();
+  }
+  // the stretch of time swept, as a soft wedge
+  ctx.fillStyle = hexA(toneOf(el.color || "red"), 0.18);
+  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r - 40, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * (now % 720)) / 720); ctx.closePath(); ctx.fill();
+  const hand = (ang, len, w, col) => { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(ang) * len, cy - Math.cos(ang) * len); ctx.stroke(); };
+  hand((Math.PI * 2 * (now % 720)) / 720, r * 0.5, 10, T.text);
+  hand((Math.PI * 2 * (now % 60)) / 60, r * 0.75, 6, toneOf(el.color || "red"));
+  ctx.fillStyle = T.text; ctx.beginPath(); ctx.arc(cx, cy, 10, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  const fp = easeOut(step(lt, 1.9, 0.5));
+  if (fp > 0) {
+    ctx.save(); ctx.globalAlpha *= fp;
+    const h12 = tm.h % 12 || 12, ap = tm.h < 12 ? "AM" : "PM";
+    textIn(ctx, `${el.approx ? "About " : ""}${h12}:${String(tm.m).padStart(2, "0")} ${ap}`, { x: box.x, y: cy + r + 24, w: box.w, h: 70 }, { size: "l", weight: 500, align: "center" });
+    if (el.label) textIn(ctx, el.label, { x: box.x, y: cy + r + 100, w: box.w, h: box.y + box.h - (cy + r + 100) }, { size: "s", weight: 400, align: "center", color: "soft" });
+    ctx.restore();
+  }
+}
+
+function drawCalendar(ctx, el, lt, box) {
+  const days = (el.days || []).map((d) => ({ ...d, dt: new Date(`${String(d.date).slice(0, 10)}T12:00:00`) })).filter((d) => !isNaN(d.dt));
+  if (!days.length) return;
+  const today = el.today ? new Date(`${String(el.today).slice(0, 10)}T12:00:00`) : null;
+  const all = [...days.map((d) => d.dt), ...(today && !isNaN(today) ? [today] : [])];
+  const first = new Date(Math.min(...all)), last = new Date(Math.max(...all));
+  // a strip of whole days, from the first to the last date, padded to at least five
+  const span = Math.min(14, Math.max(5, Math.round((last - first) / 864e5) + 2));
+  const start = new Date(first.getTime() - (span > Math.round((last - first) / 864e5) + 1 ? 864e5 * Math.floor((span - Math.round((last - first) / 864e5) - 1) / 2) : 0));
+  const strip = Array.from({ length: span }, (_, i) => new Date(start.getTime() + i * 864e5));
+  const top = 70;
+  textIn(ctx, el.month || first.toLocaleDateString("en-US", { month: "long", year: "numeric" }), { x: box.x, y: box.y, w: box.w, h: 60 }, { size: "m", weight: 500 });
+  const cw = box.w / span, ch = Math.min(170, box.h * 0.42), y = box.y + top;
+  strip.forEach((d, i) => {
+    const p = easeOut(step(lt, 0.15 + i * 0.06, 0.4));
+    const x = box.x + i * cw;
+    const mark = days.find((m) => m.dt.toDateString() === d.toDateString());
+    const isToday = today && today.toDateString() === d.toDateString();
+    ctx.save(); ctx.globalAlpha *= p;
+    const col = mark ? toneOf(mark.color || "red") : null;
+    ctx.fillStyle = mark ? hexA(col, 0.22) : "rgba(255,255,255,0.04)"; roundRect(ctx, x + 6, y, cw - 12, ch, 14); ctx.fill();
+    if (mark) { ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.stroke(); glow(ctx, x + cw / 2, y + ch / 2, cw, col, 0.5, 1); }
+    if (isToday) { ctx.strokeStyle = T.text; ctx.lineWidth = 3; roundRect(ctx, x + 2, y - 4, cw - 4, ch + 8, 16); ctx.stroke(); }
+    ctx.font = font(500, Math.min(24, cw * 0.22)); ctx.fillStyle = T.soft; ctx.textAlign = "center"; ctx.textBaseline = "top";
+    ctx.fillText(d.toLocaleDateString("en-US", { weekday: "short" }).toUpperCase(), x + cw / 2, y + 16);
+    ctx.font = font(600, Math.min(64, cw * 0.48)); ctx.fillStyle = mark || isToday ? T.text : "rgba(255,255,255,0.55)";
+    ctx.fillText(String(d.getDate()), x + cw / 2, y + 48);
+    if (isToday) { ctx.font = font(700, 18); ctx.fillStyle = T.text; ctx.fillText("TODAY", x + cw / 2, y + ch - 30); }
+    ctx.restore();
+  });
+  // labels under the marked days, staggered so neighbours don't collide
+  days.forEach((m, k) => {
+    const i = strip.findIndex((d) => d.toDateString() === m.dt.toDateString());
+    if (i < 0) return;
+    const p = easeOut(step(lt, 0.9 + k * 0.35, 0.5));
+    if (p <= 0) return;
+    const x = box.x + i * cw + cw / 2, ly = y + ch + 26 + (k % 2) * 90;
+    ctx.save(); ctx.globalAlpha *= p;
+    ctx.strokeStyle = toneOf(m.color || "red"); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y + ch); ctx.lineTo(x, ly); ctx.stroke();
+    textIn(ctx, m.label, { x: x - 170, y: ly + 6, w: 340, h: 80 }, { size: 28, weight: 500, align: "center" });
+    ctx.restore();
+  });
+}
+
+// A schematic of a route through a place — rooms or stops as boxes, a path
+// traced between them. Always tagged as an illustration.
+function drawPath(ctx, el, lt, box) {
+  const nodes = (el.nodes || []).filter((n) => n && n.id != null).slice(0, 7);
+  if (nodes.length < 2) return;
+  const route = (el.route && el.route.length ? el.route : nodes.map((n) => n.id)).filter((id) => nodes.some((n) => n.id === id));
+  const order = route.length >= 2 ? route : nodes.map((n) => n.id);
+  const n = order.length, slotW = box.w / n;
+  const bw = Math.min(300, slotW - 40), bh = Math.min(150, box.h * 0.26);
+  const pos = {};
+  order.forEach((id, i) => { pos[id] = { x: box.x + slotW * (i + 0.5), y: box.y + box.h * (i % 2 ? 0.62 : 0.34) }; });
+  nodes.forEach((nd) => { if (!pos[nd.id]) pos[nd.id] = { x: box.x + box.w / 2, y: box.y + box.h * 0.85 }; });
+  const pathP = easeInOut(step(lt, 0.9, 0.6 + n * 0.5));
+  // the path, segment by segment, with a dot travelling along it
+  ctx.save();
+  ctx.strokeStyle = T.glows[0]; ctx.lineWidth = 5; ctx.lineCap = "round"; ctx.setLineDash([14, 12]);
+  ctx.beginPath();
+  let head = [pos[order[0]].x, pos[order[0]].y];
+  ctx.moveTo(head[0], head[1]);
+  for (let i = 1; i < n; i++) {
+    const f = Math.max(0, Math.min(1, pathP * (n - 1) - (i - 1)));
+    if (f <= 0) break;
+    const a = pos[order[i - 1]], b = pos[order[i]];
+    head = [a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f];
+    ctx.lineTo(head[0], head[1]);
+  }
+  ctx.stroke(); ctx.setLineDash([]);
+  ctx.restore();
+  order.forEach((id, i) => {
+    const nd = nodes.find((x) => x.id === id), p = pos[id];
+    const ap = easeOut(step(lt, 0.2 + i * 0.15, 0.45));
+    const marked = el.mark != null ? el.mark === id : !!nd.highlight;
+    ctx.save(); ctx.globalAlpha *= ap;
+    if (marked) glow(ctx, p.x, p.y, bw, T.glows[0], 0.7, 0.8);
+    // solid underneath, so the route passes behind the rooms rather than through them
+    roundRect(ctx, p.x - bw / 2, p.y - bh / 2, bw, bh, 18); ctx.fillStyle = "#151217"; ctx.fill();
+    ctx.fillStyle = marked ? "rgba(227,38,30,0.18)" : "rgba(255,255,255,0.05)"; ctx.fill();
+    ctx.strokeStyle = marked ? T.glows[0] : "rgba(255,255,255,0.3)"; ctx.lineWidth = marked ? 3 : 2; ctx.stroke();
+    if (nd.icon && ICONS[nd.icon]) drawIcon(ctx, { name: nd.icon, color: marked ? "red" : "white", badge: false }, { x: p.x - 26, y: p.y - bh / 2 + 14, w: 52, h: 52 }, lt);
+    textIn(ctx, nd.label, { x: p.x - bw / 2 + 14, y: p.y - bh / 2 + (nd.icon ? 66 : 20), w: bw - 28, h: bh - (nd.icon ? 74 : 40) }, { size: 28, weight: 600, align: "center", valign: "middle" });
+    ctx.restore();
+    if (nd.note) { const np = easeOut(step(lt, 0.9 + i * 0.5, 0.5)); ctx.save(); ctx.globalAlpha *= np; textIn(ctx, nd.note, { x: p.x - bw / 2 - 20, y: p.y + bh / 2 + 12, w: bw + 40, h: 70 }, { size: 22, weight: 400, align: "center", color: "soft" }); ctx.restore(); }
+  });
+  if (pathP > 0 && pathP < 1) { ctx.save(); ctx.fillStyle = T.text; ctx.shadowColor = T.glows[0]; ctx.shadowBlur = 20; ctx.beginPath(); ctx.arc(head[0], head[1], 12, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+  // always say this is a diagram, not a plan of the real place
+  ctx.save(); ctx.font = font(500, 20); if ("letterSpacing" in ctx) ctx.letterSpacing = "3px"; ctx.fillStyle = T.faint; ctx.textAlign = "right"; ctx.textBaseline = "bottom";
+  ctx.fillText(String(el.tag || "Illustration · not to scale").toUpperCase(), box.x + box.w, box.y + box.h); if ("letterSpacing" in ctx) ctx.letterSpacing = "0px"; ctx.restore();
 }
 
 // Icons: Phosphor duotone, drawn as a lit object — a glass disc with a rim of
