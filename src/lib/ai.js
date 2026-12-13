@@ -1612,10 +1612,25 @@ The source is a news video — very often another outlet's broadcast segment —
 WHAT THE VIDEO IS
   1. COLD OPEN — ALWAYS a stretch of the source video itself, 5 to 25 seconds, word for word. Never narration, never an empty field, never skipped: every voice-over video opens on the source. Pick the moment that lands hardest with no setup — a sharp exchange, an admission, a refusal, a striking claim or line. It can be anyone in the source: a newsmaker, a witness, or the outlet's own anchor, host, reporter or guest. When a newsmaker and an anchor are equally strong, take the newsmaker.
      The source's own opening can be the cold open when it is short (under about 20 seconds) and strong on its own: the outlet's headline open, the anchor's first line that sets up the story. Use it now and then, when it works better than a moment from the middle; otherwise take the moment that lands hardest.
-  2. Then the body: voice-over blocks and source clips in the order the story is best told, which need not be the source's order. Start with a voice-over block that tells the viewer who, where and why it matters. End with a voice-over block that closes the story.
+  2. Then the body, one continuous story to the end.
+
+THIS IS A YOUTUBE VIDEO, AND PEOPLE MUST WATCH IT TO THE END
+It is not a briefing, a report or a set of slides. A viewer can leave at any second, and most leave in the first thirty. Write it the way a good YouTube scriptwriter writes: as one piece, a story with a pull from start to finish, never a series of topic sections ("What happened", "Background", "Reaction", "What's next") laid end to end. Work in this order:
+
+  A. DESIGN THE STORY FIRST, in "story", before writing a word of narration:
+     - "question": the one question this video answers — what the title and thumbnail promise. ("Three young teens beat a man on the subway weeks after a killing that shocked the city. Why does it keep happening, and what can the law actually do?")
+     - "promise": what the viewer will know or understand by the end that they don't now.
+     - "arc": the beats in order, each one line — the hook, the stakes, how it builds, the turn, the payoff, the close. The order is the story's, not the source's.
+  B. WRITE IT AS ONE SCRIPT, top to bottom, narration and clips together, as the finished video plays. The "blocks" are only where the narration stops for a clip — not chapters. Each block's "label" names its beat in the arc ("Hook", "Stakes", "The turn"…), and "keeps" says in a few words what holds the viewer through it.
+  C. THE FIRST 30 SECONDS. The cold open grabs; the first narration, straight after it, says plainly what happened and why it matters right now, and opens the video's question. No scene-setting, no "in this video", no slow background. The title's promise starts being paid off here, not in minute three.
+  D. KEEP PULLING THEM FORWARD. Every 45 to 60 seconds, give the viewer a new reason to stay: a new development, a sharper detail, a question raised that the video will answer ("But police say this wasn't the first time…" — then show it). Every question you open, you answer before the end. Each block ends leaning into the next — into a clip, a fact, a turn.
+  E. CLIPS ARE BEATS. Set each one up so the viewer wants to hear it (what to listen for, why it matters), let it land, then move on with what it means. Never introduce a clip by summarising it, and never repeat what it just said.
+  F. CUT EVERYTHING THAT DOESN'T PULL. No recaps, no restating, no background the viewer doesn't need yet, no list of facts with nothing at stake. Background comes in the moment it explains something, a sentence at a time.
+  G. END STRONG. The last block lands the payoff: the answer to the video's question, what happens next and when, or the line that sums up what it means — then stops. No "in conclusion", no summary of what was just said.
+  The journalism rules still hold, all of them: every stake, open question and turn must be real and in the source; no invented suspense, no teasing something the video never delivers, no taking sides, every claim attributed.
 
 LENGTH
-As long as the material genuinely needs — no padding, no artificial brevity. Every block has to earn its place: a voice-over that repeats what the next clip says, or a clip that adds nothing the narration hasn't covered, is cut. A thin source makes a short video; a rich one makes a longer one.
+As long as the story genuinely needs — no padding, no artificial brevity. Every block has to earn its place in the arc: a voice-over that repeats what the next clip says, or a clip that adds nothing the narration hasn't covered, is cut. A thin source makes a short video; a rich one makes a longer one.
 
 THE CHANNEL'S OWN VOICE MUST CARRY THE VIDEO
 This matters for the channel's standing on YouTube, which penalises re-uploaded footage with little added. Voice-over should be the larger share of the running time — aim for at least 55 to 60 percent. Source clips are evidence, not the video itself:
@@ -1652,9 +1667,10 @@ Return ONLY this JSON object. Begin your reply with { and end it with }. No code
   "caution": "short: one to three sentences on anything unverified, any speaker label you could not confirm, any rule you could not meet — empty string if nothing",
   "voiceover": {
     "angle": "one line: the story this video tells",
+    "story": { "question": "the one question the video answers", "promise": "what the viewer will know by the end", "arc": ["hook: …", "stakes: …", "…", "payoff: …"] },
     "coldOpen": { "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: why this opens the video" },
     "blocks": [
-      { "type": "vo", "label": "a few words naming this block", "text": "the narration, exactly as it should be read" },
+      { "type": "vo", "label": "its beat in the arc, a few words", "keeps": "what holds the viewer through it, a few words", "text": "the narration, exactly as it should be read" },
       { "type": "clip", "label": "a few words naming this clip", "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: what it shows" }
     ],
     "otherClips": [ { "what": "what it is and why it helps", "search": "where or how to find it" } ]
@@ -1798,6 +1814,44 @@ Return ONLY JSON: { "shots": [ { "id": "the block id in brackets", "covers": "th
   return { byId: check.byId, total: check.total, scenes: check.scenes, gaps: check.gaps };
 }
 
+// The retention review: a second read of the finished script, as a viewer
+// would watch it. It marks where people would click away and rewrites those
+// stretches of narration. Clips, ids and order stay as they are.
+const RETENTION_RULES = `You are the editor who decides whether a YouTube news video keeps its audience. You get the full script of a voice-over video — the cold open, the narration blocks and the source clips between them, in order — and you watch it in your head as a viewer who can leave at any second.
+
+Find every place a viewer would click away, and fix the narration there:
+  - a first 30 seconds that doesn't say plainly what happened, why it matters now, and what question the video answers
+  - a stretch of 20 seconds or more with nothing new: background before it's needed, facts with nothing at stake, scene-setting
+  - narration that repeats what a clip just said, or summarises a clip before it plays
+  - a block that reads like a section of a report ("Here's what we know", "Let's look at the background") instead of the next beat of a story
+  - a block that ends flat, with nothing leaning into what comes next
+  - a question opened and never answered; a payoff that never comes; an ending that recaps instead of landing
+  - more than a minute without a new development, detail or question to pull the viewer forward
+
+Rewrite only the narration that has these problems, and only as much as it needs. Keep every fact exactly as the script and transcript state it — no new facts, figures, names or claims, no invented suspense, no teasing anything the video doesn't deliver, no taking sides, every claim still attributed. Keep the plain spoken style for a text-to-speech voice: short sentences, words in full, numbers as a newsreader says them, no stage directions. Keep each block's length within about a fifth of the original unless cutting padding. Leave clips exactly as they are; if a clip drags, say so in its note.
+
+Return ONLY JSON:
+{ "verdict": "one or two sentences: how well this holds a viewer now, and the biggest risk left",
+  "map": [ { "id": "block id, or \"open\" for the cold open", "hold": "strong" | "ok" | "weak", "note": "a few words: what holds the viewer here, or why they would leave" } ],
+  "rewrites": [ { "id": "a voice-over block id", "text": "the new narration, in full" } ] }
+"map" covers every block in order. "rewrites" holds only the blocks you changed; [] if none needed.`;
+
+async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal }) {
+  const parts = [];
+  if (vo.coldOpen && (vo.coldOpen.quote || vo.coldOpen.startsWith)) parts.push(`[open] COLD OPEN — ${vo.coldOpen.speaker || ""}: "${vo.coldOpen.quote || vo.coldOpen.startsWith}"`);
+  vo.blocks.forEach((b) => parts.push(b.type === "vo"
+    ? `[${b.id}] VOICE-OVER (${b.label || ""}; about ${Math.round(wordsIn(b.text) / 2.5)}s)\n${b.text}`
+    : `[${b.id}] SOURCE CLIP — ${b.speaker || ""} (about ${Math.round(wordsIn(b.quote || "") / 2.5)}s): "${b.quote || b.startsWith || ""}"`));
+  const story = vo.story ? `THE STORY IT MEANS TO TELL\nQuestion: ${vo.story.question || ""}\nPromise: ${vo.story.promise || ""}\nArc: ${(vo.story.arc || []).join(" → ")}\n\n` : "";
+  onStatus && onStatus({ phase: "writing", field: "Reading it as a viewer would…", labels: [] });
+  const { parsed } = await streamAndParse({
+    system: RETENTION_RULES,
+    messages: [{ role: "user", content: `${story}THE SCRIPT, IN ORDER:\n\n${parts.join("\n\n")}\n\nTHE SOURCE TRANSCRIPT (for facts only):\n${String(transcript || "").slice(0, 40000)}` }],
+    model, apiKey, maxTokens: 16000, maxSearches: 0, signal,
+  });
+  return parsed && Array.isArray(parsed.map) ? parsed : null;
+}
+
 export async function generateVoiceover({ history = [], apiKey, model = "claude-sonnet-5", onStatus, signal, noSearch = false, transcript = "", title = "" }) {
   const { parsed, text, truncated, searchCount, cacheInfo, stats } = await streamAndParse({
     system: SYSTEM_PROMPT, messages: history, model, apiKey,
@@ -1809,6 +1863,18 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
     vo.blocks = vo.blocks.filter((b) => b && (b.type === "vo" ? (b.text || "").trim() : (b.startsWith || b.quote)))
       .map((b, i) => ({ ...b, type: b.type === "clip" ? "clip" : "vo", id: `b${i + 1}` }));
     const videos = Array.isArray(parsed.videos) && parsed.videos.length ? [{ ...parsed.videos[0], shorts: [] }] : [{}];
+    // The retention review: rewrite the stretches a viewer would leave on,
+    // before anything is designed over them. If it fails, the script stands.
+    try {
+      const rev = await reviewRetention({ vo, transcript, apiKey, model, onStatus, signal });
+      if (rev) {
+        const byId = {};
+        (rev.rewrites || []).forEach((r) => { if (r && r.id && typeof r.text === "string" && r.text.trim()) byId[r.id] = r.text.trim(); });
+        vo.blocks = vo.blocks.map((b) => (b.type === "vo" && byId[b.id] && wordsIn(byId[b.id]) >= 8 ? { ...b, text: byId[b.id], reviewed: true } : b));
+        vo.retention = { verdict: String(rev.verdict || ""), map: (rev.map || []).filter((m) => m && m.id).map((m) => ({ id: String(m.id), hold: ["strong", "ok", "weak"].includes(m.hold) ? m.hold : "ok", note: String(m.note || "") })), rewrote: Object.keys(byId) };
+      }
+    } catch (e) { if (e && (e.cancelled || e.name === "AbortError")) throw e; }
+
     // Second step: shots and animations for every sentence. If it fails, the
     // script still stands and the editor sees the blocks without visuals.
     let visualsNote = "";

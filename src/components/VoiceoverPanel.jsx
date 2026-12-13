@@ -193,6 +193,18 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
         <span>{plan.withAudio} of {plan.voCount} voice-overs have audio</span>
       </p>
       {vo.angle && <p style={{ color: "#C9CED8" }} className="text-sm leading-relaxed">{vo.angle}</p>}
+      {(vo.story || vo.retention) && (
+        <div style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border }} className="rounded-xl border px-3.5 py-3 flex flex-col gap-2" data-testid="vo-story">
+          {vo.story && vo.story.question && <span style={{ color: COLORS.textPrimary }} className="text-sm leading-relaxed"><span style={{ color: COLORS.textMuted }} className="text-xs font-bold uppercase tracking-wider mr-2">The question</span>{vo.story.question}</span>}
+          {vo.story && vo.story.promise && <span style={{ color: "#C9CED8" }} className="text-[13px] leading-relaxed"><span style={{ color: COLORS.textMuted }} className="text-xs font-bold uppercase tracking-wider mr-2">By the end</span>{vo.story.promise}</span>}
+          {vo.story && Array.isArray(vo.story.arc) && vo.story.arc.length > 0 && (
+            <ol className="flex flex-col gap-0.5 pl-4 list-decimal" style={{ color: "#C9CED8" }}>
+              {vo.story.arc.map((b, i) => <li key={i} className="text-[13px] leading-relaxed">{b}</li>)}
+            </ol>
+          )}
+          {vo.retention && vo.retention.verdict && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed"><span className="font-bold">Retention check:</span> {vo.retention.verdict}{vo.retention.rewrote && vo.retention.rewrote.length ? ` · ${vo.retention.rewrote.length} block${vo.retention.rewrote.length > 1 ? "s" : ""} rewritten to hold viewers` : ""}</span>}
+        </div>
+      )}
       {!ready && <p style={{ color: COLORS.orange }} className="text-xs" data-testid="vo-not-ready">{isSupervisor ? "Add the ElevenLabs key and pick a voice in Profile → Voice-over audio to make audio." : "Voice-over audio isn't set up yet. Tell an admin."}</p>}
       {!packageId && <p style={{ color: COLORS.orange }} className="text-xs">This package isn't saved yet, so audio you make now stays on this device only. Download it before you leave.</p>}
       {result.visualsNote && <p style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid="vo-visuals-note">{result.visualsNote}</p>}
@@ -290,6 +302,13 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
                 {it.edited ? " · script edited" : ""}
               </span>
               {it.label && kind !== "open" && <span style={{ color: COLORS.textMuted }} className="text-[13px]">· {it.label}</span>}
+              {(() => {
+                const m = vo.retention && (vo.retention.map || []).find((x) => x.id === it.id);
+                const note = (m && m.note) || it.keeps;
+                if (!note) return null;
+                const tone = m && m.hold === "weak" ? COLORS.orange : m && m.hold === "strong" ? COLORS.teal : COLORS.textMuted;
+                return <span style={{ color: tone, borderColor: tone }} className="text-[12px] rounded-full border px-2 py-0.5" data-testid={`vo-hold-${it.id}`}>{m && m.hold === "weak" ? "Viewers may leave: " : "Holds: "}{note}</span>;
+              })()}
             </div>
             {kind === "vo" ? voBody(it) : (
               <React.Fragment>
