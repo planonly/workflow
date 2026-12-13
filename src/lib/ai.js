@@ -264,6 +264,13 @@ Read the transcript and determine whether it is an opening statement, a question
 
 HOUSE RULES — follow these exactly, they are not suggestions.
 
+THE LEAD — decide this before any title, and write it in "lead": one plain sentence saying what the news is. For a news report or a segment, it is the newest development the source reports, usually what the anchor opens on ("A 23-year-old man was beaten by three teens, 15, 15 and 14, on the New York City subway"). Everything else in the source — an older case it echoes, a politician's reaction, background, what comes next — is context.
+  - Both titles, the lower third, the first sentence of the description, and at least two of the three thumbnail texts are about the lead. A title or thumbnail built on the context (a reaction to a different case, a quote about something else) misrepresents what the video is, however strong the line is — that is the most common failure here, and it is never acceptable.
+  - titleQuote still needs the most striking quote, but a quote ABOUT the lead. A powerful line about the context can only appear alongside the lead, never as if it were the story ("Three Teens Held in New Subway Beating as Trump Calls Liang Sentence 'a Disgrace'" — not "Trump: 'He'll Kill Again'").
+  - The thumbnail's people come from the lead. When the lead has no recognisable face (an unnamed victim), the visual is the place or the scene, with the lead in the text — not a famous face from the context.
+  - Never state or imply something that did not happen. A maximum sentence under a law is not a sentence handed down; "last month" is not "days after"; "not clear if it is a hate crime" means no hate-crime claim or tag. Times and sequences exactly as the source gives them.
+  - Names in tags and descriptions only as the transcript or a search you ran establishes them. Never add a name the source does not give (an unnamed victim stays unnamed), and never a tag for something the source says is unconfirmed.
+
 TWO TITLES, different jobs — give both, up to 100 characters each:
   titleQuote — built around an exact quote from the transcript. The quote must be verbatim, in quotation marks. Choose the most striking, provocative, or surprising line available in the clip — not just any accurate quote, the one with the most pull — plus enough framing (who said it, in what context) to make it genuinely click-worthy and clear on its own. If the clip has a real moment of conflict, an admission, or a sharp line, that's the quote to build around.
   titleDescriptive — no quote. Built from who is involved + the issue at stake + where it is happening. Specific, SEO-led — and still a real hook: frame the stakes or the tension plainly rather than defaulting to a bland, procedural summary. No invented drama, but don't undersell real drama that's actually there either.
@@ -295,7 +302,7 @@ THUMBNAIL VISUAL AND SEARCH TERMS — each of the three thumbnail texts gets its
 
 thumbnailVisualX describes the image an editor should actually use for that one variant. It has to agree with its own thumbnail text, not be invented independently of it — a thumbnail is the image and the text working as one unit. If the text is a denial, the visual should show something that reads as a denial. If the text names a specific number or document, the visual's supporting element should be that number or document, not a generic shot of the room.
 
-thumbnailSearchTermsX carries real responsibility: the editor pastes these into a Google image search and uses whatever comes up, without independently judging whether the search itself was a good idea — that judgment has to happen here, at generation time, not there.
+thumbnailSearchTermsX carries real responsibility: the editor pastes these into a Google image search and uses whatever comes up, without independently judging whether the search itself was a good idea — that judgment has to happen here, at generation time, not there. Write each one the way an experienced news photo editor searches, so the first results are the exact picture: the full name in quotes and what makes the picture specific (the occasion, the outlet or agency that released it, the month and year), the place by its official name — "\"Jacky Liang\" family photo GoFundMe", "\"First Avenue\" L station NYPD December 2026". Never a generic search ("subway platform crime scene New York"), never the word "photo" or "image" as padding, never a name the source does not establish.
 
 THE RULE THAT MATTERS MOST: never generate a search term for whoever is actually speaking or visible in this clip's own footage. The editor is cutting this exact clip right now — they already have frame grabs of the visible speaker(s) pulled directly from the timeline. A search term like "[Speaker Name] official portrait" or "[Speaker Name] at [event]" is useless to someone who already has that person's face on their own timeline; it wastes the one thing this field is supposed to save them time on. Search terms exist ONLY for whatever the visual calls for that is genuinely NOT already visible in this footage: a document being referenced but not shown on screen, a chart, a specific building or location not filmed in this clip, or a second person who is named or discussed but does not appear in this footage. If a variant's visual is just the speaker's own expression with nothing external needed, thumbnailSearchTermsX for that variant is an empty array — do not invent a search term just to fill the field. An empty array is the correct, honest answer when nothing external is actually needed, not a gap to paper over.
 
@@ -500,7 +507,8 @@ Schema — write the fields in this order. The decision comes first so that the 
       "segmentStartsWith": "exact first 6-10 words of transcript this video covers, verbatim — empty string if this is the only video",
       "segmentEndsWith": "exact last 6-10 words of transcript this video covers, verbatim — empty string if this is the only video",
       "clipType": "what kind of moment this is, in a few words",
-      "titleQuote": "title built around an exact quote, max 100 characters",
+      "lead": "one sentence: the news this video reports, newest development first",
+      "titleQuote": "title built around an exact quote about the lead, max 100 characters",
       "titleDescriptive": "title with no quote — names, issue, location, max 100 characters",
       "description": "max 500 characters, plain text, no markdown",
       "tags": ["tags totalling no more than 500 characters"],
@@ -764,7 +772,8 @@ const SECTION_CONFIGS = {
     label: "Headline, nameplates & date",
     fields: ["lowerThirdHeadline", "nameplates", "eventDate"],
     schema: `{
-  "lowerThirdHeadline": "descriptive, max 30 characters",
+  "lead": "one sentence: the news this video reports — the headline is about it",
+  "lowerThirdHeadline": "descriptive, max 30 characters, about the lead",
   "nameplates": [{ "name": "Steve Daines", "title": "U.S. Senator (R-MT)" }],
   "eventDate": "date of the proceeding if established, formatted like '26 July 2026' — day, full month name, full year, no leading zero. Empty string if not established."
 }`,
@@ -838,6 +847,7 @@ const SECTION_CONFIGS = {
     label: "Thumbnail",
     fields: ["thumbnailTextShort", "thumbnailVisualShort", "thumbnailSearchTermsShort", "thumbnailTextMedium", "thumbnailVisualMedium", "thumbnailSearchTermsMedium", "thumbnailTextLong", "thumbnailVisualLong", "thumbnailSearchTermsLong", "thumbnailPeople"],
     schema: `{
+  "lead": "one sentence: the news this video reports — at least two of the three thumbnail texts are about it",
   "thumbnailTextShort": "exact quote from the transcript, max 30 characters",
   "thumbnailVisualShort": "one to two sentences: the image that goes WITH thumbnailTextShort specifically. Who appears and their expression/pose, PLUS any supporting element — a document, chart, location, object — that isn't just the speaker.",
   "thumbnailSearchTermsShort": ["0-3 Google image search queries — ONLY for whatever in thumbnailVisualShort is NOT already visible in this clip's own footage. Never a search term for the clip's own speaker — the editor already has their frame grabs. Empty array if nothing external is actually needed."],
@@ -854,7 +864,8 @@ const SECTION_CONFIGS = {
     label: "YouTube metadata",
     fields: ["titleQuote", "titleDescriptive", "description", "tags"],
     schema: `{
-  "titleQuote": "title built around an exact quote, max 100 characters",
+  "lead": "one sentence: the news this video reports, newest development first",
+  "titleQuote": "title built around an exact quote about the lead, max 100 characters",
   "titleDescriptive": "title with no quote — names, issue, location, max 100 characters",
   "description": "max 500 characters, plain text, no markdown",
   "tags": ["tags totalling no more than 500 characters"]
