@@ -1490,11 +1490,17 @@ const VISUAL_TEXT = `Every sentence of narration has something on screen, and yo
 You make the graphics; the editor only fetches footage. Anything that is a map, a location pin, a number, a figure or sentence length, a comparison, a sequence of dates, or a key fact or statement on screen is a graphic in "graphics" — never written as a shot, never left as an instruction like "map graphic of…" or "on-screen text restating…".
 
 SHOTS — footage and photos only:
-  { "covers": "", "show": "", "from": "", "find": "", "also": [] }
+  { "covers": "", "show": "", "from": "", "find": [ { "q": "", "where": "video" } ], "links": [ { "label": "", "url": "" } ] }
   - "show" is what the viewer sees, concretely, in a few words: "Haren Prison's main gate from the road", "Jessica Lancini, the police wanted photo". Not a direction to the editor ("establishing shot of…", "use B-roll of…").
-  - "from": if it is in the source video, "source HH:MM:SS" (or the first words spoken over it when there are no timestamps); otherwise empty.
-  - "find": one Google search that finds that exact image or footage, only when it is not in the source. Never for someone who appears in the source footage, never with an invented specific. Empty when "from" is set.
-  - "also": one or two more searches that would turn up the same picture another way (a different name for the place, the outlet that filmed it, the date), or [] when "from" is set.
+  - "from": if it is in the source video, "source HH:MM:SS" (or the first words spoken over it when there are no timestamps); otherwise empty, and then "find" and "links" say where the exact picture is.
+  - "find": two or three searches that land on that exact footage or photo, each with where to run it: "video" (YouTube), "images" (Google Images), "news" (Google News) or "x" (posts on X). Write them the way an experienced news editor searches, not as a description:
+      · the exact names in quotes, the place as it is officially called, the month and year: "\"First Avenue\" L train attack teens December 2026"
+      · the outlet that filmed it or the agency that released it, when you know it: "NBC New York First Avenue L station attack video", "NYPD DCPI press conference subway attack December 2026"
+      · for a person: their full name and role, and the occasion: "\"John Chell\" NYPD press conference subway"; for an official portrait: "\"Full Name\" official portrait"
+      · for a document: its exact title or number: "\"Raise the Age\" New York law text"
+    Never a generic search ("subway platform", "police car", "teenagers arrested"), never words like "footage of", "image of", "B-roll", and never an invented detail.
+  - "links": pages your own web searches turned up that show or carry this exact footage or photo — the outlet's article or video page, the agency's post, the official page — with a short label ("NBC New York video, Dec 11"). Only addresses that appeared in your search results, copied exactly; never build or guess an address. [] when you found none.
+  - Empty "find" and "links" when "from" is set. Never for someone who appears in the source footage.
   - One shot covers one to two sentences. A thirty-second block has three to five shots or graphics, not one.
   - No sentence is left bare. A sentence with no animation gets a shot: if nothing specific exists, the closest real picture of what the sentence is about (the place, the person, the building, the document) with searches that find it. The app checks every sentence and sends back any that have nothing.
 
@@ -1749,7 +1755,7 @@ ${String(transcript || "").slice(0, 60000)}`;
       check.scenes < check.needScenes ? `- Only ${check.scenes} of your ${check.total} animations are designed scenes with two or more elements; at least ${check.needScenes} must be. Turn ready-made layouts into scenes composed for their moment.` : null,
       ...check.repeats.slice(0, 3).map((x) => `- Avoid the same layout ${x}.`),
       ...check.vague.map((v) => `- "${v.what}" shows vague values instead of facts: ${v.values.map((x) => `"${x}"`).join(", ")}. Replace each with the specific fact (the date and time, the number and ages, the name and title, the place) from the transcript or a search, or drop that row or element. Never a general word where a fact should be.`),
-      ...check.gaps.map((g) => `- ${g.id}: nothing on screen for ${g.sentences.map((x) => `"${x}"`).join(" ")} — give each a shot (with "show", and "from" or "find" and "also") or an animation, its "covers" copied exactly.`),
+      ...check.gaps.map((g) => `- ${g.id}: nothing on screen for ${g.sentences.map((x) => `"${x}"`).join(" ")} — give each a shot (with "show", and "from" or "find" searches and any "links") or an animation, its "covers" copied exactly.`),
     ].filter(Boolean).join("\n");
     onStatus && onStatus({ phase: "writing", field: "Adding the missing animations…", labels: [] });
     const again = await streamAndParse({ system: VISUALS_RULES, messages: [...messages, { role: "assistant", content: text }, { role: "user", content: `Not enough yet:\n${fix}\n\nReturn the complete JSON again, for every block, with these fixed.` }], model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 3, onStatus: status, signal });
@@ -1763,14 +1769,15 @@ ${String(transcript || "").slice(0, 60000)}`;
       const list = check.gaps.map((g) => g.sentences.map((x) => `[${g.id}] ${x}`).join("\n")).join("\n");
       const fill = await streamAndParse({
         system: `You plan footage and photos for a news video's voice-over. For each sentence below, give one shot: what the viewer sees, and Google searches that find that real picture or footage. Use only what the sentence and the transcript say; never invent a specific. If the moment is in the source video, give its "from" time instead of searches.
-Return ONLY JSON: { "shots": [ { "id": "the block id in brackets", "covers": "the sentence, copied exactly", "show": "what the viewer sees, a few words", "from": "source HH:MM:SS or empty", "find": "one Google search", "also": ["one or two more searches"] } ] }`,
+Searches are written the way an experienced news editor searches: exact names in quotes, the place as it is officially called, the month and year, the outlet or agency that filmed or released it; never generic words ("subway platform", "police car") and never "footage of" or "image of". Each says where to run it: "video" (YouTube), "images" (Google Images), "news" (Google News) or "x" (posts on X).
+Return ONLY JSON: { "shots": [ { "id": "the block id in brackets", "covers": "the sentence, copied exactly", "show": "what the viewer sees, a few words", "from": "source HH:MM:SS or empty", "find": [ { "q": "a search", "where": "video" } ], "links": [] } ] }`,
         messages: [{ role: "user", content: `SENTENCES WITH NOTHING ON SCREEN:\n${list}\n\nTHE SOURCE TRANSCRIPT:\n${String(transcript || "").slice(0, 30000)}` }],
         model, apiKey, maxTokens: 6000, maxSearches: 0, signal,
       });
       ((fill.parsed && fill.parsed.shots) || []).forEach((sh) => {
         const b = sh && check.byId[sh.id];
-        if (!b || !(sh.show || sh.find)) return;
-        b.shots = [...(Array.isArray(b.shots) ? b.shots : []), { covers: sh.covers || "", show: sh.show || "", from: sh.from || "", find: sh.find || "", also: Array.isArray(sh.also) ? sh.also : [] }];
+        if (!b || !(sh.show || (sh.find && sh.find.length))) return;
+        b.shots = [...(Array.isArray(b.shots) ? b.shots : []), { covers: sh.covers || "", show: sh.show || "", from: sh.from || "", find: sh.find || [], links: Array.isArray(sh.links) ? sh.links : [] }];
       });
       check = checkVisuals(parsed, targets, blocks);
     } catch (e) { if (signal && signal.aborted) throw e; }

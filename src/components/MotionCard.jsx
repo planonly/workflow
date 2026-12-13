@@ -25,6 +25,8 @@ export default function MotionCard({ g }) {
   // The drawing code (and map data) loads only when an animation is on screen.
   useEffect(() => {
     let live = true;
+    // forget the last animation's prepared data, or a new map would be drawn with it
+    setPrep(null); setErr("");
     import("../lib/motion").then(async (m) => {
       await m.brandReady();
       if (!live) return;
@@ -32,7 +34,7 @@ export default function MotionCard({ g }) {
       try {
         const p = await m.prepare(g);
         if (!live) return;
-        setPrep(p); setMissing((p && p.missing) || []); setEstimated((p && p.estimated) || []);
+        setPrep({ for: g, data: p }); setMissing((p && p.missing) || []); setEstimated((p && p.estimated) || []);
       } catch (e) { if (live) setErr(e && e.message ? e.message : "Couldn't load the map."); }
     }).catch(() => live && setErr("Couldn't load the animation tools. Check your internet and reload."));
     return () => { live = false; };
@@ -41,11 +43,13 @@ export default function MotionCard({ g }) {
   // Preview: the finished frame when idle, the whole animation when played.
   useEffect(() => {
     const cv = canvasRef.current;
-    if (!motion || !cv || (g.kind === "map" && !prep)) return;
+    // prepared data belongs to one animation: never draw this one with another's
+    const ready = prep && prep.for === g ? prep.data : null;
+    if (!motion || !cv || ((g.kind === "map" || g.kind === "scene") && !ready)) return;
     const ctx = cv.getContext && cv.getContext("2d");
     if (!ctx) return;
     const scale = cv.width / motion.W;
-    const draw = (t) => { ctx.setTransform(scale, 0, 0, scale, 0, 0); motion.drawFrame(ctx, g, t, dur, prep); };
+    const draw = (t) => { ctx.setTransform(scale, 0, 0, scale, 0, 0); motion.drawFrame(ctx, g, t, dur, ready); };
     if (!playing) { draw(dur - 0.01); return; }
     let raf, t0 = performance.now();
     const tick = () => {
@@ -94,7 +98,7 @@ export default function MotionCard({ g }) {
         {estimated.length > 0 && <span style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid={`gfx-estimated-${g.id}`}>Placed from Clip Studio's estimate, not looked up: {estimated.join(", ")}. Check the pin before using it.</span>}
         {missing.length > 0 && <span style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid={`gfx-missing-${g.id}`}>Not on the map: {missing.join(", ")}. Check the name, or make this one by hand.</span>}
         <div className="flex flex-wrap items-center gap-2 mt-auto">
-          <button type="button" onClick={download} disabled={!motion || progress != null || (g.kind === "map" && !prep)} data-testid={`gfx-download-${g.id}`}
+          <button type="button" onClick={download} disabled={!motion || progress != null || ((g.kind === "map" || g.kind === "scene") && !(prep && prep.for === g))} data-testid={`gfx-download-${g.id}`}
             style={{ backgroundColor: GFX.soft, color: GFX.text }} className="min-h-[40px] px-3.5 rounded-lg text-[13px] font-bold disabled:opacity-40">
             {progress != null ? `Making the video… ${Math.round(progress * 100)}%` : "Download MP4"}
           </button>

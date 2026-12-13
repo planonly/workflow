@@ -502,7 +502,7 @@ function placeLabels(prep) {
 
 function drawMap(ctx, spec, t, dur, prep) {
   base(ctx);
-  if (!prep) return;
+  if (!prep || !prep.zc) return;
   // places land one after another, in the order listed
   if (!spec._pointStarts && Array.isArray(spec.points) && spec.points.length > 1) {
     const step = Math.min(0.8, Math.max(0.4, (dur * 0.35) / spec.points.length));

@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
-import { buildPlan, clock, srcClock, len, textHash, words } from "../lib/voPlan";
+import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL } from "../lib/voPlan";
 import { speak, audioSeconds } from "../lib/eleven";
-import PictureFinder from "./PictureFinder";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 
 // The voice-over video Clip Studio wrote: a cold open, narration blocks and
@@ -247,12 +246,10 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
         {errors[it.id] && <p style={{ color: "#F08A8A" }} className="text-xs" data-testid={`vo-error-${it.id}`}>{errors[it.id]}</p>}
         {(it.gaps || []).length > 0 && (
           <div style={{ backgroundColor: COLORS.bg, borderColor: COLORS.orange }} className="rounded-xl border border-dashed px-3.5 py-3 flex flex-col gap-2" data-testid={`vo-gaps-${it.id}`}>
-            <span style={{ color: COLORS.orange }} className="text-xs font-bold">Nothing planned for {it.gaps.length === 1 ? "this line" : `these ${it.gaps.length} lines`}. Put footage or a photo over {it.gaps.length === 1 ? "it" : "them"}:</span>
+            <span style={{ color: COLORS.orange }} className="text-xs font-bold">Nothing planned for {it.gaps.length === 1 ? "this line" : `these ${it.gaps.length} lines`}. Put footage, a photo or an animation over {it.gaps.length === 1 ? "it" : "them"}:</span>
             {it.gaps.map((g) => (
               <div key={g.text} className="flex flex-col gap-1">
                 <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">"{g.text}"</span>
-                {g.search && <PictureFinder shot={{ id: `${it.id}-gap-${g.text.length}`, find: g.search, show: "" }} />}
-                {g.search && <a href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(g.search)}`} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: TONE.vis.soft, color: TONE.vis.text }} className="self-start rounded-lg px-2.5 py-1.5 text-xs hover:brightness-125">Find: {g.search}</a>}
               </div>
             ))}
           </div>
@@ -267,10 +264,10 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
                   <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">{x.show}</span>
                 </div>
                 {x.covers && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">Over: "{x.covers}"</span>}
-                {!x.from && (x.find || x.show) && <PictureFinder shot={x} />}
                 <div className="flex flex-wrap items-center gap-1.5">
                   {x.from && <span style={{ backgroundColor: TONE.clip.soft, color: TONE.clip.text }} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold">From the source · {x.from.replace(/^source\s*/i, "")}</span>}
-                  {[x.find, ...(x.extra || [])].filter(Boolean).map((q) => <a key={q} href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: TONE.vis.soft, color: TONE.vis.text }} className="rounded-lg px-2.5 py-1.5 text-xs hover:brightness-125">Find: {q}</a>)}
+                  {(x.searches || []).map((f) => <a key={f.where + f.q} href={searchUrl(f)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: TONE.vis.soft, color: TONE.vis.text }} className="rounded-lg px-2.5 py-1.5 text-xs hover:brightness-125"><span className="font-bold">{WHERE_LABEL[f.where]}:</span> {f.q}</a>)}
+                  {(x.links || []).map((l) => <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" style={{ borderColor: TONE.vis.text, color: TONE.vis.text }} className="rounded-lg border px-2.5 py-1.5 text-xs hover:brightness-125">↗ {l.label}</a>)}
                 </div>
               </div>
             ) : <MotionCard key={x.id} g={x} />)}
@@ -450,7 +447,7 @@ function Tracks({ plan, selectedId, onSelect }) {
       title: gfxName(g), short: ({ map: "Map", number: "Number", bars: "Chart", timeline: "Timeline", card: "Fact", scene: "Anim." })[g.kind] || "Anim.", sub: len(g.seconds),
       style: { backgroundColor: GFX.solid, color: GFX.ink }, testid: `tl-gfx-${g.id}` }))]] : []),
     ["V2", "Footage & photos", plan.shots.map((sh) => block({ key: sh.id, id: sh.blockId, at: sh.at, seconds: sh.seconds,
-      title: sh.show, short: sh.from ? "Source" : "Photo", sub: sh.from ? `From the source · ${sh.from.replace(/^source\s*/i, "")}` : sh.find ? `Find: ${sh.find}` : "",
+      title: sh.show, short: sh.from ? "Source" : "Photo", sub: sh.from ? `From the source · ${sh.from.replace(/^source\s*/i, "")}` : (sh.searches && sh.searches[0]) ? `Find: ${sh.searches[0].q}` : "",
       style: { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px solid ${TONE.vis.border}` }, testid: `tl-vis-${sh.id}` }))],
     ["V1", "Source video", items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
       title: it.speaker || nameOf(it), short: it.type === "open" ? "Open" : `Clip ${it.number}`,

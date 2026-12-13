@@ -47,6 +47,26 @@ export function coverSpan(text, covers) {
   }
   return null;
 }
+// A shot's searches, each with where to run it. Older packages have one plain
+// search in "find" and more in "extra" or "also"; those count as image searches.
+const WHERE = ["video", "images", "news", "x"];
+export function searchesOf(sh) {
+  if (!sh) return [];
+  const list = Array.isArray(sh.find) ? sh.find : [sh.find, ...(Array.isArray(sh.extra) ? sh.extra : []), ...(Array.isArray(sh.also) ? sh.also : [])];
+  const seen = new Set();
+  return list.map((f) => (typeof f === "string" ? { q: f, where: "images" } : f && typeof f.q === "string" ? { q: f.q, where: WHERE.includes(f.where) ? f.where : "images" } : null))
+    .filter((f) => f && f.q.trim() && !seen.has(f.where + f.q) && seen.add(f.where + f.q)).slice(0, 4);
+}
+// Page links Clip Studio found while researching: kept only if they look like real web addresses.
+function linksOf(sh) {
+  return (Array.isArray(sh && sh.links) ? sh.links : []).filter((l) => l && typeof l.url === "string" && /^https?:\/\/[^\s/]+\.[^\s]+$/.test(l.url.trim())).map((l) => ({ label: String(l.label || "").trim() || new URL(l.url.trim()).hostname.replace(/^www\./, ""), url: l.url.trim() })).slice(0, 4);
+}
+export const searchUrl = ({ q, where }) => where === "video" ? `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`
+  : where === "news" ? `https://www.google.com/search?tbm=nws&q=${encodeURIComponent(q)}`
+  : where === "x" ? `https://x.com/search?q=${encodeURIComponent(q)}&f=live`
+  : `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`;
+export const WHERE_LABEL = { video: "YouTube", images: "Images", news: "News", x: "X" };
+
 const GRAPHIC_KINDS = ["map", "number", "bars", "timeline", "card", "scene"];
 
 // A map is never one panel among designed elements: the street map and our own
@@ -178,10 +198,10 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     it.gaps = it.type === "vo" && (raw.length || (it.graphics || []).length)
       ? gapsIn(it.text, [...(it.graphics || []), ...raw.filter((sh) => sh && !sh.whole)]).map((x) => ({ text: x, search: searchFor(x) }))
       : [];
-    it.shots = raw.filter((sh) => sh && (sh.show || sh.find)).map((sh, i) => {
+    it.shots = raw.filter((sh) => sh && (sh.show || searchesOf(sh).length)).map((sh, i) => {
       const spanOf = sh.whole ? null : coverSpan(it.text, sh.covers);
       const from = spanOf ? spanOf.from : 0, to = spanOf ? spanOf.to : 1;
-      return { ...sh, extra: Array.isArray(sh.extra) ? sh.extra : Array.isArray(sh.also) ? sh.also.filter((q) => typeof q === "string" && q.trim()).slice(0, 2) : [], id: `${it.id}-s${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds: Math.max(1, (to - from) * it.seconds), found: !!spanOf || !!sh.whole };
+      return { ...sh, searches: searchesOf(sh), links: linksOf(sh), id: `${it.id}-s${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds: Math.max(1, (to - from) * it.seconds), found: !!spanOf || !!sh.whole };
     }).sort((a, b) => a.at - b.at);
     shots.push(...it.shots);
   });
