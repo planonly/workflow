@@ -40,6 +40,8 @@ export async function listVoices(key) {
   return (j.voices || []).map((v) => ({
     id: v.voice_id, name: v.name, preview: v.preview_url || "", category: v.category || "",
     desc: [v.labels && v.labels.accent, v.labels && v.labels.gender, v.labels && (v.labels.description || v.labels.use_case), v.category].filter(Boolean).join(" · "),
+    // everything ElevenLabs says about the voice, for the search box
+    search: [v.name, v.description, ...Object.values(v.labels || {}), v.category].filter((x) => typeof x === "string").join(" ").toLowerCase(),
   }));
 }
 

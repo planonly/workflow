@@ -525,6 +525,8 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
   const lastQueryRef = useRef(null);
   const sourcesCheckedRef = useRef(0);
   const lastPhaseRef = useRef(null);
+  const lastVoStageRef = useRef(null);
+  const [voBusy, setVoBusy] = useState(false);
   const heartbeatCountRef = useRef(0);
 
   // A continuously ticking clock, always visible while busy — not just
@@ -614,7 +616,7 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
     lastStatusAtRef.current = Date.now();
     lastQueryRef.current = null;
     sourcesCheckedRef.current = 0;
-    lastPhaseRef.current = null;
+    lastPhaseRef.current = null; lastVoStageRef.current = null; setVoBusy(!!voRun);
     heartbeatCountRef.current = 0;
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -652,6 +654,12 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
             lastPhaseRef.current = "write";
             setCurrentStatus({ icon: "write", text: s.field || "Starting to write the package…" });
             const labels = s.labels || [];
+            if (voRun) {
+              // one video, written in stages: note each stage once, as it starts
+              const stage = s.field || "Writing";
+              if (lastVoStageRef.current !== stage) { lastVoStageRef.current = stage; pushStep(stage); }
+              return;
+            }
             if (!labels.length) pushStep("Started writing — deciding how to split it");
             setLiveLabels((prev) => {
               if (labels.length > prev.length) labels.slice(prev.length).forEach((label, k) => pushStep(`Video ${prev.length + k + 1} started`, label));
@@ -2154,8 +2162,13 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
         <nav ref={wsNavRef} aria-label="Videos" className="cs-ws-nav flex flex-col gap-1 px-3 py-4" style={{ background: WS.rail }} data-testid="ws-nav">
           {busy ? (
             <>
-              <p style={wsLabel} className="px-2 mb-2">Videos · listed as they are written</p>
-              {liveLabels.length === 0 && <p style={{ color: WS.muted }} className="text-xs px-2">None yet. It decides how to split the transcript before it writes the first one.</p>}
+              {voBusy ? (
+                <>
+                  <p style={wsLabel} className="px-2 mb-2">Voice-over video</p>
+                  <p style={{ color: WS.muted }} className="text-xs px-2 leading-relaxed">One video, written in stages: research, the story and script, a read-through as a viewer, then the animations and shots, then the titles and thumbnail.</p>
+                </>
+              ) : <p style={wsLabel} className="px-2 mb-2">Videos · listed as they are written</p>}
+              {!voBusy && liveLabels.length === 0 && <p style={{ color: WS.muted }} className="text-xs px-2">None yet. It decides how to split the transcript before it writes the first one.</p>}
               {liveLabels.map((label, i) => {
                 const now = i === liveLabels.length - 1;
                 return (
@@ -2264,7 +2277,7 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
                   <div className="cs-sweep absolute inset-y-0 w-1/3 rounded-full" style={{ backgroundColor: COLORS.teal }} />
                 </div>
                 <span style={{ color: WS.muted }} className="text-[13px]" data-testid="ws-progress">
-                  {liveLabels.length > 1 ? `${liveLabels.length - 1} video${liveLabels.length - 1 === 1 ? "" : "s"} written so far` : liveLabels.length === 1 ? "Writing the first video" : "No video written yet"}
+                  {voBusy ? "Voice-over video · one script" : liveLabels.length > 1 ? `${liveLabels.length - 1} video${liveLabels.length - 1 === 1 ? "" : "s"} written so far` : liveLabels.length === 1 ? "Writing the first video" : "No video written yet"}
                 </span>
               </div>
               <div>

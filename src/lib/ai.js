@@ -1069,7 +1069,15 @@ const FIELD_LABELS = [
   ["eventDate", "Confirming the date"],
   ["shorts", "Finding shorts"],
   ["adSuitability", "Checking ad suitability"],
-  ["caution", "Wrapping up"],
+  ["caution", "Noting anything to double-check"],
+  // voice-over videos
+  ["voiceover", "Planning the video"],
+  ["angle", "Planning the video"],
+  ["story", "Designing the story"],
+  ["arc", "Designing the story"],
+  ["coldOpen", "Choosing the cold open"],
+  ["blocks", "Writing the script"],
+  ["otherClips", "Noting other footage worth finding"],
 ];
 function detectCurrentField(text) {
   // Scope to the CURRENT video only. Without this, starting a second video
@@ -1786,7 +1794,7 @@ ${String(transcript || "").slice(0, 60000)}`;
       ...check.vague.map((v) => `- "${v.what}" shows vague values instead of facts: ${v.values.map((x) => `"${x}"`).join(", ")}. Replace each with the specific fact (the date and time, the number and ages, the name and title, the place) from the transcript or a search, or drop that row or element. Never a general word where a fact should be.`),
       ...check.gaps.map((g) => `- ${g.id}: nothing on screen for ${g.sentences.map((x) => `"${x}"`).join(" ")} — give each a shot (with "show", and "from" or "find" searches and any "links") or an animation, its "covers" copied exactly.`),
     ].filter(Boolean).join("\n");
-    onStatus && onStatus({ phase: "writing", field: "Adding the missing animations…", labels: [] });
+    onStatus && onStatus({ phase: "writing", field: "Fixing what the check found…", labels: [] });
     const again = await streamAndParse({ system: VISUALS_RULES, messages: [...messages, { role: "assistant", content: text }, { role: "user", content: `Not enough yet:\n${fix}\n\nReturn the complete JSON again, for every block, with these fixed.` }], model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 3, onStatus: status, signal });
     if (again.parsed && Array.isArray(again.parsed.blocks)) { parsed = again.parsed; check = checkVisuals(parsed, targets, blocks); }
   }
@@ -1794,7 +1802,7 @@ ${String(transcript || "").slice(0, 60000)}`;
   // Anything still bare gets a small, separate request: just shots, just for those sentences.
   if (check.gaps.length) {
     try {
-      onStatus && onStatus({ phase: "writing", field: "Finding pictures for the uncovered lines…", labels: [] });
+      onStatus && onStatus({ phase: "writing", field: "Planning shots for the uncovered lines…", labels: [] });
       const list = check.gaps.map((g) => g.sentences.map((x) => `[${g.id}] ${x}`).join("\n")).join("\n");
       const fill = await streamAndParse({
         system: `You plan footage and photos for a news video's voice-over. For each sentence below, give one shot: what the viewer sees, and Google searches that find that real picture or footage. Use only what the sentence and the transcript say; never invent a specific. If the moment is in the source video, give its "from" time instead of searches.

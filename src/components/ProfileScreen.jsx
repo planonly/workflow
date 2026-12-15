@@ -450,6 +450,8 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
   const [model, setModel] = useState(cfg.elevenModel || "eleven_multilingual_v2");
   const [speed, setSpeed] = useState(String(cfg.elevenSpeed || 1));
   const [voices, setVoices] = useState(null);
+  const [voiceQuery, setVoiceQuery] = useState("");
+  const [usableOnly, setUsableOnly] = useState(true);
   const [models, setModels] = useState(null);
   const [credit, setCredit] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -512,7 +514,23 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
             <div className="flex flex-col gap-1.5 max-h-80 overflow-y-auto" data-testid="eleven-voices">
               {voices.length === 0 && <p style={{ color: COLORS.textMuted }} className="text-sm">No voices on this account yet.</p>}
               {freePlan && <p style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed" data-testid="eleven-free-note">This account is on ElevenLabs' free plan. The free plan can only use the default voices through the API, so voices you added from the Voice Library are marked and won't work until the plan is upgraded.</p>}
-              {voices.map((v) => { const locked = freePlan && v.category !== "premade"; return (
+              <div className="flex flex-wrap items-center gap-2 sticky top-0 z-10 pb-1" style={{ backgroundColor: COLORS.bgElevated }}>
+                <input type="search" value={voiceQuery} onChange={(e) => setVoiceQuery(e.target.value)} placeholder="Search voices: name, accent, male, news…" aria-label="Search voices" data-testid="eleven-search"
+                  style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border, color: COLORS.textPrimary }} className="flex-1 min-w-[160px] min-h-[40px] rounded-lg border px-3 text-sm outline-none" />
+                {freePlan && (
+                  <label className="flex items-center gap-1.5 text-xs" style={{ color: COLORS.textMuted }}>
+                    <input type="checkbox" checked={usableOnly} onChange={(e) => setUsableOnly(e.target.checked)} data-testid="eleven-usable-only" /> Only voices this plan can use
+                  </label>
+                )}
+              </div>
+              {(() => {
+                const words = voiceQuery.toLowerCase().split(/\s+/).filter(Boolean);
+                const shown = voices.filter((v) => (!freePlan || !usableOnly || v.category === "premade" || v.id === voiceId)
+                  && words.every((w) => (v.search || `${v.name} ${v.desc}`.toLowerCase()).includes(w)));
+                return shown.length === 0 && voices.length > 0 ? <p style={{ color: COLORS.textMuted }} className="text-sm">No voice matches{voiceQuery ? ` "${voiceQuery}"` : ""}{freePlan && usableOnly ? " among the ones this plan can use" : ""}.</p> : null;
+              })()}
+              {voices.filter((v) => (!freePlan || !usableOnly || v.category === "premade" || v.id === voiceId)
+                && voiceQuery.toLowerCase().split(/\s+/).filter(Boolean).every((w) => (v.search || `${v.name} ${v.desc}`.toLowerCase()).includes(w))).map((v) => { const locked = freePlan && v.category !== "premade"; return (
                 <div key={v.id} style={{ backgroundColor: COLORS.bgElevated, borderColor: voiceId === v.id ? COLORS.teal : COLORS.border }} className="rounded-xl border px-3 py-2 flex items-center gap-3">
                   <button type="button" onClick={() => preview(v)} disabled={!v.preview} aria-label={playing === v.id ? "Stop" : `Play a sample of ${v.name}`}
                     style={{ backgroundColor: "#1C2028", color: COLORS.textPrimary }} className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 disabled:opacity-30">
