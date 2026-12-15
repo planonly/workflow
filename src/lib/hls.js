@@ -297,6 +297,16 @@ export function isM3u8(url) {
 // that requires running YouTube's own JS. So these links get handed to yt-dlp
 // on the editor's machine instead. The URL never appears in the interface;
 // it goes straight to the clipboard inside a ready-to-run command.
+// A link the command-line downloader can fetch: yt-dlp handles YouTube and
+// most news and video sites (NBC, CNN, Fox, X, Facebook, Instagram, Vimeo,
+// C-SPAN…), so any web page counts unless it is plainly a document.
+export function isDownloadable(url) {
+  const u = (url || "").trim();
+  if (!/^https?:\/\//i.test(u)) return false;
+  if (/docs\.google\.com|sheets\.google|slides\.google|notion\.(so|site)|\.pdf(\?|#|$)|\.docx?(\?|#|$)/i.test(u)) return false;
+  return true;
+}
+
 export function isYouTube(url) {
   return /(?:youtube\.com|youtu\.be)/i.test((url || "").trim());
 }

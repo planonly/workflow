@@ -15,7 +15,7 @@ const ImageIcon = (p) => (
   </svg>
 );
 
-import { downloadHls, saveBlob, isM3u8, isYouTube, ytDlpCommand, parseClipTime, clockToSeconds, describeClip } from "../lib/hls";
+import { downloadHls, saveBlob, isM3u8, isYouTube, isDownloadable, ytDlpCommand, parseClipTime, clockToSeconds, describeClip } from "../lib/hls";
 import { sortByOrder, queueFor as queueForTasks, activeQueueFor, rankOf as rankOfTask, planMove } from "../lib/taskOrder";
 import { dueInfo, eventLine, matchesSearch, taskActivity, workflowsForTask, shortDate } from "../lib/taskInfo";
 import { resolveTarget, countsForDay, evaluate } from "../lib/targets";
@@ -728,10 +728,13 @@ function TaskDetail({ task, act, due, rank, profiles, channels, teamMembers, wor
       {task.links.map((l, i) => (
         // A section can only be cut by the command-line downloader, so a link
         // with start/end points always gets the command button.
+        // Streams first, then anything else the command-line downloader can fetch.
         (isYouTube(l.url) || l.start || l.end)
           ? <YouTubeDownload key={i} link={l} taskTitle={task.title} onStarted={trackDl ? () => downloads.start(task.id, l.label) : null} />
           : (l.isStream || isM3u8(l.url))
           ? <VideoDownload key={i} link={l} taskTitle={task.title} onStarted={trackDl ? () => downloads.start(task.id, l.label) : null} onFinished={trackDl ? finishDl : null} />
+          : isDownloadable(l.url)
+          ? <YouTubeDownload key={i} link={l} taskTitle={task.title} onStarted={trackDl ? () => downloads.start(task.id, l.label) : null} />
           : (
             <a key={i} href={l.url} target="_blank" rel="noopener noreferrer" style={{ ...box, color: COLORS.teal }}
               className="flex items-center gap-2 rounded-lg border px-3 py-2.5 text-[13px] hover:opacity-80 transition-opacity"><LinkIcon size={13} /> {l.label}</a>
@@ -1782,7 +1785,7 @@ function YouTubeDownload({ link, taskTitle, onStarted }) {
     <div style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border }} className="rounded-lg border px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <LinkIcon size={13} style={{ color: COLORS.teal }} />
-        <span style={{ color: COLORS.textPrimary, flex: "1 1 90px" }} className="text-[13px] font-semibold min-w-0 truncate">{link.label}</span>
+        <a href={link.url} target="_blank" rel="noopener noreferrer" title="Open the page" style={{ color: COLORS.textPrimary, flex: "1 1 90px" }} className="text-[13px] font-semibold min-w-0 truncate hover:underline">{link.label}</a>
         {describeClip(link) && <span style={{ color: COLORS.orange }} className="font-mono text-[10px] shrink-0" data-testid="clip-badge">clip {describeClip(link)}</span>}
         <button onClick={copy} style={{ backgroundColor: COLORS.teal, color: "#04211D" }}
           className="rounded-lg px-3 py-1.5 text-xs font-bold hover:brightness-105 transition-all active:scale-[0.98] shrink-0">
