@@ -1,444 +1,540 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { COLORS, displayNameFor } from "../lib/core";
 import { LogOut, Plus, X } from "./Icon";
-import { ScreenHeader } from "./shared";
 import firebase from "../lib/firebase";
-import { getKeys, setKeys } from "../lib/ai";
 import { listVoices, listModels, credits } from "../lib/eleven";
 
+// Settings: your own account for everyone; the team, Clip Studio and the
+// voice-over voice for admins. One section at a time, picked from the menu.
+
 const ROLES = [
-  ["editor", "Editor"],
-  ["partner", "Partner"],
-  ["supervisor", "Supervisor"],
-  ["admin", "Admin"],
-  ["none", "No access"],
+  { id: "editor", label: "Editor", what: "Works on tasks in the channels they're added to." },
+  { id: "partner", label: "Partner", what: "Sees their channels, read-only." },
+  { id: "supervisor", label: "Supervisor", what: "Runs the work across every channel: tasks, attendance, workflows." },
+  { id: "admin", label: "Admin", what: "Everything a supervisor can do, plus accounts, roles and settings." },
+  { id: "none", label: "No access", what: "Can sign in but sees nothing." },
 ];
-const ROLE_LABEL = {
-  admin: "Admin", supervisor: "Supervisor", editor: "Editor", partner: "Channel partner", none: "No access",
-};
+const ROLE = Object.fromEntries(ROLES.map((r) => [r.id, r]));
+const ROLE_TONE = { admin: COLORS.orange, supervisor: COLORS.teal, editor: COLORS.violet, partner: "#7FA2FF", none: COLORS.textFaint };
+const MODELS = [
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "Best writing and judgement; slower and costs more" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "Strong and quicker; the usual choice" },
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "Fastest and cheapest; weaker scripts" },
+];
 
-export default function ProfileScreen({ user, profiles, myRole, isAdmin, channels, onUpdateName, onUpdateUserRole, onUpdateUserName, onSetUserChannels, onCreateUser, aiConfig, onSaveAiConfig, onBack, onSignOut }) {
-  const [name, setName] = useState(displayNameFor(user.uid, profiles, user.email));
-  const [nameSaved, setNameSaved] = useState(false);
-  const [currentPw, setCurrentPw] = useState("");
-  const [newPw, setNewPw] = useState("");
-  const [pwError, setPwError] = useState("");
-  const [pwSuccess, setPwSuccess] = useState(false);
-  const [pwBusy, setPwBusy] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
+const field = { backgroundColor: COLORS.bg, borderColor: COLORS.border, color: COLORS.textPrimary };
+const inputCls = "w-full rounded-xl border px-3.5 min-h-[44px] text-sm outline-none focus:ring-2 focus:ring-[rgba(45,212,196,0.35)]";
+const primaryBtn = { backgroundColor: COLORS.teal, color: "#04211D" };
+const quietBtn = { borderColor: COLORS.border, color: COLORS.textPrimary };
 
-  // New-account form (admin only)
-  const [createOpen, setCreateOpen] = useState(false);
-  const [nuName, setNuName] = useState("");
-  const [nuEmail, setNuEmail] = useState("");
-  const [nuPw, setNuPw] = useState("");
-  const [nuRole, setNuRole] = useState("editor");
-  const [nuChannels, setNuChannels] = useState([]);
-  const [nuError, setNuError] = useState("");
-  const [nuBusy, setNuBusy] = useState(false);
-  const [nuSuccess, setNuSuccess] = useState("");
-
-  // Team-wide clip studio config, seeded from the synced value.
-  const [aiKeys, setAiKeys] = useState(() => ({
-    anthropicKey: (aiConfig && aiConfig.anthropicKey) || "",
-    model: (aiConfig && aiConfig.model) || "claude-sonnet-5",
-    adOptions: (aiConfig && aiConfig.adOptions) || "",
-  }));
-  const [keysSaved, setKeysSaved] = useState(false);
-
-  const saveName = async () => {
-    await onUpdateName(name);
-    setNameSaved(true);
-    setTimeout(() => setNameSaved(false), 2000);
-  };
-
-  const changePassword = async (e) => {
-    e.preventDefault();
-    setPwError(""); setPwSuccess(false); setPwBusy(true);
-    try {
-      const cred = firebase.auth.EmailAuthProvider.credential(user.email, currentPw);
-      await user.reauthenticateWithCredential(cred);
-      await user.updatePassword(newPw);
-      setPwSuccess(true);
-      setCurrentPw(""); setNewPw("");
-    } catch (err) {
-      setPwError((err && err.message ? err.message : "Something went wrong").replace("Firebase: ", ""));
-    }
-    setPwBusy(false);
-  };
-
-  const sendReset = async () => {
-    try {
-      await firebase.auth().sendPasswordResetEmail(user.email);
-      setResetSent(true);
-    } catch (e) {}
-  };
-
-  const toggleNuChannel = (id) => {
-    setNuChannels((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
-  };
-
-  const submitNewUser = async () => {
-    setNuError(""); setNuSuccess(""); setNuBusy(true);
-    const err = await onCreateUser({ email: nuEmail, password: nuPw, displayName: nuName, role: nuRole, channelIds: nuChannels });
-    if (err) {
-      setNuError(err);
-    } else {
-      setNuSuccess(`${nuName.trim() || nuEmail} created. Share their email and password with them.`);
-      setNuName(""); setNuEmail(""); setNuPw(""); setNuRole("editor"); setNuChannels([]);
-      setCreateOpen(false);
-    }
-    setNuBusy(false);
-  };
-
-  const teamMembers = Object.keys(profiles || {}).map((uidVal) => ({
-    uid: uidVal,
-    name: displayNameFor(uidVal, profiles),
-    email: (profiles[uidVal] && profiles[uidVal].email) || "",
-    role: (profiles[uidVal] && profiles[uidVal].role) || "none",
-  }));
-
-  const [teamSearch, setTeamSearch] = useState("");
-  const filteredMembers = teamMembers.filter((m) => {
-    const q = teamSearch.trim().toLowerCase();
-    if (!q) return true;
-    return m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q);
-  });
-  // Admins and supervisors aren't meaningfully "on" a channel the way editors
-  // and partners are — their access isn't scoped by membership, so grouping
-  // them under a channel (or "no channel") would be misleading either way.
-  // They get their own group; everyone else groups by actual membership,
-  // appearing once per channel they're really on.
-  const adminGroup = filteredMembers.filter((m) => m.role === "admin" || m.role === "supervisor");
-  const scopedGroup = filteredMembers.filter((m) => m.role !== "admin" && m.role !== "supervisor");
-  const channelGroups = (channels || []).map((c) => ({
-    channel: c,
-    members: scopedGroup.filter((m) => (c.memberUids || []).includes(m.uid)),
-  })).filter((g) => g.members.length > 0);
-  const unassigned = scopedGroup.filter((m) => !(channels || []).some((c) => (c.memberUids || []).includes(m.uid)));
-
-  const canSubmitNew = nuEmail.trim() && nuPw.length >= 6 && !nuBusy;
-
+function initials(name, email) {
+  const s = String(name || email || "?").trim();
+  const parts = s.split(/[\s@._-]+/).filter(Boolean);
+  return ((parts[0] || "?")[0] + (parts[1] ? parts[1][0] : "")).toUpperCase();
+}
+function Avatar({ name, email, role, size = 40 }) {
+  const tone = ROLE_TONE[role] || COLORS.textMuted;
   return (
-    <div className="flex-1 flex flex-col max-w-lg w-full mx-auto px-6 py-8 sm:py-10 fade-in">
-      <ScreenHeader title="Profile" onClose={onBack} />
-
-      <div style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-2xl border p-5 mb-5">
-        <p style={{ color: COLORS.textFaint }} className="font-mono text-[11px] tracking-[0.2em] uppercase mb-3">Display name</p>
-        <div className="flex gap-2">
-          <input value={name} onChange={(e) => setName(e.target.value)}
-            style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }}
-            className="flex-1 rounded-xl border px-4 py-2.5 text-sm outline-none focus:ring-2" />
-          <button onClick={saveName} style={{ backgroundColor: COLORS.tealSoft, color: COLORS.teal }} className="rounded-xl px-4 py-2.5 text-sm font-semibold hover:brightness-110 transition-all">
-            {nameSaved ? "Saved" : "Save"}
-          </button>
-        </div>
-        <p style={{ color: COLORS.textFaint }} className="font-mono text-[11px] mt-4">Email</p>
-        <p style={{ color: COLORS.textMuted }} className="text-sm">{user.email}</p>
-        <p style={{ color: COLORS.textFaint }} className="font-mono text-[11px] mt-4">Your role</p>
-        <p style={{ color: COLORS.textMuted }} className="text-sm">{ROLE_LABEL[myRole] || myRole}</p>
-        {!isAdmin && (
-          <p style={{ color: COLORS.textFaint }} className="text-[11px] mt-1.5">Only an admin can change roles.</p>
-        )}
-      </div>
-
-      {isAdmin && (
-        <div style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-2xl border p-5 mb-5">
-          <div className="flex items-center justify-between mb-3">
-            <p style={{ color: COLORS.textFaint }} className="font-mono text-[11px] tracking-[0.2em] uppercase">Team</p>
-            <button onClick={() => { setCreateOpen((o) => !o); setNuError(""); setNuSuccess(""); }}
-              style={{ color: COLORS.teal }} className="font-mono text-[11px] tracking-wide hover:opacity-80 flex items-center gap-1">
-              <Plus size={13} /> {createOpen ? "Close" : "New account"}
-            </button>
+    <span aria-hidden="true" style={{ width: size, height: size, backgroundColor: `${tone}22`, color: tone, fontSize: size * 0.38 }}
+      className="rounded-full flex items-center justify-center font-bold shrink-0">{initials(name, email)}</span>
+  );
+}
+function RolePill({ role }) {
+  const tone = ROLE_TONE[role] || COLORS.textMuted;
+  return <span style={{ color: tone, borderColor: `${tone}66` }} className="rounded-full border px-2.5 py-0.5 text-xs font-semibold shrink-0">{(ROLE[role] || { label: role }).label}</span>;
+}
+function Card({ title, sub, right, children, testid }) {
+  return (
+    <section style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-2xl border p-5 sm:p-6 flex flex-col gap-4" data-testid={testid}>
+      {(title || right) && (
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="flex flex-col gap-1 min-w-0">
+            {title && <h3 style={{ color: COLORS.textPrimary }} className="text-base font-bold">{title}</h3>}
+            {sub && <p style={{ color: COLORS.textMuted }} className="text-[13px] leading-relaxed max-w-prose">{sub}</p>}
           </div>
-
-          {nuSuccess && <p style={{ color: COLORS.teal }} className="text-xs mb-3">{nuSuccess}</p>}
-
-          {createOpen && (
-            <div style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border }} className="rounded-xl border p-4 mb-4 flex flex-col gap-2.5">
-              <input value={nuName} onChange={(e) => setNuName(e.target.value)} placeholder="Their name"
-                style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border, color: COLORS.textPrimary }}
-                className="rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2" />
-              <input type="email" value={nuEmail} onChange={(e) => setNuEmail(e.target.value)} placeholder="Their email"
-                style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border, color: COLORS.textPrimary }}
-                className="rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2" />
-              <input value={nuPw} onChange={(e) => setNuPw(e.target.value)} placeholder="Temporary password (6+ characters)"
-                style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border, color: COLORS.textPrimary }}
-                className="rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2" />
-
-              <div>
-                <p style={{ color: COLORS.textFaint }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-1.5">Role</p>
-                <div className="flex gap-1 flex-wrap">
-                  {ROLES.map(([val, label]) => (
-                    <button key={val} type="button" onClick={() => setNuRole(val)}
-                      style={{ backgroundColor: nuRole === val ? COLORS.tealSoft : COLORS.bgCard, color: nuRole === val ? COLORS.teal : COLORS.textMuted, borderColor: nuRole === val ? COLORS.teal : COLORS.border }}
-                      className="rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-all">
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p style={{ color: COLORS.textFaint }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-1.5">Channels</p>
-                <div className="flex gap-1 flex-wrap">
-                  {(channels || []).map((c) => (
-                    <button key={c.id} type="button" onClick={() => toggleNuChannel(c.id)}
-                      style={{ backgroundColor: nuChannels.includes(c.id) ? COLORS.violetSoft : COLORS.bgCard, color: nuChannels.includes(c.id) ? COLORS.violet : COLORS.textMuted, borderColor: nuChannels.includes(c.id) ? COLORS.violet : COLORS.border }}
-                      className="rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-all">
-                      {c.name}
-                    </button>
-                  ))}
-                  {(!channels || channels.length === 0) && (
-                    <p style={{ color: COLORS.textFaint }} className="text-[11px] italic">No channels yet.</p>
-                  )}
-                </div>
-              </div>
-
-              {nuError && <p style={{ color: COLORS.danger }} className="text-xs">{nuError}</p>}
-              <button onClick={submitNewUser} disabled={!canSubmitNew}
-                style={{ backgroundColor: COLORS.teal, color: "#04211D", opacity: canSubmitNew ? 1 : 0.4 }}
-                className="rounded-lg py-2.5 text-sm font-bold hover:brightness-105 transition-all disabled:cursor-not-allowed mt-1">
-                {nuBusy ? "Creating…" : "Create account"}
-              </button>
-              <p style={{ color: COLORS.textFaint }} className="text-[10px] leading-relaxed">
-                They'll sign in with this email and password. Tell them to change the password from their own Profile screen afterward.
-              </p>
-            </div>
-          )}
-
-          <p style={{ color: COLORS.textFaint }} className="text-[11px] mb-4 leading-relaxed">
-            Admins manage accounts and roles. Supervisors run the work (tasks, attendance, workflows) across all channels. Editors and partners only see channels they're added to; partners are read-only.
-          </p>
-
-          {teamMembers.length > 6 && (
-            <input value={teamSearch} onChange={(e) => setTeamSearch(e.target.value)} placeholder="Search by name or email"
-              style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }}
-              className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:ring-2 mb-4" />
-          )}
-
-          {adminGroup.length > 0 && (
-            <div className="mb-4">
-              <p style={{ color: COLORS.textFaint }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-2">Admin &amp; supervisors</p>
-              <div className="flex flex-col gap-2">
-                {adminGroup.map((m) => (
-                  <TeamMemberRow key={m.uid} member={m} isSelf={m.uid === user.uid} channels={channels}
-                    onUpdateUserRole={onUpdateUserRole} onUpdateUserName={onUpdateUserName} onSetUserChannels={onSetUserChannels} />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {channelGroups.map(({ channel: c, members }) => (
-            <div key={c.id} className="mb-4">
-              <p style={{ color: COLORS.textFaint }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-2">{c.name} &middot; {members.length}</p>
-              <div className="flex flex-col gap-2">
-                {members.map((m) => (
-                  <TeamMemberRow key={m.uid} member={m} isSelf={m.uid === user.uid} channels={channels}
-                    onUpdateUserRole={onUpdateUserRole} onUpdateUserName={onUpdateUserName} onSetUserChannels={onSetUserChannels} />
-                ))}
-              </div>
-            </div>
-          ))}
-
-          {unassigned.length > 0 && (
-            <div className="mb-2">
-              <p style={{ color: COLORS.textFaint }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-2">Not on a channel yet</p>
-              <div className="flex flex-col gap-2">
-                {unassigned.map((m) => (
-                  <TeamMemberRow key={m.uid} member={m} isSelf={m.uid === user.uid} channels={channels}
-                    onUpdateUserRole={onUpdateUserRole} onUpdateUserName={onUpdateUserName} onSetUserChannels={onSetUserChannels} />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {filteredMembers.length === 0 && (
-            <p style={{ color: COLORS.textFaint }} className="text-sm italic">No one matches that search.</p>
-          )}
+          {right}
         </div>
       )}
-
-      <div style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-2xl border p-5 mb-5">
-        <p style={{ color: COLORS.textFaint }} className="font-mono text-[11px] tracking-[0.2em] uppercase mb-2">Clip studio</p>
-        {isAdmin ? (
-          <>
-            <p style={{ color: COLORS.textFaint }} className="text-[11px] mb-3 leading-relaxed">
-              Set once here and it syncs to the whole team — nobody else has to enter it.
-              Stored in your database, behind sign-in, never in the app's code.
-            </p>
-            <div className="flex flex-col gap-2">
-              <input type="password" value={aiKeys.anthropicKey} placeholder="Anthropic API key"
-                onChange={(e) => setAiKeys({ ...aiKeys, anthropicKey: e.target.value })}
-                style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }}
-                className="rounded-xl border px-4 py-2.5 text-sm outline-none focus:ring-2" />
-              <input value={aiKeys.model} placeholder="Model"
-                onChange={(e) => setAiKeys({ ...aiKeys, model: e.target.value })}
-                style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }}
-                className="rounded-xl border px-4 py-2.5 text-sm outline-none focus:ring-2" />
-              <textarea value={aiKeys.adOptions} rows={3}
-                placeholder="Optional — custom self-certification options"
-                onChange={(e) => setAiKeys({ ...aiKeys, adOptions: e.target.value })}
-                style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }}
-                className="rounded-xl border px-4 py-2.5 text-sm outline-none focus:ring-2 leading-relaxed" />
-              <button onClick={() => { onSaveAiConfig(aiKeys); setKeysSaved(true); setTimeout(() => setKeysSaved(false), 2000); }}
-                style={{ backgroundColor: COLORS.tealSoft, color: COLORS.teal }}
-                className="rounded-xl py-2.5 text-sm font-semibold hover:brightness-110 transition-all">
-                {keysSaved ? "Saved for everyone" : "Save"}
-              </button>
-            </div>
-          </>
-        ) : (
-          <p style={{ color: COLORS.textMuted }} className="text-sm">
-            {(aiConfig && aiConfig.anthropicKey) ? "Ready to use." : "Not set up yet — ask your admin."}
-          </p>
-        )}
-      </div>
-
-      <VoiceSettings isAdmin={isAdmin} aiConfig={aiConfig} onSave={onSaveAiConfig} />
-
-      <div style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-2xl border p-5 mb-5">
-        <p style={{ color: COLORS.textFaint }} className="font-mono text-[11px] tracking-[0.2em] uppercase mb-3">Change password</p>
-        <form onSubmit={changePassword} className="flex flex-col gap-2.5">
-          <input type="password" required value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} placeholder="Current password"
-            style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }}
-            className="rounded-xl border px-4 py-2.5 text-sm outline-none focus:ring-2" />
-          <input type="password" required minLength={6} value={newPw} onChange={(e) => setNewPw(e.target.value)} placeholder="New password"
-            style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }}
-            className="rounded-xl border px-4 py-2.5 text-sm outline-none focus:ring-2" />
-          {pwError && <p style={{ color: COLORS.danger }} className="text-xs">{pwError}</p>}
-          {pwSuccess && <p style={{ color: COLORS.teal }} className="text-xs">Password updated.</p>}
-          <button type="submit" disabled={pwBusy} style={{ backgroundColor: COLORS.tealSoft, color: COLORS.teal, opacity: pwBusy ? 0.6 : 1 }}
-            className="rounded-xl py-2.5 text-sm font-semibold hover:brightness-110 transition-all">
-            {pwBusy ? "Please wait…" : "Update password"}
+      {children}
+    </section>
+  );
+}
+function Field({ label, hint, children }) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">{label}</span>
+      {children}
+      {hint && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">{hint}</span>}
+    </label>
+  );
+}
+function Note({ tone = "teal", children }) {
+  const c = tone === "danger" ? COLORS.danger : tone === "warn" ? COLORS.orange : COLORS.teal;
+  return <p style={{ color: c }} className="text-[13px] leading-relaxed">{children}</p>;
+}
+// a password-style input with a show/hide toggle
+function Secret({ value, onChange, placeholder, testid }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative">
+      <input type={show ? "text" : "password"} value={value} onChange={onChange} placeholder={placeholder} autoComplete="off" spellCheck={false} data-testid={testid}
+        style={field} className={`${inputCls} pr-16 font-mono`} />
+      <button type="button" onClick={() => setShow((s) => !s)} style={{ color: COLORS.textMuted }} className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 text-xs font-semibold">{show ? "Hide" : "Show"}</button>
+    </div>
+  );
+}
+// role choice as cards that say what each role can do
+function RoleChoice({ value, onChange, disabled }) {
+  return (
+    <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))" }} role="radiogroup">
+      {ROLES.map((r) => {
+        const on = value === r.id, tone = ROLE_TONE[r.id];
+        return (
+          <button key={r.id} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={() => onChange(r.id)}
+            style={{ borderColor: on ? tone : COLORS.border, backgroundColor: on ? `${tone}14` : COLORS.bg }}
+            className="rounded-xl border px-3 py-2.5 text-left flex flex-col gap-0.5 disabled:opacity-50 transition-colors">
+            <span style={{ color: on ? tone : COLORS.textPrimary }} className="text-sm font-semibold">{r.label}</span>
+            <span style={{ color: COLORS.textMuted }} className="text-xs leading-snug">{r.what}</span>
           </button>
-        </form>
-        <button onClick={sendReset} style={{ color: COLORS.textFaint }} className="text-xs mt-3 hover:opacity-80">
-          {resetSent ? "Reset email sent — check your inbox" : "Or email me a reset link instead"}
-        </button>
-      </div>
-
-      <button onClick={onSignOut} style={{ borderColor: COLORS.border, color: COLORS.danger }}
-        className="flex items-center justify-center gap-2 rounded-2xl border py-3.5 text-sm font-semibold hover:opacity-80 transition-opacity">
-        <LogOut size={16} /> Sign out
-      </button>
+        );
+      })}
+    </div>
+  );
+}
+function ChannelChoice({ channels, value, onToggle }) {
+  if (!channels || !channels.length) return <span style={{ color: COLORS.textMuted }} className="text-[13px]">No channels yet.</span>;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {channels.map((c) => {
+        const on = value.includes(c.id);
+        return (
+          <button key={c.id} type="button" aria-pressed={on} onClick={() => onToggle(c.id)}
+            style={{ borderColor: on ? COLORS.violet : COLORS.border, backgroundColor: on ? COLORS.violetSoft : COLORS.bg, color: on ? COLORS.violet : COLORS.textMuted }}
+            className="rounded-full border px-3 min-h-[36px] text-[13px] font-semibold">{on ? "✓ " : ""}{c.name}</button>
+        );
+      })}
     </div>
   );
 }
 
-function TeamMemberRow({ member, isSelf, channels, onUpdateUserRole, onUpdateUserName, onSetUserChannels }) {
-  const [open, setOpen] = useState(false);
-  const [nameDraft, setNameDraft] = useState(member.name);
-  const [nameSaved, setNameSaved] = useState(false);
+export default function ProfileScreen({ user, profiles, myRole, isAdmin, channels, onUpdateName, onUpdateUserRole, onUpdateUserName, onSetUserChannels, onCreateUser, aiConfig, onSaveAiConfig, onBack, onSignOut }) {
+  const people = useMemo(() => Object.keys(profiles || {}).map((uid) => ({
+    uid, name: displayNameFor(uid, profiles), email: (profiles[uid] && profiles[uid].email) || "", role: (profiles[uid] && profiles[uid].role) || "none",
+  })).sort((a, b) => a.name.localeCompare(b.name)), [profiles]);
 
-  const memberChannelIds = (channels || []).filter((c) => (c.memberUids || []).includes(member.uid)).map((c) => c.id);
+  const sections = [
+    { id: "account", label: "Your account" },
+    ...(isAdmin ? [{ id: "team", label: "Team", count: people.length }] : []),
+    { id: "studio", label: "Clip Studio" },
+    { id: "voice", label: "Voice-over audio" },
+  ];
+  const [section, setSection] = useState(() => {
+    try { const s = sessionStorage.getItem("settingsSection"); return sections.some((x) => x.id === s) ? s : "account"; } catch (e) { return "account"; }
+  });
+  useEffect(() => { try { sessionStorage.setItem("settingsSection", section); } catch (e) { /* private mode */ } }, [section]);
 
-  const saveName = () => {
-    onUpdateUserName(member.uid, nameDraft);
-    setNameSaved(true);
-    setTimeout(() => setNameSaved(false), 1800);
+  const me = { name: displayNameFor(user.uid, profiles, user.email), email: user.email, role: myRole };
+
+  return (
+    <div className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10 fade-in">
+      <div className="flex items-center justify-between gap-3 mb-6">
+        <div className="flex items-center gap-3 min-w-0">
+          <Avatar name={me.name} email={me.email} role={myRole} size={44} />
+          <div className="min-w-0">
+            <h2 style={{ color: COLORS.textPrimary }} className="text-2xl font-bold leading-tight">Settings</h2>
+            <p style={{ color: COLORS.textMuted }} className="text-[13px] truncate">{me.name} · {(ROLE[myRole] || { label: myRole }).label}</p>
+          </div>
+        </div>
+        <button onClick={onBack} aria-label="Close settings" style={{ borderColor: COLORS.border, color: COLORS.textMuted }} className="rounded-full border w-11 h-11 flex items-center justify-center hover:opacity-80"><X size={18} /></button>
+      </div>
+
+      <div className="flex flex-col md:flex-row gap-5 md:gap-8">
+        {/* the menu: a sidebar on wide screens, a row of tabs on narrow ones */}
+        <nav aria-label="Settings sections" className="md:w-56 shrink-0">
+          <div className="flex md:flex-col gap-1 overflow-x-auto md:sticky md:top-6 pb-1 md:pb-0">
+            {sections.map((s) => {
+              const on = section === s.id;
+              return (
+                <button key={s.id} type="button" onClick={() => setSection(s.id)} aria-current={on ? "page" : undefined} data-testid={`settings-${s.id}`}
+                  style={{ backgroundColor: on ? COLORS.bgCard : "transparent", color: on ? COLORS.textPrimary : COLORS.textMuted, borderColor: on ? COLORS.border : "transparent" }}
+                  className="rounded-xl border px-3.5 min-h-[44px] text-sm font-semibold text-left whitespace-nowrap flex items-center justify-between gap-3">
+                  {s.label}
+                  {s.count != null && <span style={{ color: COLORS.textFaint }} className="text-xs tabular-nums">{s.count}</span>}
+                </button>
+              );
+            })}
+            <button type="button" onClick={onSignOut} style={{ color: COLORS.danger }} className="hidden md:flex items-center gap-2 rounded-xl px-3.5 min-h-[44px] text-sm font-semibold mt-4 hover:opacity-80">
+              <LogOut size={15} /> Sign out
+            </button>
+          </div>
+        </nav>
+
+        <main className="flex-1 min-w-0 flex flex-col gap-5">
+          {section === "account" && <AccountSection user={user} me={me} isAdmin={isAdmin} onUpdateName={onUpdateName} onSignOut={onSignOut} />}
+          {section === "team" && isAdmin && (
+            <TeamSection user={user} people={people} channels={channels || []}
+              onUpdateUserRole={onUpdateUserRole} onUpdateUserName={onUpdateUserName} onSetUserChannels={onSetUserChannels} onCreateUser={onCreateUser} />
+          )}
+          {section === "studio" && <StudioSection isAdmin={isAdmin} aiConfig={aiConfig} onSave={onSaveAiConfig} />}
+          {section === "voice" && <VoiceSettings isAdmin={isAdmin} aiConfig={aiConfig} onSave={onSaveAiConfig} />}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+// ---------- your account ----------
+
+function AccountSection({ user, me, isAdmin, onUpdateName, onSignOut }) {
+  const [name, setName] = useState(me.name);
+  const [nameState, setNameState] = useState("");
+  const [cur, setCur] = useState(""), [next, setNext] = useState("");
+  const [pw, setPw] = useState({ busy: false, err: "", ok: false });
+  const [resetSent, setResetSent] = useState(false);
+  const dirty = name.trim() && name.trim() !== me.name;
+
+  const saveName = async () => {
+    setNameState("saving");
+    try { await onUpdateName(name.trim()); setNameState("saved"); setTimeout(() => setNameState(""), 2000); }
+    catch (e) { setNameState("error"); }
   };
-
-  const toggleChannel = (id) => {
-    const next = memberChannelIds.includes(id)
-      ? memberChannelIds.filter((x) => x !== id)
-      : [...memberChannelIds, id];
-    onSetUserChannels(member.uid, next);
+  const changePassword = async (e) => {
+    e.preventDefault();
+    setPw({ busy: true, err: "", ok: false });
+    try {
+      await user.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, cur));
+      await user.updatePassword(next);
+      setCur(""); setNext("");
+      setPw({ busy: false, err: "", ok: true });
+    } catch (err) {
+      const code = (err && err.code) || "";
+      const msg = /wrong-password|invalid-credential/.test(code) ? "Your current password isn't right."
+        : /weak-password/.test(code) ? "Pick a longer password: at least 6 characters."
+        : /too-many-requests/.test(code) ? "Too many tries. Wait a few minutes, or use the reset email."
+        : ((err && err.message) || "Couldn't change it.").replace("Firebase: ", "");
+      setPw({ busy: false, err: msg, ok: false });
+    }
+  };
+  const sendReset = async () => {
+    try { await firebase.auth().sendPasswordResetEmail(user.email); setResetSent(true); } catch (e) { /* stays unsent */ }
   };
 
   return (
-    <div style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border }} className="rounded-xl border">
-      <button onClick={() => setOpen((o) => !o)} className="w-full flex flex-col gap-2 px-3.5 py-3 text-left">
-        <div className="w-full flex items-center gap-2">
-          <div className="flex-1 min-w-0">
-            <p style={{ color: COLORS.textPrimary }} className="text-sm truncate">{member.name}{isSelf ? " (you)" : ""}</p>
-            {member.email && <p style={{ color: COLORS.textFaint }} className="font-mono text-[10px] truncate">{member.email}</p>}
+    <>
+      <Card title="Profile" sub="Your name is what the team sees on tasks, attendance and the dashboard.">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Display name">
+            <div className="flex gap-2">
+              <input value={name} onChange={(e) => { setName(e.target.value); setNameState(""); }} onKeyDown={(e) => { if (e.key === "Enter" && dirty) saveName(); }}
+                style={field} className={inputCls} data-testid="profile-name" />
+              {(dirty || nameState) && (
+                <button type="button" onClick={saveName} disabled={!dirty || nameState === "saving"} style={primaryBtn} className="rounded-xl px-4 min-h-[44px] text-sm font-bold disabled:opacity-50 shrink-0">
+                  {nameState === "saving" ? "Saving…" : nameState === "saved" ? "Saved ✓" : "Save"}
+                </button>
+              )}
+            </div>
+            {nameState === "error" && <Note tone="danger">Couldn't save. Check your connection and try again.</Note>}
+          </Field>
+          <Field label="Sign-in email">
+            <div style={{ ...field, color: COLORS.textMuted }} className={`${inputCls} flex items-center`}>{user.email}</div>
+          </Field>
+        </div>
+        <div style={{ borderColor: COLORS.border }} className="border-t pt-4 flex items-center gap-3 flex-wrap">
+          <span style={{ color: COLORS.textMuted }} className="text-[13px]">Your role</span>
+          <RolePill role={me.role} />
+          <span style={{ color: COLORS.textMuted }} className="text-[13px]">{(ROLE[me.role] || {}).what || ""}{!isAdmin ? " Only an admin can change roles." : ""}</span>
+        </div>
+      </Card>
+
+      <Card title="Password" sub="You'll need your current password to set a new one.">
+        <form onSubmit={changePassword} className="grid gap-4 sm:grid-cols-2">
+          <Field label="Current password">
+            <input type="password" required value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" style={field} className={inputCls} />
+          </Field>
+          <Field label="New password" hint="At least 6 characters.">
+            <input type="password" required minLength={6} value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" style={field} className={inputCls} />
+          </Field>
+          <div className="sm:col-span-2 flex items-center gap-3 flex-wrap">
+            <button type="submit" disabled={pw.busy || !cur || next.length < 6} style={primaryBtn} className="rounded-xl px-5 min-h-[44px] text-sm font-bold disabled:opacity-40">
+              {pw.busy ? "Changing…" : "Change password"}
+            </button>
+            <button type="button" onClick={sendReset} disabled={resetSent} style={{ color: COLORS.textMuted }} className="text-[13px] font-semibold hover:opacity-80 disabled:opacity-100">
+              {resetSent ? `Reset link sent to ${user.email}` : "Forgot it? Email me a reset link"}
+            </button>
           </div>
-          <span style={{ backgroundColor: COLORS.tealSoft, color: COLORS.teal }} className="font-mono text-[10px] rounded-full px-2 py-0.5 shrink-0">
-            {ROLE_LABEL[member.role] || member.role}
-          </span>
+          {pw.err && <div className="sm:col-span-2"><Note tone="danger">{pw.err}</Note></div>}
+          {pw.ok && <div className="sm:col-span-2"><Note>Password changed.</Note></div>}
+        </form>
+      </Card>
+
+      <button type="button" onClick={onSignOut} style={{ borderColor: COLORS.border, color: COLORS.danger }}
+        className="md:hidden flex items-center justify-center gap-2 rounded-2xl border min-h-[48px] text-sm font-semibold">
+        <LogOut size={16} /> Sign out
+      </button>
+    </>
+  );
+}
+
+// ---------- the team ----------
+
+function TeamSection({ user, people, channels, onUpdateUserRole, onUpdateUserName, onSetUserChannels, onCreateUser }) {
+  const [q, setQ] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [channelFilter, setChannelFilter] = useState("all");
+  const [adding, setAdding] = useState(false);
+  const [openUid, setOpenUid] = useState(null);
+  const [created, setCreated] = useState(null);
+
+  const channelsOf = (uid) => channels.filter((c) => (c.memberUids || []).includes(uid));
+  const counts = useMemo(() => people.reduce((a, p) => ({ ...a, [p.role]: (a[p.role] || 0) + 1 }), {}), [people]);
+  const shown = people.filter((p) => {
+    const s = q.trim().toLowerCase();
+    if (s && !`${p.name} ${p.email}`.toLowerCase().includes(s)) return false;
+    if (roleFilter !== "all" && p.role !== roleFilter) return false;
+    if (channelFilter === "none" && channelsOf(p.uid).length) return false;
+    if (channelFilter !== "all" && channelFilter !== "none" && !channelsOf(p.uid).some((c) => c.id === channelFilter)) return false;
+    return true;
+  });
+
+  return (
+    <>
+      <Card title={`Team · ${people.length}`} sub="Everyone who can sign in. Click a person to change their name, role or channels."
+        right={<button type="button" onClick={() => { setAdding((a) => !a); setCreated(null); }} style={adding ? quietBtn : primaryBtn} className={`rounded-xl px-4 min-h-[44px] text-sm font-bold flex items-center gap-1.5 ${adding ? "border" : ""}`} data-testid="team-add">
+          {adding ? <><X size={14} /> Close</> : <><Plus size={15} /> Add person</>}
+        </button>}>
+        {created && <CreatedNote info={created} onDone={() => setCreated(null)} />}
+        {adding && <AddPerson channels={channels} onCreateUser={onCreateUser} onCreated={(info) => { setCreated(info); setAdding(false); }} />}
+
+        <div className="flex flex-col gap-3">
+          <div className="flex gap-2 flex-wrap">
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or email" aria-label="Search the team" style={field} className={`${inputCls} flex-1 min-w-[200px]`} />
+            {channels.length > 0 && (
+              <select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} aria-label="Filter by channel" style={field} className="rounded-xl border px-3 min-h-[44px] text-sm outline-none">
+                <option value="all">All channels</option>
+                {channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                <option value="none">Not on a channel</option>
+              </select>
+            )}
+          </div>
+          <div className="flex gap-1.5 flex-wrap" role="group" aria-label="Filter by role">
+            {[{ id: "all", label: "Everyone", n: people.length }, ...ROLES.map((r) => ({ id: r.id, label: r.label, n: counts[r.id] || 0 }))].filter((r) => r.id === "all" || r.n > 0).map((r) => {
+              const on = roleFilter === r.id;
+              return (
+                <button key={r.id} type="button" aria-pressed={on} onClick={() => setRoleFilter(r.id)}
+                  style={{ backgroundColor: on ? COLORS.bgElevated : "transparent", borderColor: on ? COLORS.textFaint : COLORS.border, color: on ? COLORS.textPrimary : COLORS.textMuted }}
+                  className="rounded-full border px-3 min-h-[34px] text-[13px] font-semibold">{r.label} <span style={{ color: COLORS.textFaint }} className="tabular-nums">{r.n}</span></button>
+              );
+            })}
+          </div>
         </div>
-        {/* Actual channel names, not just a count — this is what was missing:
-            you had to open every single row to find out who's on what. On
-            its own line and wrapping freely, rather than squeezed into the
-            same row as the name — that's what was pushing it out of view on
-            anything narrower than a wide desktop window. */}
-        <div className="flex items-center gap-1 flex-wrap">
-          {memberChannelIds.length === 0 ? (
-            <span style={{ color: COLORS.textFaint }} className="font-mono text-[10px]">no channel</span>
-          ) : (
-            memberChannelIds.map((cid) => {
-              const ch = (channels || []).find((c) => c.id === cid);
-              return ch ? (
-                <span key={cid} style={{ backgroundColor: COLORS.violetSoft, color: COLORS.violet }} className="font-mono text-[10px] rounded-full px-2 py-0.5">
-                  {ch.name}
-                </span>
-              ) : null;
-            })
-          )}
-        </div>
+
+        <ul style={{ borderColor: COLORS.border }} className="rounded-xl border divide-y overflow-hidden" data-testid="team-list">
+          {shown.map((p) => (
+            <PersonRow key={p.uid} person={p} isSelf={p.uid === user.uid} channels={channels} memberOf={channelsOf(p.uid)}
+              open={openUid === p.uid} onToggle={() => setOpenUid((u) => (u === p.uid ? null : p.uid))}
+              onUpdateUserRole={onUpdateUserRole} onUpdateUserName={onUpdateUserName} onSetUserChannels={onSetUserChannels} />
+          ))}
+          {shown.length === 0 && <li style={{ color: COLORS.textMuted }} className="px-4 py-6 text-sm text-center">No one matches.</li>}
+        </ul>
+      </Card>
+    </>
+  );
+}
+
+function PersonRow({ person, isSelf, channels, memberOf, open, onToggle, onUpdateUserRole, onUpdateUserName, onSetUserChannels }) {
+  const [name, setName] = useState(person.name);
+  const [nameSaved, setNameSaved] = useState(false);
+  const [pendingRole, setPendingRole] = useState(null);
+  useEffect(() => { if (!open) { setPendingRole(null); setName(person.name); } }, [open, person.name]);
+  const ids = memberOf.map((c) => c.id);
+  const scoped = person.role === "editor" || person.role === "partner";
+
+  return (
+    <li style={{ borderColor: COLORS.border, backgroundColor: open ? COLORS.bgElevated : "transparent" }}>
+      <button type="button" onClick={onToggle} aria-expanded={open} className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-[rgba(255,255,255,0.02)]">
+        <Avatar name={person.name} email={person.email} role={person.role} />
+        <span className="flex-1 min-w-0 flex flex-col">
+          <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold truncate">{person.name}{isSelf ? <span style={{ color: COLORS.textMuted }} className="font-normal"> (you)</span> : null}</span>
+          <span style={{ color: COLORS.textMuted }} className="text-xs truncate">{person.email}</span>
+        </span>
+        <span className="hidden sm:flex flex-wrap justify-end gap-1 max-w-[45%]">
+          {scoped && memberOf.length === 0 && <span style={{ color: COLORS.orange }} className="text-xs font-semibold">No channel</span>}
+          {memberOf.map((c) => <span key={c.id} style={{ backgroundColor: COLORS.violetSoft, color: COLORS.violet }} className="rounded-full px-2 py-0.5 text-xs font-semibold">{c.name}</span>)}
+        </span>
+        <RolePill role={person.role} />
+        <span aria-hidden="true" style={{ color: COLORS.textFaint, transform: open ? "rotate(90deg)" : "none" }} className="transition-transform text-sm">›</span>
       </button>
 
       {open && (
-        <div style={{ borderColor: COLORS.border }} className="border-t px-3.5 py-3 flex flex-col gap-3">
-          <div>
-            <p style={{ color: COLORS.textFaint }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-1.5">Name</p>
-            <div className="flex gap-2">
-              <input value={nameDraft} onChange={(e) => setNameDraft(e.target.value)}
-                style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border, color: COLORS.textPrimary }}
-                className="flex-1 rounded-lg border px-3 py-1.5 text-sm outline-none focus:ring-2" />
-              <button onClick={saveName} style={{ backgroundColor: COLORS.tealSoft, color: COLORS.teal }}
-                className="rounded-lg px-3 py-1.5 text-xs font-semibold hover:brightness-110 transition-all">
-                {nameSaved ? "Saved" : "Save"}
-              </button>
+        <div className="px-4 pb-5 pt-1 flex flex-col gap-5">
+          <Field label="Name">
+            <div className="flex gap-2 max-w-md">
+              <input value={name} onChange={(e) => { setName(e.target.value); setNameSaved(false); }} style={field} className={inputCls} />
+              {name.trim() && name.trim() !== person.name && (
+                <button type="button" onClick={() => { onUpdateUserName(person.uid, name.trim()); setNameSaved(true); }} style={primaryBtn} className="rounded-xl px-4 min-h-[44px] text-sm font-bold shrink-0">Save</button>
+              )}
+              {nameSaved && name.trim() === person.name && <span style={{ color: COLORS.teal }} className="self-center text-[13px] font-semibold">Saved ✓</span>}
             </div>
-          </div>
+          </Field>
 
-          <div>
-            <p style={{ color: COLORS.textFaint }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-1.5">Role</p>
-            {isSelf ? (
-              <p style={{ color: COLORS.textFaint }} className="text-[11px]">Ask another admin to change your own role.</p>
-            ) : (
-              <div className="flex gap-1 flex-wrap">
-                {ROLES.map(([val, label]) => (
-                  <button key={val} onClick={() => { if (window.confirm(`Change ${member.name}'s role to ${label}?`)) onUpdateUserRole(member.uid, val); }}
-                    style={{ backgroundColor: member.role === val ? COLORS.tealSoft : COLORS.bgCard, color: member.role === val ? COLORS.teal : COLORS.textMuted, borderColor: member.role === val ? COLORS.teal : COLORS.border }}
-                    className="rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition-all">
-                    {label}
-                  </button>
-                ))}
-              </div>
+          <div className="flex flex-col gap-2">
+            <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Role</span>
+            {isSelf ? <Note tone="warn">You can't change your own role. Ask another admin.</Note> : (
+              <>
+                <RoleChoice value={pendingRole || person.role} onChange={(r) => setPendingRole(r === person.role ? null : r)} />
+                {pendingRole && (
+                  <div style={{ backgroundColor: COLORS.orangeSoft, borderColor: `${COLORS.orange}66` }} className="rounded-xl border px-3.5 py-3 flex items-center gap-3 flex-wrap">
+                    <span style={{ color: COLORS.textPrimary }} className="text-[13px] flex-1 min-w-[200px]">Change {person.name} from <b>{ROLE[person.role] ? ROLE[person.role].label : person.role}</b> to <b>{ROLE[pendingRole].label}</b>?</span>
+                    <button type="button" onClick={() => setPendingRole(null)} style={quietBtn} className="rounded-xl border px-3.5 min-h-[40px] text-[13px] font-semibold">Cancel</button>
+                    <button type="button" onClick={() => { onUpdateUserRole(person.uid, pendingRole); setPendingRole(null); }} style={{ backgroundColor: COLORS.orange, color: "#2A1206" }} className="rounded-xl px-3.5 min-h-[40px] text-[13px] font-bold">Change role</button>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
-          <div>
-            <p style={{ color: COLORS.textFaint }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-1.5">Channels</p>
-            <div className="flex gap-1 flex-wrap">
-              {(channels || []).map((c) => {
-                const on = memberChannelIds.includes(c.id);
-                return (
-                  <button key={c.id} onClick={() => toggleChannel(c.id)}
-                    style={{ backgroundColor: on ? COLORS.violetSoft : COLORS.bgCard, color: on ? COLORS.violet : COLORS.textMuted, borderColor: on ? COLORS.violet : COLORS.border }}
-                    className="rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-all">
-                    {c.name}
-                  </button>
-                );
-              })}
-              {(!channels || channels.length === 0) && (
-                <p style={{ color: COLORS.textFaint }} className="text-[11px] italic">No channels yet.</p>
-              )}
-            </div>
+          <div className="flex flex-col gap-2">
+            <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Channels</span>
+            {!scoped && <span style={{ color: COLORS.textMuted }} className="text-xs">{ROLE[person.role] ? ROLE[person.role].label : "This role"}s aren't limited by channel, so this only matters if their role changes.</span>}
+            <ChannelChoice channels={channels} value={ids} onToggle={(id) => onSetUserChannels(person.uid, ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id])} />
           </div>
-
-          <p style={{ color: COLORS.textFaint }} className="text-[10px] leading-relaxed">
-            Sign-in email can't be changed here — they can change it themselves, or you can reset it from the Firebase console.
-          </p>
+          <span style={{ color: COLORS.textFaint }} className="text-xs">The sign-in email can't be changed here. They can change it themselves, or you can in the Firebase console.</span>
         </div>
       )}
+    </li>
+  );
+}
+
+function AddPerson({ channels, onCreateUser, onCreated }) {
+  const [name, setName] = useState(""), [email, setEmail] = useState(""), [pw, setPw] = useState("");
+  const [role, setRole] = useState("editor"), [chans, setChans] = useState([]);
+  const [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const firstRef = useRef(null);
+  useEffect(() => { if (firstRef.current) firstRef.current.focus(); }, []);
+  const ok = email.trim() && /@/.test(email) && pw.length >= 6 && !busy;
+  const suggest = () => {
+    const words = ["river", "maple", "harbor", "cedar", "summit", "lumen", "falcon", "copper", "atlas", "orbit"];
+    const a = new Uint32Array(3); crypto.getRandomValues(a);
+    setPw(`${words[a[0] % 10]}-${words[a[1] % 10]}-${100 + (a[2] % 900)}`);
+  };
+  const submit = async (e) => {
+    e.preventDefault();
+    setErr(""); setBusy(true);
+    const problem = await onCreateUser({ email: email.trim(), password: pw, displayName: name.trim(), role, channelIds: chans });
+    setBusy(false);
+    if (problem) setErr(problem);
+    else onCreated({ name: name.trim() || email.trim(), email: email.trim(), password: pw });
+  };
+  return (
+    <form onSubmit={submit} style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border }} className="rounded-xl border p-4 sm:p-5 flex flex-col gap-4" data-testid="team-add-form">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Name"><input ref={firstRef} value={name} onChange={(e) => setName(e.target.value)} placeholder="Samuel Ray" style={field} className={inputCls} /></Field>
+        <Field label="Email"><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" style={field} className={inputCls} /></Field>
+        <Field label="Temporary password" hint="They should change it from their own Settings after signing in.">
+          <div className="flex gap-2">
+            <input value={pw} onChange={(e) => setPw(e.target.value)} placeholder="At least 6 characters" spellCheck={false} style={field} className={`${inputCls} font-mono`} />
+            <button type="button" onClick={suggest} style={quietBtn} className="rounded-xl border px-3 min-h-[44px] text-[13px] font-semibold shrink-0">Suggest</button>
+          </div>
+        </Field>
+      </div>
+      <div className="flex flex-col gap-2"><span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Role</span><RoleChoice value={role} onChange={setRole} /></div>
+      {(role === "editor" || role === "partner") && (
+        <div className="flex flex-col gap-2"><span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Channels</span><ChannelChoice channels={channels} value={chans} onToggle={(id) => setChans((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))} /></div>
+      )}
+      {err && <Note tone="danger">{err}</Note>}
+      <div><button type="submit" disabled={!ok} style={primaryBtn} className="rounded-xl px-5 min-h-[44px] text-sm font-bold disabled:opacity-40">{busy ? "Creating…" : "Create account"}</button></div>
+    </form>
+  );
+}
+
+function CreatedNote({ info, onDone }) {
+  const [copied, setCopied] = useState(false);
+  const text = `Your Workflow Controller account:\nhttps://planonly.github.io/workflow/\nEmail: ${info.email}\nTemporary password: ${info.password}\nPlease change the password from Settings after you sign in.`;
+  return (
+    <div style={{ backgroundColor: COLORS.tealSoft, borderColor: `${COLORS.teal}55` }} className="rounded-xl border px-4 py-3 flex items-center gap-3 flex-wrap" data-testid="team-created">
+      <span style={{ color: COLORS.textPrimary }} className="text-[13px] flex-1 min-w-[220px]"><b>{info.name}</b> can sign in now. Send them their sign-in details.</span>
+      <button type="button" onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true)).catch(() => {})} style={primaryBtn} className="rounded-xl px-3.5 min-h-[40px] text-[13px] font-bold">{copied ? "Copied ✓" : "Copy sign-in details"}</button>
+      <button type="button" onClick={onDone} aria-label="Dismiss" style={{ color: COLORS.textMuted }} className="px-2 min-h-[40px]"><X size={14} /></button>
     </div>
   );
 }
 
+// ---------- Clip Studio ----------
+
+function StudioSection({ isAdmin, aiConfig, onSave }) {
+  const cfg = aiConfig || {};
+  const start = { anthropicKey: cfg.anthropicKey || "", model: cfg.model || "claude-sonnet-5-5", adOptions: cfg.adOptions || "" };
+  const [v, setV] = useState(start);
+  const [saved, setSaved] = useState(false);
+  const known = MODELS.some((m) => m.id === v.model);
+  const [custom, setCustom] = useState(!known);
+  const dirty = v.anthropicKey !== start.anthropicKey || v.model !== start.model || v.adOptions !== start.adOptions;
+
+  if (!isAdmin) {
+    return (
+      <Card title="Clip Studio" sub="Clip Studio writes titles, scripts and animations with Claude. An admin sets it up for the whole team.">
+        <StatusLine ok={!!cfg.anthropicKey} okText="Ready to use." noText="Not set up yet. Ask an admin." />
+      </Card>
+    );
+  }
+  const save = () => { onSave(v); setSaved(true); setTimeout(() => setSaved(false), 2500); };
+  return (
+    <>
+      <Card title="Clip Studio" sub="Set once here and it works for the whole team. Stored in the app's database behind sign-in, never in the code."
+        right={<StatusLine ok={!!start.anthropicKey} okText="Connected" noText="No key yet" compact />}>
+        <Field label="Anthropic API key" hint="From console.anthropic.com → API keys. Give it a monthly spending limit there.">
+          <Secret value={v.anthropicKey} onChange={(e) => setV({ ...v, anthropicKey: e.target.value.trim() })} placeholder="sk-ant-…" testid="studio-key" />
+        </Field>
+        <div className="flex flex-col gap-2">
+          <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Model</span>
+          <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }} role="radiogroup">
+            {MODELS.map((m) => {
+              const on = !custom && v.model === m.id;
+              return (
+                <button key={m.id} type="button" role="radio" aria-checked={on} onClick={() => { setCustom(false); setV({ ...v, model: m.id }); }}
+                  style={{ borderColor: on ? COLORS.teal : COLORS.border, backgroundColor: on ? COLORS.tealSoft : COLORS.bg }} className="rounded-xl border px-3 py-2.5 text-left flex flex-col gap-0.5">
+                  <span style={{ color: on ? COLORS.teal : COLORS.textPrimary }} className="text-sm font-semibold">{m.label}</span>
+                  <span style={{ color: COLORS.textMuted }} className="text-xs leading-snug">{m.note}</span>
+                </button>
+              );
+            })}
+            <button type="button" role="radio" aria-checked={custom} onClick={() => setCustom(true)}
+              style={{ borderColor: custom ? COLORS.teal : COLORS.border, backgroundColor: custom ? COLORS.tealSoft : COLORS.bg }} className="rounded-xl border px-3 py-2.5 text-left flex flex-col gap-0.5">
+              <span style={{ color: custom ? COLORS.teal : COLORS.textPrimary }} className="text-sm font-semibold">Other</span>
+              <span style={{ color: COLORS.textMuted }} className="text-xs leading-snug">Type a model name</span>
+            </button>
+          </div>
+          {custom && <input value={v.model} onChange={(e) => setV({ ...v, model: e.target.value.trim() })} placeholder="e.g. claude-sonnet-5-5" spellCheck={false} style={field} className={`${inputCls} font-mono max-w-md`} />}
+        </div>
+        <Field label="Ad-suitability options (optional)" hint="Your own self-certification categories, if they differ from YouTube's standard list. One per line.">
+          <textarea value={v.adOptions} onChange={(e) => setV({ ...v, adOptions: e.target.value })} rows={4} style={field} className="w-full rounded-xl border px-3.5 py-3 text-sm outline-none leading-relaxed focus:ring-2 focus:ring-[rgba(45,212,196,0.35)]" />
+        </Field>
+        <SaveBar dirty={dirty} saved={saved} canSave={!!v.anthropicKey && !!v.model} onSave={save} onReset={() => { setV(start); setCustom(!MODELS.some((m) => m.id === start.model)); }} />
+      </Card>
+    </>
+  );
+}
+
+function StatusLine({ ok, okText, noText, compact }) {
+  const c = ok ? COLORS.teal : COLORS.orange;
+  return (
+    <span style={{ color: c }} className={`flex items-center gap-2 ${compact ? "text-xs" : "text-sm"} font-semibold`}>
+      <span aria-hidden="true" style={{ backgroundColor: c }} className="w-2 h-2 rounded-full" />{ok ? okText : noText}
+    </span>
+  );
+}
+function SaveBar({ dirty, saved, canSave, onSave, onReset, label = "Save for everyone", testid }) {
+  return (
+    <div style={{ borderColor: COLORS.border }} className="border-t pt-4 flex items-center gap-3 flex-wrap">
+      <button type="button" onClick={onSave} disabled={!dirty || !canSave} style={primaryBtn} className="rounded-xl px-5 min-h-[44px] text-sm font-bold disabled:opacity-40" data-testid={testid}>{label}</button>
+      {dirty && <button type="button" onClick={onReset} style={{ color: COLORS.textMuted }} className="text-[13px] font-semibold">Undo changes</button>}
+      {saved && !dirty && <Note>Saved for the whole team.</Note>}
+      {!dirty && !saved && <span style={{ color: COLORS.textFaint }} className="text-[13px]">No changes</span>}
+    </div>
+  );
+}
+
+// ---------- voice-over audio ----------
 
 // Voice-over audio for Clip Studio's voice-over videos. Admins set the key and
 // pick a voice from their ElevenLabs account; everyone else sees whether it's ready.
@@ -458,7 +554,7 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
   const [err, setErr] = useState("");
   const [saved, setSaved] = useState(false);
   const [playing, setPlaying] = useState(null);
-  const audioRef = React.useRef(null);
+  const audioRef = useRef(null);
   useEffect(() => () => { if (audioRef.current) audioRef.current.pause(); }, []);
 
   const load = async () => {
@@ -473,6 +569,9 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
     }
     setLoading(false);
   };
+  // the voice list loads by itself when a key is already saved
+  useEffect(() => { if (isAdmin && cfg.elevenKey && !voices) load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const preview = (v) => {
     if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
     if (playing === v.id || !v.preview) { setPlaying(null); return; }
@@ -481,99 +580,108 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
     a.play().catch(() => setPlaying(null));
     audioRef.current = a; setPlaying(v.id);
   };
+  const dirty = key.trim() !== (cfg.elevenKey || "") || voiceId !== (cfg.elevenVoiceId || "") || model !== (cfg.elevenModel || "eleven_multilingual_v2") || Number(speed) !== Number(cfg.elevenSpeed || 1);
   const save = () => {
     onSave({ elevenKey: key.trim(), elevenVoiceId: voiceId, elevenVoiceName: voiceName, elevenModel: model, elevenSpeed: Number(speed) || 1 });
-    setSaved(true); setTimeout(() => setSaved(false), 2000);
+    setSaved(true); setTimeout(() => setSaved(false), 2500);
   };
+  const reset = () => { setKey(cfg.elevenKey || ""); setVoiceId(cfg.elevenVoiceId || ""); setVoiceName(cfg.elevenVoiceName || ""); setModel(cfg.elevenModel || "eleven_multilingual_v2"); setSpeed(String(cfg.elevenSpeed || 1)); };
   const freePlan = !!(credit && credit.tier === "free");
   const chosen = voices && voices.find((v) => v.id === voiceId);
   const chosenLocked = freePlan && chosen && chosen.category !== "premade";
-  const field = { backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary };
+  const words = voiceQuery.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = (voices || []).filter((v) => (!freePlan || !usableOnly || v.category === "premade" || v.id === voiceId)
+    && words.every((w) => (v.search || `${v.name} ${v.desc}`.toLowerCase()).includes(w)));
+  const left = credit && credit.limit > 0 ? Math.max(0, credit.limit - credit.used) : null;
 
+  if (!isAdmin) {
+    return (
+      <Card title="Voice-over audio" sub="Clip Studio reads voice-over scripts aloud with ElevenLabs. An admin picks the voice for the whole team." testid="voice-settings">
+        <StatusLine ok={!!(cfg.elevenKey && cfg.elevenVoiceId)} okText={`Ready to use${cfg.elevenVoiceName ? ` · voice: ${cfg.elevenVoiceName}` : ""}`} noText="Not set up yet. Ask an admin." />
+      </Card>
+    );
+  }
   return (
-    <div style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-2xl border p-5 mb-5" data-testid="voice-settings">
-      <p style={{ color: COLORS.textMuted }} className="font-mono text-[11px] tracking-[0.2em] uppercase mb-2">Voice-over audio</p>
-      {!isAdmin ? (
-        <p style={{ color: COLORS.textMuted }} className="text-sm">{cfg.elevenKey && cfg.elevenVoiceId ? `Ready to use${cfg.elevenVoiceName ? ` · voice: ${cfg.elevenVoiceName}` : ""}.` : "Not set up yet — ask your admin."}</p>
-      ) : (
-        <div className="flex flex-col gap-3">
-          <p style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">Used by Clip Studio to read voice-over scripts aloud, through ElevenLabs.</p>
-          <div className="flex gap-2">
-            <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="ElevenLabs API key" aria-label="ElevenLabs API key" data-testid="eleven-key"
-              style={field} className="flex-1 min-w-0 rounded-xl border px-4 py-2.5 text-sm outline-none focus:ring-2" />
-            <button type="button" onClick={load} disabled={!key.trim() || loading} data-testid="eleven-load"
-              style={{ borderColor: COLORS.border, color: COLORS.textPrimary }} className="rounded-xl border px-4 text-sm font-semibold disabled:opacity-40">{loading ? "Loading…" : "Load voices"}</button>
+    <Card title="Voice-over audio" sub="Clip Studio reads voice-over scripts aloud with ElevenLabs, in the voice you pick here."
+      right={<StatusLine ok={!!(cfg.elevenKey && cfg.elevenVoiceId)} okText={cfg.elevenVoiceName ? `Using ${cfg.elevenVoiceName}` : "Connected"} noText="Not set up" compact />} testid="voice-settings">
+      <Field label="ElevenLabs API key" hint="The key is used from the browser, so anyone signed in to the app can read it. Give it a monthly credit limit in ElevenLabs.">
+        <div className="flex gap-2">
+          <div className="flex-1 min-w-0"><Secret value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk_…" testid="eleven-key" /></div>
+          <button type="button" onClick={load} disabled={!key.trim() || loading} data-testid="eleven-load" style={quietBtn} className="rounded-xl border px-4 min-h-[44px] text-sm font-semibold disabled:opacity-40 shrink-0">{loading ? "Loading…" : voices ? "Reload voices" : "Load voices"}</button>
+        </div>
+      </Field>
+      {err && <Note tone="danger">{err}</Note>}
+
+      {left != null && (
+        <div className="flex flex-col gap-1.5" data-testid="eleven-credit">
+          <div className="flex items-baseline justify-between gap-3 flex-wrap">
+            <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Characters left this period</span>
+            <span style={{ color: left / credit.limit < 0.25 ? COLORS.orange : COLORS.textMuted }} className="text-[13px] tabular-nums">{left.toLocaleString("en-US")} of {credit.limit.toLocaleString("en-US")}{credit.tier ? ` · ${credit.tier} plan` : ""}</span>
           </div>
-          <p style={{ backgroundColor: "rgba(242,120,75,0.10)", borderColor: "#7A3A22", color: COLORS.textPrimary }} className="rounded-xl border px-3 py-2.5 text-xs leading-relaxed">
-            The key is used from the browser, so anyone signed in to the app can read it. Give it a monthly credit limit in ElevenLabs.
-          </p>
-          {err && <p style={{ color: "#F08A8A" }} className="text-xs" data-testid="eleven-error">{err}</p>}
-          {voiceName && !voices && <p style={{ color: COLORS.textPrimary }} className="text-sm">Voice in use: <b>{voiceName}</b>. Load voices to change it.</p>}
-          {chosenLocked && <p style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid="eleven-chosen-locked">The voice in use ({chosen.name}) needs a paid plan, so audio will fail. Pick a default voice and save.</p>}
-          {voices && (
-            <div className="flex flex-col gap-1.5 max-h-80 overflow-y-auto" data-testid="eleven-voices">
-              {voices.length === 0 && <p style={{ color: COLORS.textMuted }} className="text-sm">No voices on this account yet.</p>}
-              {freePlan && <p style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed" data-testid="eleven-free-note">This account is on ElevenLabs' free plan. The free plan can only use the default voices through the API, so voices you added from the Voice Library are marked and won't work until the plan is upgraded.</p>}
-              <div className="flex flex-wrap items-center gap-2 sticky top-0 z-10 pb-1" style={{ backgroundColor: COLORS.bgElevated }}>
-                <input type="search" value={voiceQuery} onChange={(e) => setVoiceQuery(e.target.value)} placeholder="Search voices: name, accent, male, news…" aria-label="Search voices" data-testid="eleven-search"
-                  style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border, color: COLORS.textPrimary }} className="flex-1 min-w-[160px] min-h-[40px] rounded-lg border px-3 text-sm outline-none" />
-                {freePlan && (
-                  <label className="flex items-center gap-1.5 text-xs" style={{ color: COLORS.textMuted }}>
-                    <input type="checkbox" checked={usableOnly} onChange={(e) => setUsableOnly(e.target.checked)} data-testid="eleven-usable-only" /> Only voices this plan can use
-                  </label>
-                )}
-              </div>
-              {(() => {
-                const words = voiceQuery.toLowerCase().split(/\s+/).filter(Boolean);
-                const shown = voices.filter((v) => (!freePlan || !usableOnly || v.category === "premade" || v.id === voiceId)
-                  && words.every((w) => (v.search || `${v.name} ${v.desc}`.toLowerCase()).includes(w)));
-                return shown.length === 0 && voices.length > 0 ? <p style={{ color: COLORS.textMuted }} className="text-sm">No voice matches{voiceQuery ? ` "${voiceQuery}"` : ""}{freePlan && usableOnly ? " among the ones this plan can use" : ""}.</p> : null;
-              })()}
-              {voices.filter((v) => (!freePlan || !usableOnly || v.category === "premade" || v.id === voiceId)
-                && voiceQuery.toLowerCase().split(/\s+/).filter(Boolean).every((w) => (v.search || `${v.name} ${v.desc}`.toLowerCase()).includes(w))).map((v) => { const locked = freePlan && v.category !== "premade"; return (
-                <div key={v.id} style={{ backgroundColor: COLORS.bgElevated, borderColor: voiceId === v.id ? COLORS.teal : COLORS.border }} className="rounded-xl border px-3 py-2 flex items-center gap-3">
-                  <button type="button" onClick={() => preview(v)} disabled={!v.preview} aria-label={playing === v.id ? "Stop" : `Play a sample of ${v.name}`}
-                    style={{ backgroundColor: "#1C2028", color: COLORS.textPrimary }} className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 disabled:opacity-30">
-                    {playing === v.id ? "■" : "▶"}
-                  </button>
-                  <span className="flex-1 min-w-0 flex flex-col">
-                    <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold truncate">{v.name}</span>
-                    {v.desc && <span style={{ color: COLORS.textMuted }} className="text-xs truncate">{v.desc}</span>}
-                    {locked && <span style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid={`eleven-locked-${v.id}`}>Needs a paid plan</span>}
-                  </span>
-                  <button type="button" onClick={() => { setVoiceId(v.id); setVoiceName(v.name); }} aria-pressed={voiceId === v.id} data-testid={`eleven-use-${v.id}`}
-                    style={voiceId === v.id ? { backgroundColor: COLORS.tealSoft, color: COLORS.teal } : { borderColor: COLORS.border, color: COLORS.textPrimary }}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-bold shrink-0 ${voiceId === v.id ? "" : "border"}`}>{voiceId === v.id ? "In use" : "Use this voice"}</button>
-                </div>
-              ); })}
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1 text-xs" style={{ color: COLORS.textMuted }}>Model
-              {models && models.length ? (
-                <select value={model} onChange={(e) => setModel(e.target.value)} style={field} className="rounded-xl border px-3 py-2.5 text-sm outline-none">
-                  {!models.some((m) => m.id === model) && <option value={model}>{model}</option>}
-                  {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </select>
-              ) : <input value={model} onChange={(e) => setModel(e.target.value)} style={field} className="rounded-xl border px-3 py-2.5 text-sm outline-none" />}
-            </label>
-            <label className="flex flex-col gap-1 text-xs" style={{ color: COLORS.textMuted }}>Speed
-              <select value={speed} onChange={(e) => setSpeed(e.target.value)} style={field} className="rounded-xl border px-3 py-2.5 text-sm outline-none">
-                {["0.8", "0.9", "1", "1.1", "1.2"].map((v) => <option key={v} value={v}>{v === "1" ? "Normal" : `${v}×`}</option>)}
-              </select>
-            </label>
+          <div style={{ backgroundColor: COLORS.bg }} className="h-2 rounded-full overflow-hidden">
+            <div style={{ width: `${Math.round((left / credit.limit) * 100)}%`, backgroundColor: left / credit.limit < 0.25 ? COLORS.orange : COLORS.teal }} className="h-full rounded-full" />
           </div>
-          {credit && credit.limit > 0 && (
-            <p style={{ color: COLORS.textMuted }} className="text-xs" data-testid="eleven-credit">
-              Characters left this period: {(credit.limit - credit.used).toLocaleString("en-US")} of {credit.limit.toLocaleString("en-US")}
-            </p>
-          )}
-          <button type="button" onClick={save} disabled={!key.trim() || !voiceId} data-testid="eleven-save"
-            style={{ backgroundColor: COLORS.tealSoft, color: COLORS.teal }} className="rounded-xl py-2.5 text-sm font-semibold hover:brightness-110 transition-all disabled:opacity-40">
-            {saved ? "Saved for everyone" : !voiceId ? "Load voices and pick one to save" : "Save"}
-          </button>
+          {left / credit.limit < 0.25 && <span style={{ color: COLORS.orange }} className="text-xs">Running low: roughly {Math.max(0, Math.floor(left / 4000))} more voice-over video{Math.floor(left / 4000) === 1 ? "" : "s"} at about 4,000 characters each.</span>}
         </div>
       )}
-    </div>
+
+      <div className="flex flex-col gap-2">
+        <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Voice</span>
+        {!voices && <span style={{ color: COLORS.textMuted }} className="text-[13px]">{voiceName ? <>In use: <b style={{ color: COLORS.textPrimary }}>{voiceName}</b>. Load voices to change it.</> : "Load voices to pick one."}</span>}
+        {chosenLocked && <Note tone="warn">The voice in use ({chosen.name}) needs a paid plan, so audio will fail. Pick a default voice and save.</Note>}
+        {voices && (
+          <>
+            <div className="flex flex-wrap items-center gap-3">
+              <input type="search" value={voiceQuery} onChange={(e) => setVoiceQuery(e.target.value)} placeholder="Search: name, accent, male, news…" aria-label="Search voices" data-testid="eleven-search" style={field} className={`${inputCls} flex-1 min-w-[200px]`} />
+              {freePlan && (
+                <label style={{ color: COLORS.textMuted }} className="flex items-center gap-2 text-[13px]">
+                  <input type="checkbox" checked={usableOnly} onChange={(e) => setUsableOnly(e.target.checked)} data-testid="eleven-usable-only" /> Only voices this plan can use
+                </label>
+              )}
+            </div>
+            {freePlan && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed" data-testid="eleven-free-note">On ElevenLabs' free plan only the default voices work through the API. Voices added from the Voice Library are marked and won't work until the plan is upgraded.</span>}
+            <div style={{ borderColor: COLORS.border }} className="rounded-xl border divide-y max-h-[420px] overflow-y-auto" data-testid="eleven-voices">
+              {voices.length === 0 && <p style={{ color: COLORS.textMuted }} className="px-4 py-5 text-sm">No voices on this account yet.</p>}
+              {voices.length > 0 && shown.length === 0 && <p style={{ color: COLORS.textMuted }} className="px-4 py-5 text-sm">No voice matches{voiceQuery ? ` "${voiceQuery}"` : ""}{freePlan && usableOnly ? " among the ones this plan can use" : ""}.</p>}
+              {shown.map((v) => {
+                const locked = freePlan && v.category !== "premade", on = voiceId === v.id;
+                return (
+                  <div key={v.id} style={{ borderColor: COLORS.border, backgroundColor: on ? COLORS.tealSoft : "transparent" }} className="px-3 py-2.5 flex items-center gap-3">
+                    <button type="button" onClick={() => preview(v)} disabled={!v.preview} aria-label={playing === v.id ? "Stop" : `Play a sample of ${v.name}`}
+                      style={{ backgroundColor: COLORS.bgElevated, color: COLORS.textPrimary, borderColor: COLORS.border }} className="w-10 h-10 rounded-full border flex items-center justify-center shrink-0 disabled:opacity-30 text-xs">
+                      {playing === v.id ? "■" : "▶"}
+                    </button>
+                    <span className="flex-1 min-w-0 flex flex-col">
+                      <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold truncate">{v.name}</span>
+                      {v.desc && <span style={{ color: COLORS.textMuted }} className="text-xs truncate">{v.desc}</span>}
+                      {locked && <span style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid={`eleven-locked-${v.id}`}>Needs a paid plan</span>}
+                    </span>
+                    <button type="button" onClick={() => { setVoiceId(v.id); setVoiceName(v.name); }} aria-pressed={on} data-testid={`eleven-use-${v.id}`}
+                      style={on ? { color: COLORS.teal } : quietBtn} className={`rounded-xl px-3 min-h-[38px] text-[13px] font-bold shrink-0 ${on ? "" : "border"}`}>{on ? "✓ Selected" : "Use"}</button>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Model" hint="Multilingual v2 sounds most natural for news reads.">
+          {models && models.length ? (
+            <select value={model} onChange={(e) => setModel(e.target.value)} style={field} className={inputCls}>
+              {!models.some((m) => m.id === model) && <option value={model}>{model}</option>}
+              {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          ) : <input value={model} onChange={(e) => setModel(e.target.value)} style={field} className={`${inputCls} font-mono`} />}
+        </Field>
+        <Field label="Reading speed">
+          <select value={speed} onChange={(e) => setSpeed(e.target.value)} style={field} className={inputCls}>
+            {["0.8", "0.9", "1", "1.1", "1.2"].map((s) => <option key={s} value={s}>{s === "1" ? "Normal" : `${s}×`}</option>)}
+          </select>
+        </Field>
+      </div>
+      <SaveBar dirty={dirty} saved={saved} canSave={!!key.trim() && !!voiceId} onSave={save} onReset={reset} label={!voiceId ? "Pick a voice to save" : "Save for everyone"} testid="eleven-save" />
+    </Card>
   );
 }
