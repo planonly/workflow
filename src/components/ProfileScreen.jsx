@@ -590,7 +590,7 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
   const chosen = voices && voices.find((v) => v.id === voiceId);
   const chosenLocked = freePlan && chosen && chosen.category !== "premade";
   const words = voiceQuery.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = (voices || []).filter((v) => (!freePlan || !usableOnly || v.category === "premade" || v.id === voiceId)
+  const shown = (voices || []).filter((v) => v.id !== voiceId && (!freePlan || !usableOnly || v.category === "premade")
     && words.every((w) => (v.search || `${v.name} ${v.desc}`.toLowerCase()).includes(w)));
   const left = credit && credit.limit > 0 ? Math.max(0, credit.limit - credit.used) : null;
 
@@ -612,25 +612,58 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
       </Field>
       {err && <Note tone="danger">{err}</Note>}
 
-      {left != null && (
-        <div className="flex flex-col gap-1.5" data-testid="eleven-credit">
-          <div className="flex items-baseline justify-between gap-3 flex-wrap">
-            <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Characters left this period</span>
-            <span style={{ color: left / credit.limit < 0.25 ? COLORS.orange : COLORS.textMuted }} className="text-[13px] tabular-nums">{left.toLocaleString("en-US")} of {credit.limit.toLocaleString("en-US")}{credit.tier ? ` · ${credit.tier} plan` : ""}</span>
+      {left != null && (() => {
+        const used = Math.min(credit.limit, credit.used), pct = Math.round((used / credit.limit) * 100), low = left / credit.limit < 0.25;
+        const resets = credit.resetsAt ? new Date(credit.resetsAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—";
+        const videos = Math.floor(left / 4000);
+        const tile = (label, value, sub, tone) => (
+          <div style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border }} className="rounded-xl border px-4 py-3 flex flex-col gap-0.5 min-w-0">
+            <span style={{ color: COLORS.textMuted }} className="text-xs font-semibold">{label}</span>
+            <span style={{ color: tone || COLORS.textPrimary }} className="text-2xl font-bold tabular-nums leading-tight">{value}</span>
+            {sub && <span style={{ color: COLORS.textMuted }} className="text-xs">{sub}</span>}
           </div>
-          <div style={{ backgroundColor: COLORS.bg }} className="h-2 rounded-full overflow-hidden">
-            <div style={{ width: `${Math.round((left / credit.limit) * 100)}%`, backgroundColor: left / credit.limit < 0.25 ? COLORS.orange : COLORS.teal }} className="h-full rounded-full" />
+        );
+        return (
+          <div className="flex flex-col gap-2.5" data-testid="eleven-credit">
+            <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">ElevenLabs characters this period{credit.tier ? <span style={{ color: COLORS.textMuted }} className="font-normal"> · {credit.tier} plan, {credit.limit.toLocaleString("en-US")} a month</span> : null}</span>
+            <div className="grid gap-2 grid-cols-1 sm:grid-cols-3">
+              {tile("Left", left.toLocaleString("en-US"), `About ${videos} voice-over video${videos === 1 ? "" : "s"}`, low ? COLORS.orange : COLORS.teal)}
+              {tile("Used", used.toLocaleString("en-US"), used === 0 ? "Nothing yet this period" : `${pct}% of this period's characters`)}
+              {tile("Resets", resets, "Back to the full amount")}
+            </div>
+            {used > 0 && (
+              <div className="flex items-center gap-3">
+                <div style={{ backgroundColor: COLORS.bg }} className="flex-1 h-1.5 rounded-full overflow-hidden" aria-hidden="true">
+                  <div style={{ width: `${Math.max(1, pct)}%`, backgroundColor: low ? COLORS.orange : COLORS.textMuted }} className="h-full rounded-full" />
+                </div>
+                <span style={{ color: COLORS.textMuted }} className="text-xs tabular-nums shrink-0">{pct}% used</span>
+              </div>
+            )}
+            {low && <span style={{ color: COLORS.orange }} className="text-xs">Running low. Audio stops working when this reaches zero, until it resets or the plan is upgraded.</span>}
           </div>
-          {left / credit.limit < 0.25 && <span style={{ color: COLORS.orange }} className="text-xs">Running low: roughly {Math.max(0, Math.floor(left / 4000))} more voice-over video{Math.floor(left / 4000) === 1 ? "" : "s"} at about 4,000 characters each.</span>}
-        </div>
-      )}
+        );
+      })()}
 
       <div className="flex flex-col gap-2">
         <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Voice</span>
         {!voices && <span style={{ color: COLORS.textMuted }} className="text-[13px]">{voiceName ? <>In use: <b style={{ color: COLORS.textPrimary }}>{voiceName}</b>. Load voices to change it.</> : "Load voices to pick one."}</span>}
         {chosenLocked && <Note tone="warn">The voice in use ({chosen.name}) needs a paid plan, so audio will fail. Pick a default voice and save.</Note>}
+        {voices && chosen && (
+          <div style={{ borderColor: COLORS.teal, backgroundColor: COLORS.tealSoft }} className="rounded-xl border px-3 py-2.5 flex items-center gap-3" data-testid="eleven-current">
+            <button type="button" onClick={() => preview(chosen)} disabled={!chosen.preview} aria-label={playing === chosen.id ? "Stop" : `Play a sample of ${chosen.name}`}
+              style={{ backgroundColor: COLORS.bgElevated, color: COLORS.textPrimary, borderColor: COLORS.border }} className="w-10 h-10 rounded-full border flex items-center justify-center shrink-0 disabled:opacity-30 text-xs">
+              {playing === chosen.id ? "■" : "▶"}
+            </button>
+            <span className="flex-1 min-w-0 flex flex-col">
+              <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold truncate">{chosen.name}</span>
+              {chosen.desc && <span style={{ color: COLORS.textMuted }} className="text-xs truncate">{chosen.desc}</span>}
+            </span>
+            <span style={{ color: COLORS.teal }} className="text-[13px] font-bold shrink-0">{voiceId === (cfg.elevenVoiceId || "") ? "✓ In use" : "Selected · save to use"}</span>
+          </div>
+        )}
         {voices && (
           <>
+            <span style={{ color: COLORS.textMuted }} className="text-xs">Other voices</span>
             <div className="flex flex-wrap items-center gap-3">
               <input type="search" value={voiceQuery} onChange={(e) => setVoiceQuery(e.target.value)} placeholder="Search: name, accent, male, news…" aria-label="Search voices" data-testid="eleven-search" style={field} className={`${inputCls} flex-1 min-w-[200px]`} />
               {freePlan && (
@@ -642,7 +675,7 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
             {freePlan && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed" data-testid="eleven-free-note">On ElevenLabs' free plan only the default voices work through the API. Voices added from the Voice Library are marked and won't work until the plan is upgraded.</span>}
             <div style={{ borderColor: COLORS.border }} className="rounded-xl border divide-y max-h-[420px] overflow-y-auto" data-testid="eleven-voices">
               {voices.length === 0 && <p style={{ color: COLORS.textMuted }} className="px-4 py-5 text-sm">No voices on this account yet.</p>}
-              {voices.length > 0 && shown.length === 0 && <p style={{ color: COLORS.textMuted }} className="px-4 py-5 text-sm">No voice matches{voiceQuery ? ` "${voiceQuery}"` : ""}{freePlan && usableOnly ? " among the ones this plan can use" : ""}.</p>}
+              {voices.length > 1 && shown.length === 0 && <p style={{ color: COLORS.textMuted }} className="px-4 py-5 text-sm">No voice matches{voiceQuery ? ` "${voiceQuery}"` : ""}{freePlan && usableOnly ? " among the ones this plan can use" : ""}.</p>}
               {shown.map((v) => {
                 const locked = freePlan && v.category !== "premade", on = voiceId === v.id;
                 return (
