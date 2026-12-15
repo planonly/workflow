@@ -2238,38 +2238,48 @@ async function pickCodec() {
 
 // Render the whole animation and return { blob, ext }. MP4 (H.264) wherever the
 // browser can encode it; otherwise a WebM recorded in real time.
-export async function renderVideo(spec, seconds, { onProgress, signal, assets } = {}) {
-  const prep = await prepare(spec, assets);
-  await brandReady();
-  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+// Encode frames to an H.264 MP4. drawAt(ctx, t) draws the frame at t; it may
+// be async (custom animations come back from their sandbox). Returns null
+// when this browser can't encode, so the caller can fall back.
+export async function encodeVideo(seconds, drawAt, { onProgress, signal } = {}) {
+  const codec = await pickCodec();
+  if (!codec) return null;
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext("2d");
   const frames = Math.round(seconds * FPS);
-  const codec = await pickCodec();
-  if (codec) {
-    const { Muxer, ArrayBufferTarget } = await import("mp4-muxer");
-    const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width: W, height: H, frameRate: FPS }, fastStart: "in-memory" });
-    let failed = null;
-    const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { failed = e; } });
-    enc.configure({ codec, width: W, height: H, bitrate: 18_000_000, framerate: FPS, avc: { format: "avc" } });
-    for (let i = 0; i < frames; i++) {
-      if (signal && signal.aborted) { enc.close(); const e = new Error("Cancelled"); e.cancelled = true; throw e; }
-      if (failed) throw failed;
-      drawFrame(ctx, spec, i / FPS, seconds, prep);
-      const vf = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
-      enc.encode(vf, { keyFrame: i % (FPS * 2) === 0 });
-      vf.close();
-      while (enc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 4));
-      if (onProgress && i % 10 === 0) onProgress(i / frames);
-    }
-    await enc.flush();
-    enc.close();
+  const { Muxer, ArrayBufferTarget } = await import("mp4-muxer");
+  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width: W, height: H, frameRate: FPS }, fastStart: "in-memory" });
+  let failed = null;
+  const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { failed = e; } });
+  enc.configure({ codec, width: W, height: H, bitrate: 18_000_000, framerate: FPS, avc: { format: "avc" } });
+  for (let i = 0; i < frames; i++) {
+    if (signal && signal.aborted) { enc.close(); const e = new Error("Cancelled"); e.cancelled = true; throw e; }
     if (failed) throw failed;
-    muxer.finalize();
-    if (onProgress) onProgress(1);
-    return { blob: new Blob([muxer.target.buffer], { type: "video/mp4" }), ext: "mp4" };
+    await drawAt(ctx, i / FPS);
+    const vf = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
+    enc.encode(vf, { keyFrame: i % (FPS * 2) === 0 });
+    vf.close();
+    while (enc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 4));
+    if (onProgress && i % 10 === 0) onProgress(i / frames);
   }
+  await enc.flush();
+  enc.close();
+  if (failed) throw failed;
+  muxer.finalize();
+  if (onProgress) onProgress(1);
+  return { blob: new Blob([muxer.target.buffer], { type: "video/mp4" }), ext: "mp4" };
+}
+
+export async function renderVideo(spec, seconds, { onProgress, signal, assets } = {}) {
+  const prep = await prepare(spec, assets);
+  await brandReady();
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  const made = await encodeVideo(seconds, (c, t) => drawFrame(c, spec, t, seconds, prep), { onProgress, signal });
+  if (made) return made;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d");
   // Fallback: record the canvas as it plays.
   const type = ["video/mp4;codecs=avc1", "video/webm;codecs=vp9", "video/webm"].find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
   if (!type) throw new Error("This browser can't make video files. Use Chrome or Edge on a computer.");

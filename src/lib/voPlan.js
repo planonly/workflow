@@ -67,7 +67,7 @@ export const searchUrl = ({ q, where }) => where === "video" ? `https://www.yout
   : `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`;
 export const WHERE_LABEL = { video: "YouTube", images: "Images", news: "News", x: "X" };
 
-const GRAPHIC_KINDS = ["map", "number", "bars", "timeline", "card", "scene"];
+const GRAPHIC_KINDS = ["map", "number", "bars", "timeline", "card", "scene", "custom"];
 
 // A map is never one panel among designed elements: the street map and our own
 // pieces look wrong side by side. A scene that holds a map becomes a full-frame
@@ -168,7 +168,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   items.forEach((it) => {
     if (it.type === "clip" && Array.isArray(it.graphics) && it.graphics.length) {
       // half-screen scenes that play beside a long clip, over the stretch of the quote they cover
-      it.graphics = it.graphics.filter((g) => g && g.kind === "scene" && Array.isArray(g.elements) && g.elements.length).map((g, i, arr) => {
+      it.graphics = it.graphics.filter((g) => g && ((g.kind === "scene" && Array.isArray(g.elements) && g.elements.length) || (g.kind === "custom" && (g.brief || g.code)))).map((g, i, arr) => {
         const spanOf = coverSpan(it.quote || "", g.covers);
         const from = spanOf ? spanOf.from : i / arr.length, to = spanOf ? spanOf.to : (i + 1) / arr.length;
         return { ...g, half: true, id: `${it.id}-g${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds: Math.max(4, (to - from) * it.seconds), found: !!spanOf };
@@ -177,7 +177,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
       return;
     }
     if (it.type !== "vo") return;
-    it.graphics = (Array.isArray(it.graphics) ? it.graphics : []).map(mapOutOfScene).filter((g) => g && GRAPHIC_KINDS.includes(g.kind) && (g.kind !== "scene" || (Array.isArray(g.elements) && g.elements.length))).map((g, i) => {
+    it.graphics = (Array.isArray(it.graphics) ? it.graphics : []).map(mapOutOfScene).filter((g) => g && GRAPHIC_KINDS.includes(g.kind) && (g.kind !== "scene" || (Array.isArray(g.elements) && g.elements.length)) && (g.kind !== "custom" || g.brief || g.code)).map((g, i) => {
       const spanOf = coverSpan(it.text, g.covers);
       const from = spanOf ? spanOf.from : 0, to = spanOf ? spanOf.to : 1;
       const seconds = Math.max(3, (to - from) * it.seconds);

@@ -1132,7 +1132,7 @@ function providerError(status, detail) {
   return err;
 }
 
-async function streamAndParse({ system, messages, model, apiKey, maxTokens, maxSearches, onStatus, signal }) {
+export async function streamAndParse({ system, messages, model, apiKey, maxTokens, maxSearches, onStatus, signal }) {
   if (!apiKey) { const err = new Error("Clip Studio isn't set up yet — please tell an admin."); err.detail = "No Anthropic API key set (Profile → keys)."; throw err; }
 
   const startedAt = Date.now();
@@ -1525,7 +1525,7 @@ SHOTS — footage and photos only:
   - One shot covers one to two sentences. A thirty-second block has three to five shots or graphics, not one.
   - No sentence is left bare. A sentence with no animation gets a shot: if nothing specific exists, the closest real picture of what the sentence is about (the place, the person, the building, the document) with searches that find it. The app checks every sentence and sends back any that have nothing.
 
-BESIDE A LONG CLIP — a source clip longer than about 25 seconds never plays alone full screen. Answer for that clip's id too, with "graphics" only: half-screen scenes ("kind": "scene", "half": true) that play beside it while the clip runs in the left half of the frame. Each one's "covers" is a stretch of the clip's quote, copied exactly, and its boxes are in percent of the RIGHT HALF only (0–100 across that half). Design them like any scene, with what the speaker is talking about: the figures, the dates, the document, the people named, the timeline — specific facts, never a restatement of the quote. One per 15 seconds or so of clip. No shots for clips.
+BESIDE A LONG CLIP — a source clip longer than about 25 seconds never plays alone full screen. Answer for that clip's id too, with "graphics" only: half-screen scenes ("kind": "scene", "half": true) or half-screen custom animations ("kind": "custom", "half": true) that play beside it while the clip runs in the left half of the frame. Each one's "covers" is a stretch of the clip's quote, copied exactly, and its boxes are in percent of the RIGHT HALF only (0–100 across that half). Design them like any scene, with what the speaker is talking about: the figures, the dates, the document, the people named, the timeline — specific facts, never a restatement of the quote. One per 15 seconds or so of clip. No shots for clips.
 
 ANIMATIONS (graphics) — the app draws each one and the editor downloads it as a video:
   - Use them for whatever a viewer would otherwise have to imagine: where something happened, how far apart two places are, a figure, a comparison, the order of events, who is on which side, the key line of a document, a fact worth holding on screen.
@@ -1540,6 +1540,9 @@ ANIMATIONS (graphics) — the app draws each one and the editor downloads it as 
     { "kind": "timeline", "covers": "", "title": "", "events": [ { "date": "short date", "text": "a few words" } ] }
     { "kind": "card", "covers": "", "kicker": "two or three words above, e.g. THE SENTENCE", "text": "the fact itself, at most ten words, e.g. 30 years for the 2019 murder of her ex-husband", "source": "who says so, or empty" }
     { "kind": "scene", ... } — see DESIGNING A SCENE
+    { "kind": "custom", "covers": "", "title": "a few words naming it for the editor", "brief": "a designer's brief: the picture that explains this moment, its focal point, how it builds, what the viewer should understand from it", "facts": ["every name, number, date, place or quote it shows, exactly as the source states it"], "source": "who the facts come from" } — see CUSTOM ANIMATIONS
+  - CUSTOM ANIMATIONS are designed from scratch by a motion designer, for this moment only: anything a picture explains better than a layout of text — how something happened (a mechanism, a sequence, a route), a place and what happened there drawn as a scene (a ship leaking off a coastline, a slick spreading, a station platform), a scale or a count made visible (birds filling a beach, a stack of cases growing), a change over time, cause and effect, who connects to whom. Write the brief as a designer would want it: what we see, the one thing that should stand out, how it builds over the seconds, what the viewer should come away understanding. Not a list of text to put on screen. Put every fact it may show in "facts", specific and exact (the data-rich rule applies; nothing vague).
+    Make about half of the video's animations custom — the moments that most need a picture — and at most six. Keep plain maps, single figures and quotes as the ready-made kinds, which are exact and quick.
   - Scenes are where the video gets its variety. Reach across the whole toolkit, not the same few pieces: a chamber of seats for a vote, a line for a trend, a network of who is connected to whom, a roster of the people involved, a before-and-after figure, a countdown to a deadline, a post or a quote with its speaker, the steps of a process with where things stand, two sides set against each other, a document with the key line highlighted, a fall from the country to the street where it happened, a breaking banner to open, a status board of where everyone stands, two cases side by side, who came in and who walked out, a phone call between two leaders, what we know and what we don't, a clock for the time of day, a calendar of the days ahead, a schematic of the route someone took, rings spreading from where a search began. Compose each for its moment, and use a piece only where the story has what it needs.
   - A post's or a headline's words must appear exactly in the script or the transcript; never write one from memory. A clock's time, a calendar's dates and a status must also come from them.
   - bars: two to six items. timeline: three to six events, in order. map: "highlight" the one to four countries or states the line is about (world and us only); "points" for the cities, sites and addresses the narration names.
@@ -1745,7 +1748,7 @@ function checkVisuals(parsed, targets, blocks = []) {
     const sec = Math.round(wordsIn(b.quote || "") / 2.5);
     if (sec <= 25) return;
     const need = Math.max(1, Math.round(sec / 15));
-    const g = ((byId[b.id] || {}).graphics || []).filter((x) => x && x.kind === "scene" && Array.isArray(x.elements) && x.elements.length);
+    const g = ((byId[b.id] || {}).graphics || []).filter((x) => x && ((x.kind === "scene" && Array.isArray(x.elements) && x.elements.length) || (x.kind === "custom" && x.brief)));
     all.push(...g);
     if (g.length < need) short.push(`${b.id} is a source clip of about ${sec}s and needs ${need} half-screen scene${need > 1 ? "s" : ""} beside it ("kind": "scene", "half": true, see BESIDE A LONG CLIP); you gave ${g.length}`);
   });
@@ -1754,7 +1757,7 @@ function checkVisuals(parsed, targets, blocks = []) {
     all.push(...g);
     if (g.length < t.need) short.push(`${t.id} (about ${t.seconds}s of narration) needs ${t.need} animation${t.need > 1 ? "s" : ""}; you gave ${g.length}`);
   });
-  const scenes = all.filter((g) => g.kind === "scene" && Array.isArray(g.elements) && g.elements.length >= 2).length;
+  const scenes = all.filter((g) => (g.kind === "scene" && Array.isArray(g.elements) && g.elements.length >= 2) || (g.kind === "custom" && g.brief)).length;
   const needScenes = Math.ceil((all.length || 1) * 0.6);
   const vague = [];
   all.forEach((g) => { const v = vagueValues(g); if (v.length) vague.push({ what: g.title || g.kicker || g.kind, values: v }); });
@@ -1777,7 +1780,7 @@ THE SCRIPT, IN ORDER (voice-over blocks carry the ids you answer for):
 
 ${script}
 
-HOW MANY: ${total} animations in all — at least the number given for each block. At least three in five of them are scenes you design (two or more elements each). Any place the narration names goes on a map the first time it matters.
+HOW MANY: ${total} animations in all — at least the number given for each block. At least three in five of them are scenes you design (two or more elements each) or custom animations. Any place the narration names goes on a map the first time it matters.
 
 THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
 ${String(transcript || "").slice(0, 60000)}`;
@@ -1888,9 +1891,23 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
     let visualsNote = "";
     try {
       const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal });
+      if (vis) {
+        // Custom animations: designed and checked now, a few at a time, so
+        // they're ready when the package opens. One that fails keeps a note
+        // and can be designed again from its card.
+        const clipIds = new Set(vo.blocks.filter((b) => b.type === "clip").map((b) => b.id));
+        Object.entries(vis.byId).forEach(([id, b]) => { if (clipIds.has(id)) (b.graphics || []).forEach((g) => { if (g) g.half = true; }); });
+        const customs = Object.values(vis.byId).flatMap((b) => (Array.isArray(b.graphics) ? b.graphics : [])).filter((g) => g && g.kind === "custom" && g.brief).slice(0, 6);
+        customs.forEach((g) => { g._dur = Math.max(5, Math.min(20, Math.round(wordsIn(g.covers) / 2.5) || 8)); });
+        if (customs.length) {
+          const { designAll } = await import("./bespoke/designer");
+          await designAll(customs, { transcript, apiKey, model, signal, onStatus: (text) => onStatus && onStatus({ phase: "writing", field: text, labels: [] }) });
+          customs.forEach((g) => { delete g._dur; });
+        }
+      }
       if (vis) vo.blocks = vo.blocks.map((b) => (!vis.byId[b.id] ? b
         : b.type === "vo" ? { ...b, graphics: vis.byId[b.id].graphics || [], shots: vis.byId[b.id].shots || [] }
-        : { ...b, graphics: (vis.byId[b.id].graphics || []).filter((g) => g && g.kind === "scene").map((g) => ({ ...g, half: true })) }));
+        : { ...b, graphics: (vis.byId[b.id].graphics || []).filter((g) => g && (g.kind === "scene" || g.kind === "custom")).map((g) => ({ ...g, half: true })) }));
       else visualsNote = "The animations and shots couldn't be planned this time. Ask for them in the refine box, or generate again.";
     } catch (e) {
       if (e && (e.cancelled || e.name === "AbortError")) throw e;

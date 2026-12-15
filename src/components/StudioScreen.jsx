@@ -1334,7 +1334,8 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
                 <VoiceoverPanel result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""}
                   packageId={viewedPkg ? viewedPkg.id : savedPkgId}
                   serverPkg={(clipPackages || []).find((p) => p.id === (viewedPkg ? viewedPkg.id : savedPkgId)) || viewedPkg || null}
-                  aiConfig={aiConfig} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset} />
+                  aiConfig={aiConfig} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
+                  onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript, apiKey: keys.anthropic, model: keys.model })) : null} />
               )}
               {!ws && (
                 <div className="cs-glass rounded-lg px-3 py-2 cs-rise" style={{ borderColor: "rgba(242,120,75,0.4)" }}>

@@ -37,10 +37,18 @@ function Label({ children, color }) {
 }
 const ghost = "min-h-[40px] px-3 rounded-lg border text-[13px] font-semibold hover:brightness-125 transition-all disabled:opacity-40";
 
-export default function VoiceoverPanel({ result, transcript, packageId, serverPkg, aiConfig, isSupervisor, onUpdatePackage, onUploadAudio, onUploadAsset, title }) {
+export default function VoiceoverPanel({ result, transcript, packageId, serverPkg, aiConfig, isSupervisor, onUpdatePackage, onUploadAudio, onUploadAsset, onDesign, title }) {
   // Screenshots and photos editors add to 3D animations: shown at once from
   // this browser, then saved with the package so everyone sees them.
   const [localAssets, setLocalAssets] = useState({});
+  // Custom animations designed again from their card: kept on the package
+  const [localDesigns, setLocalDesigns] = useState({});
+  const designFor = (gid) => localDesigns[gid] || (((serverPkg || {}).bespoke || {})[gid]) || null;
+  const saveDesign = (gid, rec) => {
+    setLocalDesigns((d) => ({ ...d, [gid]: rec }));
+    if (packageId && onUpdatePackage) onUpdatePackage(packageId, { [`bespoke.${gid}`]: rec });
+  };
+  const cardProps = (g) => ({ g, saved: designFor(g.id), onDesign, onSave: saveDesign });
   const assetsFor = (gid) => ({ ...(((serverPkg || {}).motionAssets || {})[gid] || {}), ...(localAssets[gid] || {}) });
   const saveAsset = async (gid, slot, file) => {
     const local = URL.createObjectURL(file);
@@ -282,7 +290,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
                   {(x.links || []).map((l) => <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" style={{ borderColor: TONE.vis.text, color: TONE.vis.text }} className="rounded-lg border px-2.5 py-1.5 text-xs hover:brightness-125">↗ {l.label}</a>)}
                 </div>
               </div>
-            ) : <MotionCard key={x.id} g={x} />)}
+            ) : <MotionCard key={x.id} {...cardProps(x)} />)}
           </div>
         )}
       </div>
@@ -319,7 +327,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
                   <div className="flex flex-col gap-2" data-testid={`clip-side-${it.id}`}>
                     <Label color={TONE.vis.text}>Beside this clip</Label>
                     <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">A long clip shouldn't play alone. Put the animation full screen, then the clip on top at 50% size in the left half: 960 × 540, top-left corner at 0, 270.</span>
-                    {it.graphics.map((g) => <MotionCard key={g.id} g={g} />)}
+                    {it.graphics.map((g) => <MotionCard key={g.id} {...cardProps(g)} />)}
                   </div>
                 )}
               </React.Fragment>
@@ -358,7 +366,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
             <Chip kind="gfx">{gfxName(selGfx)}</Chip>
             <span style={{ color: COLORS.textMuted }} className="text-[13px]">Over {nameOf(sel)} · {clock(selGfx.at)} to {clock(selGfx.at + selGfx.seconds)}</span>
           </div>
-          <MotionCard g={selGfx} />
+          <MotionCard {...cardProps(selGfx)} />
         </div>
       )}
       {sel && !selGfx && (
@@ -463,7 +471,7 @@ function Tracks({ plan, selectedId, onSelect }) {
     : { backgroundColor: TONE.vo.solid, color: TONE.vo.ink };
   const tracks = [
     ...(plan.graphics.length ? [["V3", "Animations", plan.graphics.map((g) => block({ key: g.id, id: g.id, at: g.at, seconds: g.seconds,
-      title: gfxName(g), short: ({ map: "Map", number: "Number", bars: "Chart", timeline: "Timeline", card: "Fact", scene: "Anim." })[g.kind] || "Anim.", sub: len(g.seconds),
+      title: gfxName(g), short: ({ map: "Map", number: "Number", bars: "Chart", timeline: "Timeline", card: "Fact", scene: "Anim.", custom: "Custom" })[g.kind] || "Anim.", sub: len(g.seconds),
       style: { backgroundColor: GFX.solid, color: GFX.ink }, testid: `tl-gfx-${g.id}` }))]] : []),
     ["V2", "Footage & photos", plan.shots.map((sh) => block({ key: sh.id, id: sh.blockId, at: sh.at, seconds: sh.seconds,
       title: sh.show, short: sh.from ? "Source" : "Photo", sub: sh.from ? `From the source · ${sh.from.replace(/^source\s*/i, "")}` : (sh.searches && sh.searches[0]) ? `Find: ${sh.searches[0].q}` : "",

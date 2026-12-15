@@ -1,16 +1,23 @@
 import React, { useEffect, useRef, useState } from "react";
 import { COLORS } from "../lib/core";
 import { clock, len } from "../lib/voPlan";
+import CustomCard from "./CustomCard";
 
 // One animation Clip Studio asked for over a line of voice-over: a live
 // preview, what it shows, and a button that renders it to a video file.
 
 export const GFX = { solid: "#FBBF24", soft: "rgba(251,191,36,0.14)", text: "#FCD34D", ink: "#2A1E00", border: "#7A5A12" };
-const KIND = { map: "Map", number: "Number", bars: "Bar chart", timeline: "Timeline", card: "Fact card", scene: "Animation" };
+const KIND = { map: "Map", number: "Number", bars: "Bar chart", timeline: "Timeline", card: "Fact card", scene: "Animation", custom: "Custom" };
 export const gfxName = (g) => `${g.half ? "Beside the clip" : KIND[g.kind] || "Animation"}${g.title || g.label || g.kicker ? ` · ${g.title || g.label || g.kicker}` : ""}`;
 const fileName = (g) => `${g.kind}-${(g.title || g.label || g.kicker || "animation").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").slice(0, 40).toLowerCase()}`;
 
-export default function MotionCard({ g }) {
+// Custom animations run their own code in a sandbox; everything else is drawn
+// by the house engine.
+export default function MotionCard(props) {
+  return props.g && props.g.kind === "custom" ? <CustomCard {...props} /> : <StockCard g={props.g} />;
+}
+
+function StockCard({ g }) {
   const canvasRef = useRef(null);
   const [motion, setMotion] = useState(null);
   const [prep, setPrep] = useState(null);

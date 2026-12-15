@@ -1,0 +1,139 @@
+import React, { useEffect, useRef, useState } from "react";
+import { COLORS } from "../lib/core";
+import { clock, len } from "../lib/voPlan";
+import { GFX, gfxName } from "./MotionCard";
+
+// A custom animation Clip Studio designed from scratch: it runs in the sandbox,
+// previews here, downloads as an MP4, and can be designed again with a note.
+const fileName = (g) => `custom-${(g.title || "animation").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").slice(0, 40).toLowerCase()}`;
+
+export default function CustomCard({ g, saved, onDesign, onSave }) {
+  const canvasRef = useRef(null);
+  const runnerRef = useRef(null);
+  const abortRef = useRef(null);
+  const [code, setCode] = useState((saved && saved.code) || g.code || "");
+  const [note, setNote] = useState((saved && saved.note) || g.designNote || "");
+  const [err, setErr] = useState(code ? "" : g.designError || "");
+  const [playing, setPlaying] = useState(false);
+  const [progress, setProgress] = useState(null);
+  const [designing, setDesigning] = useState("");
+  const [ask, setAsk] = useState("");
+  const [ready, setReady] = useState(false);
+  const dur = Math.max(4, Math.min(20, Math.round(g.seconds || 8)));
+
+  useEffect(() => { const c = (saved && saved.code) || g.code || ""; if (c && c !== code) { setCode(c); setNote((saved && saved.note) || g.designNote || ""); } }, [saved, g]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a sandbox for the current code; the last frame shows while idle
+  useEffect(() => {
+    if (!code) return undefined;
+    let live = true;
+    setReady(false);
+    import("../lib/bespoke/sandbox").then(({ createRunner }) => createRunner(code, {})).then(async (r) => {
+      if (!live) { r.dispose(); return; }
+      runnerRef.current = r; setReady(true); setErr("");
+      await paint(dur - 0.05);
+    }).catch((e) => live && setErr(`This animation doesn't run: ${String((e && e.message) || e).split("\n")[0]}`));
+    return () => { live = false; if (runnerRef.current) { runnerRef.current.dispose(); runnerRef.current = null; } };
+  }, [code]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const paint = async (t) => {
+    const r = runnerRef.current, cv = canvasRef.current;
+    if (!r || !cv) return;
+    const bmp = await r.frame(t, dur);
+    const x = cv.getContext("2d");
+    x.drawImage(bmp, 0, 0, cv.width, cv.height); bmp.close();
+  };
+
+  // play: ask for frames as fast as the sandbox draws them, in real time
+  useEffect(() => {
+    if (!playing || !ready) return undefined;
+    let stop = false;
+    const t0 = performance.now();
+    (async () => {
+      while (!stop) {
+        const t = (performance.now() - t0) / 1000;
+        if (t >= dur) break;
+        try { await paint(t); } catch (e) { break; }
+      }
+      if (!stop) { setPlaying(false); paint(dur - 0.05).catch(() => {}); }
+    })();
+    return () => { stop = true; };
+  }, [playing, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => () => abortRef.current && abortRef.current.abort(), []);
+
+  const download = async () => {
+    if (!ready || progress != null) return;
+    setErr(""); setProgress(0);
+    const ac = new AbortController(); abortRef.current = ac;
+    try {
+      const [{ encodeVideo }, { createRunner }] = await Promise.all([import("../lib/motion"), import("../lib/bespoke/sandbox")]);
+      const r = await createRunner(code, {}, { timeout: 15000 });
+      try {
+        const made = await encodeVideo(dur, async (ctx, t) => { const b = await r.frame(t, dur); ctx.drawImage(b, 0, 0); b.close(); }, { onProgress: setProgress, signal: ac.signal });
+        if (!made) throw new Error("This browser can't make MP4 files. Use Chrome or Edge on a computer.");
+        const url = URL.createObjectURL(made.blob);
+        const a = document.createElement("a");
+        a.href = url; a.download = `${fileName(g)}.mp4`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      } finally { r.dispose(); }
+    } catch (e) {
+      if (!e.cancelled) setErr(e.message && /browser|MP4/.test(e.message) ? e.message : "Couldn't make the video. Try again, or use Chrome on a computer.");
+    }
+    setProgress(null);
+  };
+
+  const redesign = async () => {
+    if (!onDesign || designing) return;
+    setErr(""); setDesigning("Designing…");
+    try {
+      const r = await onDesign(g, { note: ask.trim(), previous: code, dur, onStatus: setDesigning });
+      setCode(r.code); setNote(r.note || ""); setAsk("");
+      if (onSave) onSave(g.id, { code: r.code, note: r.note || "", at: Date.now() });
+    } catch (e) {
+      if (!e.cancelled) setErr((e && e.message) || "Couldn't design it this time. Try again.");
+    }
+    setDesigning("");
+  };
+
+  return (
+    <div style={{ backgroundColor: COLORS.bg, borderColor: GFX.border }} className="rounded-xl border p-3 flex flex-wrap gap-3" data-testid={`gfx-${g.id}`}>
+      <button type="button" onClick={() => ready && setPlaying((p) => !p)} aria-label={playing ? "Stop the preview" : "Play the preview"}
+        style={{ flex: "0 0 auto" }} className="relative rounded-lg overflow-hidden w-full sm:w-[320px] aspect-video bg-black" data-testid={`gfx-preview-${g.id}`}>
+        <canvas ref={canvasRef} width={640} height={360} className="w-full h-full block" />
+        {!playing && ready && <span style={{ backgroundColor: "rgba(0,0,0,0.55)", color: "#fff" }} className="absolute left-2 bottom-2 rounded-full px-2.5 py-1 text-xs font-bold">▶ Preview</span>}
+        {!code && !designing && <span style={{ color: COLORS.textMuted }} className="absolute inset-0 flex items-center justify-center text-xs px-4 text-center">Not designed yet</span>}
+        {designing && <span style={{ color: GFX.text }} className="absolute inset-0 flex items-center justify-center text-xs px-4 text-center">{designing}</span>}
+      </button>
+      <div className="flex-1 min-w-[220px] flex flex-col gap-2">
+        <span style={{ color: GFX.text }} className="text-sm font-bold">{g.half ? gfxName(g) : `Custom · ${g.title || "animation"}`}</span>
+        {g.covers && <span style={{ color: "#C9CED8" }} className="text-[13px] leading-relaxed">Plays over: "{g.covers}"</span>}
+        {g.brief && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">Brief: {g.brief}</span>}
+        <span style={{ color: COLORS.textMuted }} className="text-xs">Sits at {clock(g.at)} on your timeline · {len(dur)}</span>
+        {g.source && <span style={{ color: COLORS.textMuted }} className="text-xs">Facts from: {g.source}</span>}
+        {note && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">{note}</span>}
+        <div className="flex flex-wrap items-center gap-2 mt-auto">
+          {code && (
+            <button type="button" onClick={download} disabled={!ready || progress != null || !!designing} data-testid={`gfx-download-${g.id}`}
+              style={{ backgroundColor: GFX.soft, color: GFX.text }} className="min-h-[40px] px-3.5 rounded-lg text-[13px] font-bold disabled:opacity-40">
+              {progress != null ? `Making the video… ${Math.round(progress * 100)}%` : "Download MP4"}
+            </button>
+          )}
+          {progress != null && <button type="button" onClick={() => abortRef.current && abortRef.current.abort()} style={{ color: COLORS.textMuted }} className="min-h-[40px] px-2 text-[13px] font-semibold">Cancel</button>}
+        </div>
+        {onDesign && (
+          <div className="flex flex-wrap items-center gap-2">
+            <input value={ask} onChange={(e) => setAsk(e.target.value)} disabled={!!designing} placeholder={code ? "What to change (optional), e.g. show the slick spreading south" : "Anything to steer it (optional)"} data-testid={`gfx-note-${g.id}`}
+              style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }} className="flex-1 min-w-[180px] min-h-[40px] rounded-lg border px-3 text-[13px] outline-none" />
+            <button type="button" onClick={redesign} disabled={!!designing} data-testid={`gfx-redesign-${g.id}`}
+              style={{ borderColor: GFX.border, color: GFX.text }} className="min-h-[40px] px-3.5 rounded-lg border text-[13px] font-bold disabled:opacity-40">
+              {designing ? "Designing…" : code ? "Redesign" : "Design it"}
+            </button>
+          </div>
+        )}
+        {err && <span style={{ color: "#F08A8A" }} className="text-xs" data-testid={`gfx-error-${g.id}`}>{err}</span>}
+      </div>
+    </div>
+  );
+}

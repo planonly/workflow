@@ -1,0 +1,269 @@
+// Runs inside the sandbox's worker. It is loaded as text (?raw) and started
+// from a blob, so it imports nothing. It holds the brand kit that the
+// AI-written animation code draws with, and renders frames on request.
+//
+// The animation code is the body of a function called with (kit, data). It
+// returns either a draw function draw(ctx, t, dur) or { seconds, draw }.
+
+/* eslint-disable no-restricted-globals */
+const W = 1920, H = 1080, FPS = 30;
+
+const C = {
+  bg0: "#17131A", bg1: "#0B0A0D",
+  white: "#FFFFFF", soft: "rgba(255,255,255,0.72)", faint: "rgba(255,255,255,0.45)", dim: "rgba(255,255,255,0.18)",
+  red: "#E3261E", redBright: "#FF4A3D", blue: "#2F5BFF", blueBright: "#4F7BFF", peach: "#FF9A6B",
+  ink: "#0B0A0D", panel: "#1C181D", panelEdge: "#2E282F", paper: "#EDE6D9", paperInk: "#1A1714",
+};
+const FONT_SANS = '"FP Figtree", ui-sans-serif, system-ui, sans-serif';
+const FONT_SERIF = '"FP Serif", Georgia, serif';
+
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const lerp = (a, b, p) => a + (b - a) * p;
+const ease = {
+  linear: (x) => clamp(x),
+  out: (x) => 1 - Math.pow(1 - clamp(x), 3),
+  outQuart: (x) => 1 - Math.pow(1 - clamp(x), 4),
+  inOut: (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; },
+  in: (x) => Math.pow(clamp(x), 3),
+  back: (x) => { x = clamp(x); const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); },
+  spring: (x) => { x = clamp(x); return 1 - Math.cos(x * Math.PI * 4.5) * Math.exp(-x * 6); },
+};
+// progress 0..1 of something that starts at a seconds and lasts d seconds
+const step = (t, a, d = 0.6) => clamp((t - a) / Math.max(0.0001, d));
+
+function hexA(hex, a) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+// deterministic randomness: the same animation draws the same way every time
+function rand(seed = 1) {
+  let s = (Math.abs(Math.floor(seed)) % 2147483646) + 1;
+  return () => (s = (s * 16807) % 2147483647) / 2147483647;
+}
+function noise(x, seed = 0) {
+  const h = (n) => { const v = Math.sin(n * 127.1 + seed * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
+  return lerp(h(i), h(i + 1), u);
+}
+
+let logo = null, icons = {}, grainTile = null;
+const missingIcons = new Set();
+const pathCache = {};
+
+function makeKit() {
+  const kit = {
+    W, H, FPS, colors: C, ease, clamp, lerp, step, rand, noise, hexA,
+    font: (weight = 500, size = 40) => `${weight} ${size}px ${FONT_SANS}`,
+    serif: (weight = 400, size = 40) => `${weight} ${size}px ${FONT_SERIF}`,
+
+    // the house background: near-black with a soft centre
+    background(ctx) {
+      const g = ctx.createRadialGradient(W * 0.42, H * 0.38, 60, W * 0.5, H * 0.5, W * 0.8);
+      g.addColorStop(0, C.bg0); g.addColorStop(1, C.bg1);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    },
+    // a soft pool of light (screen-blended); strength 0..1
+    glow(ctx, x, y, r, color = C.red, strength = 1, squash = 0.7) {
+      if (strength <= 0) return;
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      ctx.globalAlpha = 0.65 * strength;
+      ctx.translate(x, y); ctx.scale(1, squash);
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      g.addColorStop(0, color); g.addColorStop(0.45, hexA(color, 0.45)); g.addColorStop(1, hexA(color, 0));
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    },
+    vignette(ctx, amount = 0.55) {
+      const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.75);
+      g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, `rgba(0,0,0,${amount})`);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    },
+    grain(ctx, t, amount = 1) {
+      if (!grainTile) {
+        const n = 172, c0 = new OffscreenCanvas(n, n), g0 = c0.getContext("2d"), img = g0.createImageData(n, n);
+        let seed = 1234567;
+        for (let i = 0; i < img.data.length; i += 4) {
+          seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+          const u = (seed & 0xffff) / 0xffff, v = Math.round(255 * clamp(0.5 + (u - 0.5) * 1.6));
+          img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
+        }
+        g0.putImageData(img, 0, 0);
+        grainTile = new OffscreenCanvas(258, 258);
+        grainTile.getContext("2d").drawImage(c0, 0, 0, 258, 258);
+      }
+      const f = Math.floor(t * FPS), ox = (f * 73) % 258, oy = (f * 151) % 258;
+      ctx.save();
+      ctx.globalCompositeOperation = "overlay"; ctx.globalAlpha = 0.32 * amount;
+      ctx.translate(-ox, -oy);
+      ctx.fillStyle = ctx.createPattern(grainTile, "repeat");
+      ctx.fillRect(0, 0, W + 258, H + 258);
+      ctx.restore();
+    },
+    // the Founding Press quill, bottom-right, as on every animation
+    mark(ctx) {
+      if (!logo) return;
+      const h = 76, w = (logo.width / logo.height) * h;
+      ctx.save(); ctx.globalAlpha = 0.85; ctx.drawImage(logo, W - 96 - w, H - 64 - h, w, h); ctx.restore();
+    },
+    // "Source: …" in the house position
+    source(ctx, t, text, x = 120) {
+      if (!text) return;
+      ctx.save(); ctx.globalAlpha = ease.out(step(t, 1.0, 0.6));
+      ctx.font = kit.font(400, 28); ctx.fillStyle = C.faint; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+      ctx.fillText(`Source: ${text}`, x, H - 80);
+      ctx.restore();
+    },
+
+    // Text that wraps inside maxWidth. Returns { width, height, lines }.
+    text(ctx, str, o = {}) {
+      const { x = 0, y = 0, size = 48, weight = 500, color = C.white, align = "left", maxWidth = 1600, lineHeight = 1.18, serif = false, alpha = 1, maxLines = 6, tracking = 0, upper = false, baseline = "top" } = o;
+      let s = String(str == null ? "" : str); if (upper) s = s.toUpperCase();
+      ctx.save();
+      ctx.font = serif ? kit.serif(weight, size) : kit.font(weight, size);
+      if ("letterSpacing" in ctx) ctx.letterSpacing = `${tracking}px`;
+      ctx.fillStyle = color; ctx.globalAlpha *= alpha; ctx.textAlign = align; ctx.textBaseline = baseline;
+      const lines = kit.wrap(ctx, s, maxWidth).slice(0, maxLines);
+      let width = 0;
+      lines.forEach((l, i) => { ctx.fillText(l, x, y + i * size * lineHeight); width = Math.max(width, ctx.measureText(l).width); });
+      ctx.restore();
+      return { width, height: lines.length * size * lineHeight, lines };
+    },
+    wrap(ctx, str, maxWidth) {
+      const out = []; let line = "";
+      String(str || "").split(/\s+/).filter(Boolean).forEach((w) => {
+        const next = line ? `${line} ${w}` : w;
+        if (ctx.measureText(next).width > maxWidth && line) { out.push(line); line = w; } else line = next;
+      });
+      if (line) out.push(line);
+      return out;
+    },
+    // the largest size (down to min) at which str fits on one line in maxWidth
+    fit(ctx, str, maxWidth, size = 120, weight = 600, min = 24, serif = false) {
+      ctx.save();
+      let s = size;
+      for (; s > min; s -= 2) { ctx.font = serif ? kit.serif(weight, s) : kit.font(weight, s); if (ctx.measureText(String(str)).width <= maxWidth) break; }
+      ctx.restore();
+      return s;
+    },
+    // small red letter-spaced label above a headline
+    kicker(ctx, str, x, y, o = {}) {
+      return kit.text(ctx, str, { x, y, size: o.size || 28, weight: 600, color: o.color || C.red, upper: true, tracking: 4, alpha: o.alpha == null ? 1 : o.alpha, align: o.align || "left" });
+    },
+    num(v, decimals = 0, o = {}) {
+      const n = Number(v) || 0;
+      return `${o.prefix || ""}${n.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}${o.suffix || ""}`;
+    },
+
+    roundRect(ctx, x, y, w, h, r = 16) {
+      r = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+    },
+    // a glass panel: dark translucent fill with a faint edge
+    panel(ctx, x, y, w, h, o = {}) {
+      ctx.save();
+      ctx.globalAlpha *= o.alpha == null ? 1 : o.alpha;
+      kit.roundRect(ctx, x, y, w, h, o.radius || 18);
+      ctx.fillStyle = o.fill || "rgba(255,255,255,0.045)"; ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = o.edge || "rgba(255,255,255,0.12)"; ctx.stroke();
+      ctx.restore();
+    },
+    // draw a polyline up to `progress` (0..1) of its length
+    path(ctx, pts, progress = 1, o = {}) {
+      if (!pts || pts.length < 2) return null;
+      const seg = []; let total = 0;
+      for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(d); total += d; }
+      let left = total * clamp(progress), end = pts[0];
+      ctx.save();
+      ctx.strokeStyle = o.color || C.white; ctx.lineWidth = o.width || 4; ctx.lineCap = "round"; ctx.lineJoin = "round";
+      if (o.dash) ctx.setLineDash(o.dash);
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length && left > 0; i++) {
+        const k = Math.min(1, left / seg[i - 1]);
+        end = [lerp(pts[i - 1][0], pts[i][0], k), lerp(pts[i - 1][1], pts[i][1], k)];
+        ctx.lineTo(end[0], end[1]); left -= seg[i - 1];
+      }
+      ctx.stroke(); ctx.restore();
+      return end;
+    },
+    arrow(ctx, x1, y1, x2, y2, o = {}) {
+      const p = o.progress == null ? 1 : clamp(o.progress);
+      const ex = lerp(x1, x2, p), ey = lerp(y1, y2, p);
+      ctx.save();
+      ctx.strokeStyle = ctx.fillStyle = o.color || C.white; ctx.lineWidth = o.width || 5; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(ex, ey); ctx.stroke();
+      if (p > 0.05) {
+        const a = Math.atan2(y2 - y1, x2 - x1), hs = o.head || 22;
+        ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - hs * Math.cos(a - 0.45), ey - hs * Math.sin(a - 0.45)); ctx.lineTo(ex - hs * Math.cos(a + 0.45), ey - hs * Math.sin(a + 0.45)); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+    },
+
+    // an icon from the house set (Phosphor duotone), centred on x, y
+    icon(ctx, name, x, y, size = 96, o = {}) {
+      const ic = icons[name];
+      if (!ic) { missingIcons.add(String(name)); return false; }
+      if (!pathCache[name]) pathCache[name] = { fill: ic.fill.map((d) => new Path2D(d)), line: ic.line.map((d) => new Path2D(d)) };
+      const p = pathCache[name], s = size / 256;
+      ctx.save();
+      ctx.translate(x - size / 2, y - size / 2); ctx.scale(s, s);
+      ctx.globalAlpha *= o.alpha == null ? 1 : o.alpha;
+      ctx.fillStyle = o.color || C.white;
+      ctx.save(); ctx.globalAlpha *= 0.22; p.fill.forEach((d) => ctx.fill(d)); ctx.restore();
+      p.line.forEach((d) => ctx.fill(d));
+      ctx.restore();
+      return true;
+    },
+    iconNames: () => Object.keys(icons),
+    hasIcon: (name) => !!icons[name],
+
+    // the standard finish for every frame: vignette, grain and the quill
+    finish(ctx, t, o = {}) {
+      if (o.source) kit.source(ctx, t, o.source, o.sourceX);
+      kit.vignette(ctx, o.vignette == null ? 0.45 : o.vignette);
+      kit.grain(ctx, t, o.grain == null ? 1 : o.grain);
+      kit.mark(ctx);
+    },
+  };
+  return kit;
+}
+
+let draw = null, canvas = null, ctx = null;
+
+self.onmessage = async (e) => {
+  const m = e.data || {};
+  try {
+    if (m.type === "init") {
+      for (const f of m.fonts || []) {
+        try { const face = new FontFace(f.family, f.buf, { weight: String(f.weight) }); await face.load(); self.fonts.add(face); } catch (err) { /* fall back to system fonts */ }
+      }
+      logo = m.logo || null;
+      icons = m.icons || {};
+      canvas = new OffscreenCanvas(W, H);
+      ctx = canvas.getContext("2d");
+      const kit = makeKit();
+      // eslint-disable-next-line no-new-func
+      const factory = new Function("kit", "data", `"use strict";\n${m.code}`);
+      const out = factory(kit, m.data || {});
+      draw = typeof out === "function" ? out : out && out.draw;
+      if (typeof draw !== "function") throw new Error("The animation code did not return a draw function.");
+      self.postMessage({ type: "ready", id: m.id, seconds: out && out.seconds ? Number(out.seconds) : null });
+    } else if (m.type === "frame") {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over"; ctx.filter = "none";
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = C.bg1; ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+      draw(ctx, Number(m.t) || 0, Number(m.dur) || 6);
+      ctx.restore();
+      const bmp = canvas.transferToImageBitmap();
+      self.postMessage({ type: "frame", id: m.id, bmp, missing: [...missingIcons] }, [bmp]);
+    }
+  } catch (err) {
+    self.postMessage({ type: "error", id: m.id, error: String((err && (err.stack || err.message)) || err).slice(0, 1200) });
+  }
+};
