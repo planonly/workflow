@@ -1,3 +1,4 @@
+import { VO_SYSTEM } from "./voPrompt";
 import ICONS from "./icons.json";
 import { gapsIn } from "./coverage";
 // Claude client for turning a clip transcript into a publishing package.
@@ -600,7 +601,9 @@ Schema — write the fields in this order. The decision comes first so that the 
   "caution": "one or two sentences on anything unverified, ambiguous, or any house rule you could not meet — covering the whole generation, not any one video. Empty string if genuinely nothing."
 }`;
 
-export function buildPrompt(transcript, task) {
+// The facts about the task every prompt shares: country, official record,
+// verified people, search switch, the editor's context.
+function contextBits(task) {
   const bits = [];
   const ev = (task && task.event) || null;
   const type = (ev && ev.sourceType) || "committee";
@@ -692,6 +695,11 @@ export function buildPrompt(transcript, task) {
     bits.push("");
   }
 
+  return bits;
+}
+
+export function buildPrompt(transcript, task) {
+  const bits = contextBits(task);
   if (task && task.monetised) {
     if (task.adOptions && task.adOptions.trim()) {
       bits.push("YOUTUBE SELF-CERTIFICATION OPTIONS supplied by the editor (use these instead of the standard categories):");
@@ -1616,98 +1624,46 @@ Return ONLY this JSON, one entry per voice-over block, in order. Begin with { an
 { "blocks": [ { "id": "b1", "graphics": [ ... ], "shots": [ ... ] } ] }`;
 
 
-const VOICEOVER_RULES = `THIS ASSIGNMENT IS A VOICE-OVER VIDEO, NOT A CLIP PACKAGE.
 
-The source is a news video — very often another outlet's broadcast segment — and the channel is making its OWN video from it: a cold open taken straight from the source, then the channel's own narration (read by a synthetic voice) with short source clips cut in between. Every rule in the system instructions about accuracy, names, attribution, titles, thumbnail text, nameplates, description, tags and ad suitability still applies in full. Ignore the system instructions' rules about splitting into several videos, notUsed, shorts and the anchor, interview and reaction scripts — they are for a different deliverable. Return the shape at the end of this message, not the usual schema.
-
-WHAT THE VIDEO IS
-  1. COLD OPEN — ALWAYS a stretch of the source video itself, 5 to 25 seconds, word for word. Never narration, never an empty field, never skipped: every voice-over video opens on the source. Pick the moment that lands hardest with no setup — a sharp exchange, an admission, a refusal, a striking claim or line. It can be anyone in the source: a newsmaker, a witness, or the outlet's own anchor, host, reporter or guest. When a newsmaker and an anchor are equally strong, take the newsmaker.
-     The source's own opening can be the cold open when it is short (under about 20 seconds) and strong on its own: the outlet's headline open, the anchor's first line that sets up the story. Use it now and then, when it works better than a moment from the middle; otherwise take the moment that lands hardest.
-  2. Then the body, one continuous story to the end.
-
-THIS IS A YOUTUBE VIDEO, AND PEOPLE MUST WATCH IT TO THE END
-It is not a briefing, a report or a set of slides. A viewer can leave at any second, and most leave in the first thirty. Write it the way a good YouTube scriptwriter writes: as one piece, a story with a pull from start to finish, never a series of topic sections ("What happened", "Background", "Reaction", "What's next") laid end to end. Work in this order:
-
-  A. DESIGN THE STORY FIRST, in "story", before writing a word of narration:
-     - "question": the one question this video answers — what the title and thumbnail promise. ("Three young teens beat a man on the subway weeks after a killing that shocked the city. Why does it keep happening, and what can the law actually do?")
-     - "promise": what the viewer will know or understand by the end that they don't now.
-     - "arc": the beats in order, each one line — the hook, the stakes, how it builds, the turn, the payoff, the close. The order is the story's, not the source's.
-  B. WRITE IT AS ONE SCRIPT, top to bottom, narration and clips together, as the finished video plays. The "blocks" are only where the narration stops for a clip — not chapters. Each block's "label" names its beat in the arc ("Hook", "Stakes", "The turn"…), and "keeps" says in a few words what holds the viewer through it.
-  C. THE FIRST 30 SECONDS. The cold open grabs; the first narration, straight after it, says plainly what happened and why it matters right now, and opens the video's question. No scene-setting, no "in this video", no slow background. The title's promise starts being paid off here, not in minute three.
-  D. KEEP PULLING THEM FORWARD. Every 45 to 60 seconds, give the viewer a new reason to stay: a new development, a sharper detail, a question raised that the video will answer ("But police say this wasn't the first time…" — then show it). Every question you open, you answer before the end. Each block ends leaning into the next — into a clip, a fact, a turn.
-  E. CLIPS ARE BEATS. Set each one up so the viewer wants to hear it (what to listen for, why it matters), let it land, then move on with what it means. Never introduce a clip by summarising it, and never repeat what it just said.
-  F. CUT EVERYTHING THAT DOESN'T PULL. No recaps, no restating, no background the viewer doesn't need yet, no list of facts with nothing at stake. Background comes in the moment it explains something, a sentence at a time.
-  G. END STRONG. The last block lands the payoff: the answer to the video's question, what happens next and when, or the line that sums up what it means — then stops. No "in conclusion", no summary of what was just said.
-  The journalism rules still hold: every stake, open question and turn must be real and in the source; no invented suspense, no teasing something the video never delivers, no taking sides, disputed claims attributed.
-
-WHY THESE SCRIPTS FAIL, AND WHAT TO DO INSTEAD
-A news bulletin is built as an inverted pyramid: who, what, where, who responded, what it means, all in the first lines, so a listener can stop at any point and still have the story. A YouTube video is the opposite. The viewer stays only while there is something they don't know yet and want to. So:
-  - Plan what the viewer knows at each moment. For every voice-over block, "learns" is the one new thing they find out there, and "open" is the question they are still carrying when it ends. There is always an open question until the payoff. The answer to the video's main question lands in one block — the payoff — and every block before it moves toward it.
-  - Narration exists to move the viewer from one beat to the next, not to restate who just spoke, credit every fact, or announce the next section. If a sentence does none of these — tell a new fact, raise the stakes, open or sharpen a question, set up a clip — cut it.
-  - Write like a person telling a gripping true story to a friend, with a newsroom's accuracy. Concrete pictures ("soaked in oil", "washing up on the beach"), plain words, a turn of tension at the end of each block.
-Example of the failure. The cold open is a vet describing what oil does to a seabird; the source says hundreds of oiled birds are turning up in California, the state activated its oiled wildlife network, and experts trace the oil to a ship that sank in 1953.
-  BULLETIN (wrong): "That was Dr. Jamie Sherman, wildlife veterinarian with the Oiled Wildlife Care Network, on what oil does to a seabird. Right now, hundreds of them are turning up along the California coast, covered in it. NBC News reports that the state has activated its oiled wildlife care network, and rescuers are working to save the birds. So where is all this oil coming from? According to experts, the answer is a ship that went down in 1953. First, what rescuers see on the birds when they arrive." — it re-introduces the speaker the nameplate already named, credits the outlet before the fact, says something every viewer assumed, answers its own question in the next breath, and announces the next section like an agenda. The whole story is spent in twenty seconds.
-  STORY (right): "Hundreds of seabirds are washing up along the California coast, soaked in oil. The state has called in its emergency wildlife teams. And at first, nobody could say where the oil was coming from." — the viewer now wants two things: what's happening to the birds, and where the oil is from. The video pays off the first with the rescuers' clip and holds the second — the 1953 wreck — for the payoff.
-  (It uses only facts in the source. Never add a fact to sharpen a hook.)
-
-LENGTH
-As long as the story genuinely needs — no padding, no artificial brevity. Every block has to earn its place in the arc: a voice-over that repeats what the next clip says, or a clip that adds nothing the narration hasn't covered, is cut. A thin source makes a short video; a rich one makes a longer one.
-
-THE CHANNEL'S OWN VOICE MUST CARRY THE VIDEO
-This matters for the channel's standing on YouTube, which penalises re-uploaded footage with little added. Voice-over should be the larger share of the running time — aim for at least 55 to 60 percent. Source clips are evidence, not the video itself:
-  - Any part of the source can be a clip: a newsmaker, a witness, or the outlet's own anchor, host, reporter or guest. Use whatever moment best carries the story; when a newsmaker says it as well as the anchor does, prefer the newsmaker. When the clip is the outlet's own presenter or reporter, the voice-over leading into it names them and the outlet ("NBC's Hallie Jackson reported…"), so the viewer knows whose reporting it is.
-  - Every voice-over video has source clips. A video that is all narration is not what this assignment is for.
-  - Keep each clip tight: usually 6 to 20 seconds, never more than about 40. Cut in on the line that matters, not on the preamble; take the sentence that proves the point, not the whole answer. Long stretches of someone else's footage are a problem for the channel, so a clip runs past 25 seconds only when the moment cannot be cut shorter (a full exchange, an answer that turns at the end). Such a clip gets an animation beside it on screen, planned in the second step, so it is never just the other outlet's picture.
-  - Altogether, source clips (with the cold open) stay under about a third of the running time.
-  - Never place two clips back to back without narration between them unless it is one continuous exchange.
-
-WRITING THE VOICE-OVER
-  - Written for the ear and for a text-to-speech voice: short sentences, plain spoken English, one idea per sentence. Write titles and words in full ("Senator", "Department of Homeland Security", "percent") — no abbreviations, symbols, brackets, emoji, stage directions or notes to the editor inside the text. Numbers as a newsreader would say them.
-  - People: anyone who speaks in a clip is named by their nameplate on screen, so the narration doesn't introduce them with full name and title, and never re-introduces them after the clip. Name a person in narration only when the story needs the name, and keep it short ("the vet treating them"; "Sherman"). People who don't appear on camera: name and role once, briefly, when they first matter.
-  - Attribution is for claims that are disputed, opinions, allegations, estimates and anything only one side says ("police say", "the company denies it"). Put it short and after the fact, never as the opening of a sentence ("…, NBC News reports" — not "NBC News reports that…"). The original outlet's reporting is credited where it first carries the story, once, not sentence by sentence. Do not characterise motives, predict consequences, or take sides.
-  - Into a clip: the line before it makes the viewer want to hear it — a stake, a question, a tension the clip answers. Not a label of what's coming ("First, what rescuers see…"), and never a summary of it.
-  - Never invent a quote, figure, date or event.
-  - The source is the story. Search to confirm names, titles, dates and facts the source mentions, not to bring in new developments or other outlets' reporting that the source does not cover. If the source gets something wrong, say so in "caution"; do not rebuild the story around other reporting.
-  - No requests to like, subscribe or comment.
-
-WHAT IS ON SCREEN
-Do not plan the visuals here. A second step designs the shots and animations for every sentence once the script is written, so give each voice-over block only its "label" and "text". Write narration that a viewer can follow with pictures: name the places, people, figures and dates plainly, so they can be shown.
-
-FOR EACH CLIP
-"startsWith" and "endsWith" are the exact first and last 6 to 10 words of the stretch, copied character for character from the transcript, so the editor can find them. "quote" is the whole stretch, word for word. "speaker" is the person actually speaking — check the label against what is said, as the system instructions require. "timecode" is "HH:MM:SS - HH:MM:SS" if the transcript carries timestamps, else an empty string.
-
-OTHER CLIPS WORTH FINDING
-Footage that is not in this source but would make the video stronger: an earlier statement by the same person, the official announcement being discussed, the vote itself. Only things that genuinely exist and that you can describe specifically; an empty list is fine.
-
-METADATA
-Give exactly one entry in "videos", with the same fields as one video in the system instructions' schema, written for THIS voice-over video (not for the original outlet's segment): titles, description, tags, the three thumbnail texts with their visuals and search terms, thumbnailPeople, lowerThirdHeadline, a nameplate for everyone who speaks in a clip, eventDate and adSuitability as the channel's monetisation requires. Set "shorts": [], "anchorScript": null, "interviewScript": null, "reactionScript": null, and leave segmentLabel, segmentStartsWith and segmentEndsWith empty.
-
-Return ONLY this JSON object. Begin your reply with { and end it with }. No code fence.
-
-{
-  "caution": "short: one to three sentences on anything unverified, any speaker label you could not confirm, any rule you could not meet — empty string if nothing",
-  "voiceover": {
-    "angle": "one line: the story this video tells",
-    "story": { "question": "the one question the video answers", "promise": "what the viewer will know by the end", "arc": ["hook: …", "stakes: …", "…", "payoff: …"], "payoff": "the answer to the question, and which beat reveals it" },
-    "coldOpen": { "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: why this opens the video" },
-    "blocks": [
-      { "type": "vo", "label": "its beat in the arc, a few words", "learns": "the one new thing the viewer finds out here", "open": "the question they still carry when it ends (empty only for the last block)", "keeps": "what holds the viewer through it, a few words", "text": "the narration, exactly as it should be read" },
-      { "type": "clip", "label": "a few words naming this clip", "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: what it shows" }
-    ],
-    "otherClips": [ { "what": "what it is and why it helps", "search": "where or how to find it" } ]
-  },
-  "videos": [ { "...": "one video, same fields as the system instructions' schema" } ]
-}`;
-
+// The first message of a voice-over run: the task's facts, the producer's
+// angle and the transcript. The rules are in VO_SYSTEM.
+export { VO_SYSTEM };
 export function buildVoiceoverPrompt(transcript, task) {
-  const base = buildPrompt(transcript, {
-    ...(task || {}),
-    contentFormat: "long",
-    wantShorts: false, wantMultipleVideos: false,
-    wantAnchorScript: false, wantInterviewScript: false, wantReactionScript: false,
-  });
+  const bits = contextBits(task);
+  if (task && task.title) bits.push(`Assignment: ${task.title}`);
+  if (task && task.channelName) bits.push(`Channel: ${task.channelName}`);
+  if (task && task.description) bits.push(`Notes from the assignment:\n${task.description}`);
   const angle = task && task.voAngle && task.voAngle.trim();
-  return `${VOICEOVER_RULES}${angle ? `\n\nANGLE FROM THE PRODUCER (follow it — it decides what the video is about and what gets cut): ${angle}` : ""}\n\n---\n\n${base}`;
+  if (angle) bits.push(`\nANGLE FROM THE PRODUCER (follow it: it decides the video's question and what gets cut): ${angle}`);
+  const cleaned = cleanTranscript(transcript);
+  const minutes = Math.round(estimateSeconds(cleaned) / 60);
+  bits.push(`\nTRANSCRIPT LENGTH: roughly ${minutes < 1 ? "under a minute" : `${minutes} minute${minutes === 1 ? "" : "s"}`} of speech.`);
+  return `${bits.join("\n")}\n\nWrite the voice-over video for this source.\n\nTranscript:\n\n${cleaned}`;
+}
+
+// Metadata for a finished voice-over script: the clip-package prompt's
+// metadata rules (lead first, never the source's headline, thumbnails,
+// nameplates, ad suitability), applied to the video as it will actually play.
+const VO_METADATA_ASK = `This is a VOICE-OVER VIDEO: the channel's own narration, read by a synthetic voice, with short source clips cut in between. The script is final and given below. Write the metadata for THIS video as it will play, not for the original outlet's segment: the lead first, then titles, description, tags, the three thumbnail texts with their visuals and search terms, thumbnailPeople, lowerThirdHeadline, a nameplate for everyone who speaks in a clip, eventDate, and adSuitability as the channel's monetisation requires. The titles and thumbnails promise the video's question without giving away its answer. Ignore the rules about splitting into several videos, notUsed, shorts and the anchor, interview and reaction scripts.
+
+Return ONLY a JSON object: { "videos": [ one video, with the fields of one video in the instructions' schema; set "shorts": [], "anchorScript": null, "interviewScript": null, "reactionScript": null and leave segmentLabel, segmentStartsWith and segmentEndsWith empty ] }. Begin your reply with { and end it with }. No code fence.`;
+
+function scriptText(vo) {
+  const lines = [];
+  if (vo.coldOpen && (vo.coldOpen.quote || vo.coldOpen.startsWith)) lines.push(`COLD OPEN — ${vo.coldOpen.speaker || ""}: "${vo.coldOpen.quote || vo.coldOpen.startsWith}"`);
+  (vo.blocks || []).forEach((b) => lines.push(b.type === "vo" ? `NARRATION: ${b.text}` : `CLIP — ${b.speaker || ""}: "${b.quote || b.startsWith || ""}"`));
+  return lines.join("\n\n");
+}
+
+async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal }) {
+  const base = buildPrompt(transcript, { ...(task || {}), contentFormat: "long", wantShorts: false, wantMultipleVideos: false, wantAnchorScript: false, wantInterviewScript: false, wantReactionScript: false, noWebSearch: !!noSearch });
+  const story = vo.story ? `\n\nTHE VIDEO'S QUESTION: ${vo.story.question || ""}\nITS ANGLE: ${vo.angle || ""}` : "";
+  const { parsed } = await streamAndParse({
+    system: SYSTEM_PROMPT,
+    messages: [{ role: "user", content: `${base}\n\n---\n\n${VO_METADATA_ASK}${story}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}` }],
+    model, apiKey, maxTokens: 32000, maxSearches: noSearch ? 0 : 3, signal,
+  });
+  return parsed && Array.isArray(parsed.videos) && parsed.videos.length ? { ...parsed.videos[0], shorts: [] } : null;
 }
 
 // How many animations each voice-over block needs: one per ~15 seconds of
@@ -1955,9 +1911,9 @@ async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal
   return parsed && Array.isArray(parsed.map) ? parsed : null;
 }
 
-export async function generateVoiceover({ history = [], apiKey, model = "claude-sonnet-5", onStatus, signal, noSearch = false, transcript = "", title = "" }) {
+export async function generateVoiceover({ history = [], apiKey, model = "claude-sonnet-5", onStatus, signal, noSearch = false, transcript = "", title = "", task = null }) {
   const { parsed, text, truncated, searchCount, cacheInfo, stats } = await streamAndParse({
-    system: SYSTEM_PROMPT, messages: history, model, apiKey,
+    system: VO_SYSTEM, messages: history, model, apiKey,
     maxTokens: 64000, maxSearches: noSearch ? 0 : 6, onStatus, signal,
   });
   if (parsed && parsed.voiceover && Array.isArray(parsed.voiceover.blocks)) {
@@ -1965,7 +1921,6 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
     // Stable ids, so audio and script edits saved against a block survive reloads.
     vo.blocks = vo.blocks.filter((b) => b && (b.type === "vo" ? (b.text || "").trim() : (b.startsWith || b.quote)))
       .map((b, i) => ({ ...b, type: b.type === "clip" ? "clip" : "vo", id: `b${i + 1}` }));
-    const videos = Array.isArray(parsed.videos) && parsed.videos.length ? [{ ...parsed.videos[0], shorts: [] }] : [{}];
     // The retention review: rewrite the stretches a viewer would leave on,
     // before anything is designed over them. If it fails, the script stands.
     // The writer rewrites all the narration from the plan; if it fails, the
@@ -2003,6 +1958,13 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
       if (still.length) vo.flaws = still;
     } catch (e) { if (e && (e.cancelled || e.name === "AbortError")) throw e; }
 
+    // Metadata from the finished script, written while the visuals are
+    // planned. If it fails, the editor can regenerate each section.
+    let metaNote = "";
+    const metaRun = voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal }).catch((e) => {
+      if (e && (e.cancelled || e.name === "AbortError")) throw e;
+      return null;
+    });
     // Second step: shots and animations for every sentence. If it fails, the
     // script still stands and the editor sees the blocks without visuals.
     let visualsNote = "";
@@ -2030,7 +1992,11 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
       if (e && (e.cancelled || e.name === "AbortError")) throw e;
       visualsNote = "The animations and shots couldn't be planned this time. Ask for them in the refine box, or generate again.";
     }
-    return { ...parsed, kind: "voiceover", voiceover: vo, videos, notUsed: [], raw: text, searchCount, cacheInfo, truncated, stats, visualsNote };
+    onStatus && onStatus({ phase: "writing", field: "Writing the title, thumbnail and description…", labels: [] });
+    const meta = await metaRun;
+    if (!meta) metaNote = "The titles, thumbnail and description couldn't be written this time. Regenerate those sections from the package.";
+    const videos = [meta || {}];
+    return { ...parsed, kind: "voiceover", voiceover: vo, videos, notUsed: [], raw: text, searchCount, cacheInfo, truncated, stats, visualsNote, metaNote };
   }
   if (truncated) throw new Error("Clip Studio ran out of output room before the voice-over was complete. Try again; a retry usually completes.");
   return { raw: text, parseFailed: true, description: text, searchCount, cacheInfo, stats };

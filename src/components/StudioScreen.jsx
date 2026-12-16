@@ -628,6 +628,7 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, aiC
         history: next, apiKey: keys.anthropic, model: keys.model,
         signal: controller.signal, wantReactionScript: voRun ? false : wantReactionScript, noSearch,
         transcript, title: selectedTask ? selectedTask.title : "",
+        task: voRun ? { ...(taskContext || {}), verifiedPeople, adOptions: keys.adOptions } : undefined,
         onStatus: (s) => {
           lastStatusAtRef.current = Date.now();
           if (s.phase === "searching") {
