@@ -258,6 +258,32 @@ function makeKit() {
 
 let draw = null, canvas = null, ctx = null;
 
+// kit.cue(phrase, fallback): when the narrator says these words, in seconds
+// from the animation's start. The app supplies the times: from the real voice
+// audio once it exists, an even-pace estimate before that. Phrases match on
+// words, case and punctuation ignored; the first word's time is returned.
+function makeCue(cues) {
+  const list = Array.isArray(cues) ? cues.filter((c) => c && c.w) : [];
+  const nw = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9$%.\s]/g, " ").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const words = list.map((c) => nw(c.w).join(" "));
+  const strip = (w) => w.replace(/\.$/, "");
+  const cue = (phrase, fallback = 0) => {
+    const want = nw(phrase).map(strip);
+    if (!want.length || !list.length) return fallback;
+    for (let i = 0; i + want.length <= words.length; i++) {
+      let ok = true;
+      for (let k = 0; k < want.length; k++) if (strip(words[i + k]) !== want[k]) { ok = false; break; }
+      if (ok) return +list[i].t || 0;
+    }
+    // a number written differently ("421" vs "four hundred twenty-one"): try the first word alone
+    const j = words.findIndex((w) => strip(w) === want[0]);
+    return j >= 0 ? +list[j].t || 0 : fallback;
+  };
+  cue.list = list.map((c) => ({ w: c.w, t: +c.t || 0 }));
+  cue.end = list.length ? +list[list.length - 1].t || 0 : 0;
+  return cue;
+}
+
 // kit.geo: the real map the app prepared for this animation (see geo.js).
 // Everything is in frame pixels; the base image fills the frame.
 function makeGeo(g) {
@@ -376,6 +402,7 @@ self.onmessage = async (e) => {
       hookText(ctx);
       const kit = makeKit();
       kit.geo = makeGeo(m.data && m.data.geo);
+      kit.cue = makeCue(m.data && m.data.cues);
       // eslint-disable-next-line no-new-func
       const factory = new Function("kit", "data", `"use strict";\n${m.code}`);
       const out = factory(kit, m.data || {});

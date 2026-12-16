@@ -1788,6 +1788,7 @@ And these, which are never acceptable — fix every one you find:
   - sentences that lead with the outlet ("NBC News reports that …") — lead with the fact, short attribution after
   - sentences with no stakes ("rescuers are working to save the birds")
   - a first narration block that doesn't end on the video's open question
+  - speculation or an unconfirmed theory placed before the strongest established fact of that stretch, or flagged as unconfirmed twice
 If the request lists LINES THAT MUST BE FIXED, every one of them must be gone from your rewrites.
 
 Rewrite only the narration that has these problems, and only as much as it needs. Keep every fact exactly as the script and transcript state it — no new facts, figures, names or claims, no invented suspense, no teasing anything the video doesn't deliver, no taking sides, every claim still attributed. Keep the plain spoken style for a text-to-speech voice: short sentences, words in full, numbers as a newsreader says them, no stage directions. Rewrite a block as much as it needs — a weak opening block may need a full rewrite. Leave clips exactly as they are; if a clip drags, say so in its note.
@@ -1813,6 +1814,7 @@ A bulletin puts the whole story in its first lines. A video keeps the viewer by 
   - People who speak in clips are not introduced with full name and title in narration; a short reference is enough when one is needed ("the vet treating them"). People who never appear on camera get name and role once, briefly.
   - Attribution only where it's needed — disputed claims, allegations, estimates, opinions, one side's account — short and after the fact ("…, police say"). Credit the original outlet once where its reporting first carries the story. Never open a sentence with "NBC News reports that".
   - Every sentence earns its place: a new fact, a sharper stake, a question opened or sharpened, or a setup for a clip. Cut the obvious ("rescuers are working to save the birds"), the recaps and the signposts ("Here's what we know", "Let's look at", "Now,").
+  - Strong before weak: the strongest established fact in a stretch (the turn, the number that changes how it looks) comes before anything hedged. Speculation and what isn't known yet follow the facts, once and briefly, and say it's unconfirmed once, not twice ("Some speculate…" is enough; don't add "That is speculation").
   - The last block lands the payoff and what it means or what comes next, then stops. No summary, no "stay tuned", no requests to like or subscribe.
 
 STRICT

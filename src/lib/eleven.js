@@ -78,6 +78,62 @@ export async function speak({ key, voiceId, modelId, text, speed = 1, signal }) 
   return res.blob();
 }
 
+// One block of narration -> { blob, timing }: the MP3 plus when each word is
+// spoken. timing is { w: [words], s: [start seconds], e: [end seconds] } with
+// the words split the same way the timeline splits the script, so a sentence
+// can be found in it. If the timed endpoint fails, plain audio with no timing.
+const normWord = (t) => (t || "").toLowerCase().replace(/[^a-z0-9$%.\s]/g, " ").replace(/\s+/g, " ").trim();
+export async function speakTimed({ key, voiceId, modelId, text, speed = 1, signal }) {
+  if (!voiceId) return { blob: await speak({ key, voiceId, modelId, text, speed, signal }), timing: null };
+  let data;
+  try {
+    const res = await call(`/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=mp3_44100_128`, key, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        text,
+        model_id: modelId || "eleven_multilingual_v2",
+        voice_settings: { stability: 0.5, similarity_boost: 0.75, speed: Math.min(1.2, Math.max(0.7, speed || 1)) },
+      }),
+      signal,
+    });
+    data = await res.json();
+  } catch (e) {
+    if (e && (e.cancelled || e.name === "AbortError")) throw e;
+    return { blob: await speak({ key, voiceId, modelId, text, speed, signal }), timing: null };
+  }
+  const bin = atob(data.audio_base64 || "");
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const blob = new Blob([bytes], { type: "audio/mpeg" });
+  return { blob, timing: timingFrom(data.alignment || data.normalized_alignment) };
+}
+
+// characters with start/end times -> words with start/end times
+export function timingFrom(al) {
+  if (!al || !Array.isArray(al.characters)) return null;
+  const ch = al.characters, st = al.character_start_times_seconds || [], en = al.character_end_times_seconds || [];
+  const w = [], s = [], e = [];
+  let tok = "", t0 = null, t1 = null;
+  const flush = () => {
+    if (tok) {
+      // one spoken token can be several script words ("fifty-one" -> "fifty", "one"); share its time between them
+      const parts = normWord(tok).split(" ").filter(Boolean);
+      const span = (t1 - t0) / Math.max(1, parts.length);
+      parts.forEach((p, i) => { w.push(p); s.push(Math.round((t0 + span * i) * 100) / 100); e.push(Math.round((t0 + span * (i + 1)) * 100) / 100); });
+    }
+    tok = ""; t0 = null; t1 = null;
+  };
+  ch.forEach((c, i) => {
+    if (/\s/.test(c)) { flush(); return; }
+    if (t0 === null) t0 = +st[i] || 0;
+    t1 = +en[i] || t0;
+    tok += c;
+  });
+  flush();
+  return w.length ? { w, s, e } : null;
+}
+
 // How long an audio file runs, read by the browser. Falls back to null.
 export function audioSeconds(blob) {
   return new Promise((resolve) => {

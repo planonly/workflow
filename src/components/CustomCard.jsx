@@ -9,7 +9,11 @@ const fileName = (g) => `custom-${(g.title || "animation").replace(/[^a-z0-9]+/g
 
 
 // the real map a custom animation is built on (looked up once, then cached)
-const mapData = (g) => (g && g.map ? import("../lib/bespoke/geo").then(({ prepareGeo }) => prepareGeo(g)).then((geo) => (geo ? { geo } : {})).catch(() => ({})) : Promise.resolve({}));
+// and when each narrated word lands (from the voice audio once it exists)
+const mapData = (g) => {
+  const cues = Array.isArray(g && g.cues) ? g.cues : [];
+  return (g && g.map ? import("../lib/bespoke/geo").then(({ prepareGeo }) => prepareGeo(g)).then((geo) => (geo ? { geo, cues } : { cues })).catch(() => ({ cues })) : Promise.resolve({ cues }));
+};
 
 export default function CustomCard({ g, saved, onDesign, onSave }) {
   const canvasRef = useRef(null);
@@ -24,6 +28,7 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
   const [ask, setAsk] = useState("");
   const [ready, setReady] = useState(false);
   const dur = Math.max(4, Math.min(20, Math.round(g.seconds || 8)));
+  const cueKey = JSON.stringify(g.cues || []);
   const HOLD = 2; // the finished picture stays up this long after the last move, still gently moving
 
   useEffect(() => { const c = (saved && saved.code) || g.code || ""; if (c && c !== code) { setCode(c); setNote((saved && saved.note) || g.designNote || ""); } }, [saved, g]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -39,7 +44,7 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
       await paint(dur - 0.05);
     }).catch((e) => live && setErr(`This animation doesn't run: ${String((e && e.message) || e).split("\n")[0]}`));
     return () => { live = false; if (runnerRef.current) { runnerRef.current.dispose(); runnerRef.current = null; } };
-  }, [code]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [code, cueKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const paint = async (t) => {
     const r = runnerRef.current, cv = canvasRef.current;

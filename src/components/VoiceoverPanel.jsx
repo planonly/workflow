@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
 import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL } from "../lib/voPlan";
-import { speak, audioSeconds } from "../lib/eleven";
+import { speakTimed, audioSeconds } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 
 // The voice-over video Clip Studio wrote: a cold open, narration blocks and
@@ -105,9 +105,10 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
     setBusyIds((b) => ({ ...b, [it.id]: true }));
     setErrors((e) => { const { [it.id]: _x, ...rest } = e; return rest; });
     try {
-      const blob = await speak({ key: cfg.elevenKey, voiceId: cfg.elevenVoiceId, modelId: cfg.elevenModel, text: it.text, speed });
+      // the audio, and when each word is spoken in it (animations time themselves to it)
+      const { blob, timing } = await speakTimed({ key: cfg.elevenKey, voiceId: cfg.elevenVoiceId, modelId: cfg.elevenModel, text: it.text, speed });
       const seconds = (await audioSeconds(blob)) || Math.max(1, Math.round(words(it.text) / 2.5 / speed));
-      const rec = { seconds, textHash: textHash(it.text), chars: it.text.length, voiceId: cfg.elevenVoiceId, at: new Date().toISOString() };
+      const rec = { seconds, textHash: textHash(it.text), chars: it.text.length, voiceId: cfg.elevenVoiceId, at: new Date().toISOString(), ...(timing ? { timing } : {}) };
       setLocalAudio((a) => ({ ...a, [it.id]: { ...rec, url: URL.createObjectURL(blob), blob } }));
       let saved = false;
       if (packageId && onUploadAudio && onUpdatePackage) {

@@ -34,6 +34,15 @@ export function len(sec) {
 // Where an animation sits inside a voice-over block: the share of the block's
 // words before and through the line it covers. Null when the line isn't found.
 const norm = (t) => (t || "").toLowerCase().replace(/[^a-z0-9$%.\s]/g, " ").replace(/\s+/g, " ").trim();
+// When each word of a line is spoken, estimated at an even pace until the real
+// audio exists: [{ w, t }] with t in seconds from the line's start.
+export function estimateCues(text, seconds) {
+  const ws = norm(text).split(" ").filter(Boolean);
+  if (!ws.length) return [];
+  const per = seconds ? seconds / ws.length : 1 / WORDS_PER_SEC;
+  return ws.map((w, k) => ({ w, t: Math.round(k * per * 100) / 100 }));
+}
+
 export function coverSpan(text, covers) {
   const all = norm(text).split(" ").filter(Boolean);
   const want = norm(covers).split(" ").filter(Boolean);
@@ -42,7 +51,7 @@ export function coverSpan(text, covers) {
   for (let i = 0; i + Math.min(6, want.length) <= all.length; i++) {
     if (all.slice(i, i + Math.min(6, want.length)).join(" ") === head) {
       const end = Math.min(all.length, i + want.length);
-      return { from: i / all.length, to: end / all.length };
+      return { from: i / all.length, to: end / all.length, i, j: end };
     }
   }
   return null;
@@ -171,23 +180,39 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
       it.graphics = it.graphics.filter((g) => g && ((g.kind === "scene" && Array.isArray(g.elements) && g.elements.length) || (g.kind === "custom" && (g.brief || g.code)))).map((g, i, arr) => {
         const spanOf = coverSpan(it.quote || "", g.covers);
         const from = spanOf ? spanOf.from : i / arr.length, to = spanOf ? spanOf.to : (i + 1) / arr.length;
-        return { ...g, half: true, id: `${it.id}-g${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds: Math.max(4, (to - from) * it.seconds), found: !!spanOf };
+        const seconds = Math.max(4, (to - from) * it.seconds);
+        return { ...g, half: true, id: `${it.id}-g${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds, found: !!spanOf, cues: estimateCues(g.covers, seconds), cuesFrom: "estimate" };
       });
       graphics.push(...it.graphics);
       return;
     }
     if (it.type !== "vo") return;
+    // real word timings from the voice audio, when they match this text
+    const tm = it.audio && !it.stale && it.audio.timing && Array.isArray(it.audio.timing.w) ? it.audio.timing : null;
+    const textWords = norm(it.text).split(" ").filter(Boolean);
+    const timed = tm && tm.w.length === textWords.length ? tm : null;
     it.graphics = (Array.isArray(it.graphics) ? it.graphics : []).map(mapOutOfScene).filter((g) => g && GRAPHIC_KINDS.includes(g.kind) && (g.kind !== "scene" || (Array.isArray(g.elements) && g.elements.length)) && (g.kind !== "custom" || g.brief || g.code)).map((g, i) => {
       const spanOf = coverSpan(it.text, g.covers);
       const from = spanOf ? spanOf.from : 0, to = spanOf ? spanOf.to : 1;
+      const wi = spanOf ? spanOf.i : 0, wj = spanOf ? spanOf.j : textWords.length;
+      if (timed && wj > wi) {
+        // starts on its first word, ends a beat after its last, with every word's time from its start
+        const t0 = timed.s[wi], t1 = timed.e[wj - 1];
+        const cues = timed.w.slice(wi, wj).map((w, k) => ({ w, t: Math.round((timed.s[wi + k] - t0) * 100) / 100 }));
+        return { ...g, id: `${it.id}-g${i + 1}`, blockId: it.id, at: it.at + t0, seconds: Math.max(3, t1 - t0 + 0.4), found: !!spanOf, cues, cuesFrom: "audio" };
+      }
       const seconds = Math.max(3, (to - from) * it.seconds);
-      return { ...g, id: `${it.id}-g${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds, found: !!spanOf };
+      return { ...g, id: `${it.id}-g${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds, found: !!spanOf, cues: estimateCues(g.covers, seconds), cuesFrom: "estimate" };
     });
     // two animations on the same line play one after the other, not on top
     it.graphics.sort((a, b) => a.at - b.at).forEach((g, i, arr) => {
       if (i === 0) return;
       const prev = arr[i - 1];
-      if (g.at < prev.at + prev.seconds) g.at = Math.min(prev.at + prev.seconds, it.at + it.seconds - 3);
+      // (one timed to the real voice stays on its words; it just ends where the next begins)
+      if (g.at < prev.at + prev.seconds) {
+        if (g.cuesFrom === "audio") prev.seconds = Math.max(2, g.at - prev.at);
+        else g.at = Math.min(prev.at + prev.seconds, it.at + it.seconds - 3);
+      }
     });
     graphics.push(...it.graphics);
     // Shots: footage or photos the editor puts in, each over its own line.

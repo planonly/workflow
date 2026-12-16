@@ -4,6 +4,7 @@
 import { streamAndParse } from "../ai";
 import { stills } from "./sandbox";
 import { prepareGeo, describeGeo } from "./geo";
+import { estimateCues } from "../voPlan";
 
 const KIT_DOC = `THE KIT (the only things you may use besides the canvas 2D API on ctx)
   kit.W = 1920, kit.H = 1080, kit.FPS = 30
@@ -24,6 +25,7 @@ const KIT_DOC = `THE KIT (the only things you may use besides the canvas 2D API 
   kit.ring(ctx, x, y, radius, progress 0..1, { color, width }) — a call-out circle that draws itself around something
   kit.stagger(i, start, gap = 0.12) → the start time of the i-th item in a staggered row
   kit.icon(ctx, name, cx, cy, size, { color, alpha }) — any Phosphor icon (about 1,500) by its Phosphor name, duotone, centred: e.g. bird, fish, boat, anchor, drop, waves, fire, factory, gas-pump, police-car, siren, person, users-three, buildings, house, hospital, ambulance, car, train, airplane, money, scales, gavel, newspaper, microphone, shield, warning, flag, globe, map-pin, lifebuoy, first-aid, syringe, heartbeat, thermometer, lightning, wind, tree, mountains, paw-print, leaf. kit.hasIcon(name) says whether one exists; a missing one draws nothing
+  kit.cue(phrase, fallback) → when the narrator says these words, in seconds from the animation's start (the first word's time; phrase copied from the narration, case and punctuation ignored; fallback if it isn't found). kit.cue.end → when the last word is said
   kit.geo — real geography, when the animation has a MAP (see MAPS):
     kit.geo.ready (true when there is a map), kit.geo.base(ctx, { alpha }) draws the real map image filling the frame (OpenStreetMap, no labels; credit added automatically)
     kit.geo.places → [{ name, x, y }] at their true positions; kit.geo.place(name) → one of them
@@ -49,9 +51,15 @@ THE HOUSE LOOK (Founding Press)
   - Type: Figtree. A headline, if it helps, 72 to 110 px weight 600; the hero number 140 px or more; labels 30 to 40 px; nothing under 28 px. At most about 20 words on screen in total. Labels sit right next to what they label. A short kicker above a headline is optional.
   - Grids and rows are symmetrical: equal sizes, equal gaps. A lopsided layout reads as a mistake.
 
+TIMED TO THE NARRATION
+  - The animation plays over the narration line above, and the viewer hears it while watching. Each element that the narration names arrives as its words are said: start its entrance a beat before its cue, const tPin = kit.cue("Monterey", 2.0) - 0.15. Elements arrive in the order the narrator says them.
+  - Copy cue phrases from the narration exactly as written there ("four hundred twenty one" if that is how it's written, not "421"); use one to three distinctive words. Always give a fallback time.
+  - Things the narration doesn't name (the base map, the hero's ghost, supporting marks) arrive in reading order around the cued ones; the hero or its ghost is still on screen from the first frame.
+  - Compute cue times once at the top (const T = { pin: kit.cue("Monterey", 2), count: kit.cue("four hundred", 3) }) and use them in draw. Never hard-code the times from the NARRATION TIMING list: they change when the real voice is recorded, and kit.cue follows them.
+
 MOTION
   - Something is on screen from the first frame: by 0.3 s the hero (or its ghost) is already there. An empty opening second gets cut by the editor.
-  - Elements arrive in reading order, staggered by a beat (0.08 to 0.15 s apart), never all at once (that reads as a slide transition), and the main build is done in 1.5 to 3 seconds.
+  - Elements that aren't cued arrive in reading order, staggered by a beat (0.08 to 0.15 s apart), never all at once (that reads as a slide transition).
   - Easing: kit.ease.push (fast start, long soft landing) for things arriving and growing; kit.ease.inOut for things travelling from A to B; a spring with a small settle only for something physical landing. Never linear, except a counter or a line being drawn at constant speed.
   - Lines and routes are drawn on (kit.path with progress), never switched on. A marker circle draws itself around the thing it calls out (kit.ring), then its label appears.
   - Numbers count up to their exact value (kit.num), never jump.
@@ -110,7 +118,8 @@ Look hard at the stills (and the small copy of the finished frame) and check, in
   - The one idea: pause on the finished frame. Does the point of the brief read from that single still, as a picture, without the narration? Is there ONE hero filling most of the frame, or small things floating in empty space? Is it a slide of text?
   - Thumbnail test: in the small copy, can you still tell what it shows and read the key number or label? If not, the hero or the type is too small.
   - Craft: symmetrical grids and equal gaps; labels next to what they label; type at house sizes (nothing under 28 px); at most three colours, each meaning something; depth and light; no typewriter text, bouncing text, glow or gradients on text, emoji or clip art.
-  - Motion (from the stills over time and the code): elements arriving in reading order with a stagger, one clear change, lines drawn on rather than switched on, house easing (not linear), and a calm loop keeping the finished picture alive in the hold rather than freezing.
+  - Narration timing (from the code): every element the narration names enters at its kit.cue, in the order it is said, never at hard-coded times.
+  - Motion (from the stills over time and the code): elements arriving with a stagger, one clear change, lines drawn on rather than switched on, house easing (not linear), and a calm loop keeping the finished picture alive in the hold rather than freezing.
   - Facts: every name, number, date and place exactly as in the FACTS; nothing invented; no causal claim the facts don't support.
 
 If it is good enough to air, reply with exactly: VERDICT: OK
@@ -139,6 +148,11 @@ const describe = (g, dur) => [
   `SOURCE: ${g.source || "(none)"}`,
   g.half ? "LAYOUT: half screen. The source clip plays in the left half of the frame (x 0–960, y 270–810), so draw everything in the right half only (x 1010–1800), on the house background." : "",
 ].filter(Boolean).join("\n\n");
+
+// The narration's words with when each is spoken, for the designer to cue from.
+const describeCues = (cues) => (cues && cues.length
+  ? `\n\nNARRATION TIMING (seconds from the animation's start; estimated now, the real voice's timing replaces it when the audio is made, so cue by the words with kit.cue, never by these numbers):\n  ${cues.map((c) => `${c.w} ${c.t.toFixed(1)}`).join(" · ")}`
+  : "");
 
 // stills: early, mid-build, the finished frame, and one inside the hold after it
 // stills: the opening, early build, mid-build, the finished frame, and one inside the hold after it
@@ -172,8 +186,10 @@ export async function designCustom(g, { dur = 8, transcript = "", note = "", pre
   // real geography first, so the design is built on it
   let geo = null;
   if (g.map) { onStatus && onStatus(`Drawing the map for “${g.title || "animation"}”…`); try { geo = await prepareGeo(g); } catch (e) { geo = null; } }
-  const data = geo ? { geo } : {};
-  const context = `${describe(g, dur)}${describeGeo(geo)}${transcript ? `\n\nFROM THE SOURCE (context only; facts come from FACTS):\n${String(transcript).slice(0, 6000)}` : ""}`;
+  // when each narrated word lands (estimated now; the real voice's timing replaces it at render)
+  const cues = Array.isArray(g.cues) && g.cues.length ? g.cues : estimateCues(g.covers || "", dur);
+  const data = { ...(geo ? { geo } : {}), cues };
+  const context = `${describe(g, dur)}${describeCues(cues)}${describeGeo(geo)}${transcript ? `\n\nFROM THE SOURCE (context only; facts come from FACTS):\n${String(transcript).slice(0, 6000)}` : ""}`;
   onStatus && onStatus(`Designing “${g.title || "animation"}”…`);
   const first = await ask(DESIGNER_RULES, `${context}${previous ? `\n\nTHE LAST VERSION (make a new one${note ? "" : " with a different idea"}):\n\`\`\`js\n${previous}\n\`\`\`` : ""}${note ? `\n\nTHE EDITOR'S NOTE FOR THIS VERSION: ${note}` : ""}`);
   let code = codeOf(first.text);
@@ -208,7 +224,7 @@ export async function designCustom(g, { dur = 8, transcript = "", note = "", pre
   }
   const review = await streamAndParse({
     system: REVIEW_RULES,
-    messages: [{ role: "user", content: [{ type: "text", text: `${describe(g, dur)}${describeGeo(geo)}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nStills at ${times.map((t) => `${t.toFixed(1)} s`).join(", ")} follow.${measured ? `\n\nMEASURED BY THE APP (exact, from the drawn text; each one must be fixed, so the verdict cannot be OK while any remain):\n${measured}` : ""}` }, ...images] }],
+    messages: [{ role: "user", content: [{ type: "text", text: `${describe(g, dur)}${describeCues(cues)}${describeGeo(geo)}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nStills at ${times.map((t) => `${t.toFixed(1)} s`).join(", ")} follow.${measured ? `\n\nMEASURED BY THE APP (exact, from the drawn text; each one must be fixed, so the verdict cannot be OK while any remain):\n${measured}` : ""}` }, ...images] }],
     model, apiKey, maxTokens: 20000, maxSearches: 0, signal,
   });
   const verdict = /VERDICT:\s*OK/i.test(review.text) && !measured ? "ok" : "fix";

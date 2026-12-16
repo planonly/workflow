@@ -38,6 +38,7 @@ This is the step that makes or breaks the video. A news bulletin is an inverted 
     - THE TURN: the surprise, the complication, the detail that changes how it looks.
     - PAYOFF: the answer to the main question, told in full, with the evidence that earns it.
     - CLOSE: what happens next, or what it means, in a line or two, then stop.
+  Strong before weak: within the story, the strongest established fact (the turn, the number that changes how it looks) lands before anything hedged. Speculation, unconfirmed theories and what isn't known yet come after the facts they're about, once and briefly, and never as the peak of a beat. Say that something is unconfirmed once, not twice.
   Every forty-five to sixty seconds the viewer gets a fresh reason to stay: a new development, a sharper detail, a question raised that the video will answer. Every question you open, the video answers, though not straight away.
 
 4. CHOOSE THE CLIPS
