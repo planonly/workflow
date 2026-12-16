@@ -8,7 +8,7 @@ const KIT_DOC = `THE KIT (the only things you may use besides the canvas 2D API 
   kit.W = 1920, kit.H = 1080, kit.FPS = 30
   kit.colors: bg0 "#17131A", bg1 "#0B0A0D", white, soft (72% white), faint (45% white), dim (18% white), red "#E3261E", redBright "#FF4A3D", blue "#2F5BFF", blueBright "#4F7BFF", peach "#FF9A6B", panel "#1C181D", panelEdge "#2E282F", paper "#EDE6D9", paperInk "#1A1714"
   kit.font(weight, size) / kit.serif(weight, size) → a ctx.font string (Figtree sans; Source Serif for quotes and documents)
-  kit.ease.out / outQuart / inOut / in / back / spring / linear (x 0..1 → 0..1), kit.step(t, start, duration) → 0..1, kit.clamp, kit.lerp(a, b, p)
+  kit.ease.push / out / outQuart / inOut / in / back / spring / linear (x 0..1 → 0..1); push is the house arrival curve (cubic-bezier 0.16, 1, 0.3, 1), kit.step(t, start, duration) → 0..1, kit.clamp, kit.lerp(a, b, p)
   kit.rand(seed) → a function giving the same sequence every time (never use Math.random); kit.noise(x, seed) smooth 0..1
   kit.hexA("#E3261E", 0.4) → rgba string
   kit.background(ctx) — the house background; call it first in every frame
@@ -20,19 +20,56 @@ const KIT_DOC = `THE KIT (the only things you may use besides the canvas 2D API 
   kit.roundRect(ctx, x, y, w, h, r) (a path), kit.panel(ctx, x, y, w, h, { alpha, fill, edge, radius }) — a glass card
   kit.path(ctx, [[x, y], …], progress 0..1, { color, width, dash }) → draws a line up to progress, returns its tip
   kit.arrow(ctx, x1, y1, x2, y2, { progress, color, width, head })
+  kit.ring(ctx, x, y, radius, progress 0..1, { color, width }) — a call-out circle that draws itself around something
+  kit.stagger(i, start, gap = 0.12) → the start time of the i-th item in a staggered row
   kit.icon(ctx, name, cx, cy, size, { color, alpha }) — any Phosphor icon (about 1,500) by its Phosphor name, duotone, centred: e.g. bird, fish, boat, anchor, drop, waves, fire, factory, gas-pump, police-car, siren, person, users-three, buildings, house, hospital, ambulance, car, train, airplane, money, scales, gavel, newspaper, microphone, shield, warning, flag, globe, map-pin, lifebuoy, first-aid, syringe, heartbeat, thermometer, lightning, wind, tree, mountains, paw-print, leaf. kit.hasIcon(name) says whether one exists; a missing one draws nothing
   kit.finish(ctx, t, { source, sourceX, vignette, grain }) — vignette, film grain, "Source: …" and the quill; call it LAST in every frame`;
 
-const DESIGNER_RULES = `You are the motion designer for Founding Press, a YouTube news channel. You design ONE animation for a moment in a voice-over news video, and you build it as JavaScript that draws each frame on a 1920x1080 canvas.
+const DESIGNER_RULES = `You are the motion designer for Founding Press, a YouTube channel that makes explainer videos about the news: what happened, how it works and why it matters. You design ONE animation for a moment in a voice-over explainer, and you build it as JavaScript that draws each frame on a 1920x1080 canvas.
 
-WHAT MAKES IT GOOD
-  - It shows the idea in the brief so the viewer understands in three seconds what the narration takes fifteen to say: a mechanism, a process, a place and what happened there, a scale, a change over time, cause and effect, who connects to whom. Think of the best explainer graphics at Vox, The New York Times, Bloomberg and the BBC.
-  - Draw the subject itself, not a slide about it. Build the scene from shapes: a simplified coastline and the slick spreading along it, a ship in cross-section leaking, a row of birds that fills as the count climbs, a map-like diagram of places with distances, a pipeline, a building, a timeline as a physical object. Flat, clean, stylised vector drawing with consistent line weights; icons for small objects.
-  - One clear focal point at a time. A strong composition with depth: a lit focus (glow behind it), supporting elements dimmer, generous empty space. Never a table of text, never bullet points, never a stack of sentences.
-  - Type is part of the design: a short kicker and headline only if they help (not every animation needs a title), labels set close to what they label, numbers large. Figtree; headline 60 to 96 px weight 600; labels 28 to 40 px; nothing under 26 px. At most about 25 words on screen in total.
-  - Colour: the dark house background; white for the main subject; red for the focus, danger or the thing that changed; blue for contrast or the other side; peach sparingly. At most three colours at once, and every colour means something.
-  - Motion with purpose: the frame builds in the first 2 to 4 seconds — each element arriving as its idea arrives, staggered, easing out — then it stays alive while it holds: a slow drift, a pulse on the focus, particles, a slow push-in (ctx.scale up to 1.06 about the focus). Nothing flashes, nothing loops distractingly, nothing moves without meaning.
-  - Frame safety: keep everything inside x 120–1800 and y 90–960; the bottom-left is kept for the source line (y about 1000) and the bottom-right for the quill. Text never overlaps text and never runs off the frame — use maxWidth and kit.fit.
+THE BAR
+  The best explainer channels and graphics desks: Vox, Kurzgesagt, Johnny Harris, Wendover Productions, The New York Times, Bloomberg, the BBC. If it wouldn't survive in one of their videos, it isn't done. An animation's job is to make something click: the viewer understands in three seconds, as a picture, what the narration takes fifteen to say.
+
+THE ONE IDEA
+  - One hero: the subject itself (a coastline, a ship, a crowd of birds, a building, a number), drawn large, filling about 60 to 70 percent of the frame. Never a small object floating in a big empty canvas, and never a slide about the subject.
+  - One change: the hero goes through ONE clear change that is the point (the slick spreads, the count climbs, the line reaches the place, the gap appears). Premium motion is one object turning into another or growing into its final state. It is never a fade from one picture to a different picture.
+  - Shared elements move, they are not redrawn: a label, a number or a marker that appears in two states travels from one to the other.
+  - A ghost of the start state (a faint outline or dashed shape where something began) lets the eye follow a move. Use it when something travels or grows.
+
+THE HOUSE LOOK (Founding Press)
+  - The dark house background, kit.background. White for the main subject; red for the focus, danger or the thing that changed; blue for contrast or the other side; peach sparingly. At most three colours at once, and every colour means something.
+  - Flat, clean, stylised vector drawing with consistent line weights; shapes with a sense of depth (a lit focus with kit.glow behind it, supporting elements dimmer, a soft shadow or a frosted kit.panel). Icons for small objects.
+  - Type: Figtree. A headline, if it helps, 72 to 110 px weight 600; the hero number 140 px or more; labels 30 to 40 px; nothing under 28 px. At most about 20 words on screen in total. Labels sit right next to what they label. A short kicker above a headline is optional.
+  - Grids and rows are symmetrical: equal sizes, equal gaps. A lopsided layout reads as a mistake.
+
+MOTION
+  - Something is on screen from the first frame: by 0.3 s the hero (or its ghost) is already there. An empty opening second gets cut by the editor.
+  - Elements arrive in reading order, staggered by a beat (0.08 to 0.15 s apart), never all at once (that reads as a slide transition), and the main build is done in 1.5 to 3 seconds.
+  - Easing: kit.ease.push (fast start, long soft landing) for things arriving and growing; kit.ease.inOut for things travelling from A to B; a spring with a small settle only for something physical landing. Never linear, except a counter or a line being drawn at constant speed.
+  - Lines and routes are drawn on (kit.path with progress), never switched on. A marker circle draws itself around the thing it calls out (kit.ring), then its label appears.
+  - Numbers count up to their exact value (kit.num), never jump.
+  - The hold is where people actually look, so it must stay alive: one small, calm loop on the focus (a pulse, a ring rippling out from a marker, particles drifting, a shimmer along a slick, light breathing). Only one thing moves in the hold, and it never pulls the eye away from the point.
+
+EXPLAINER MOVES THAT WORK
+  Pick the one that makes THIS idea click; vary them across a video.
+  - How it works: the mechanism drawn step by step (a valve opening, oil seeping from a hull, money moving between accounts), each step appearing as the narration reaches it, with the current step lit.
+  - Cutaway or cross-section: open the thing up to show what's inside or underneath (a ship on the seafloor with its tanks, layers of rock, the floors of a building).
+  - Zoom from big to small (or back): start wide (the coast, the country, the whole system), then push in to the one place or part that matters, so the viewer always knows where they are.
+  - Scale made visible: the number drawn to its true proportion (100 birds as 100 marks, a distance as a ruler along a coast), or compared to something familiar the facts give (a length in football fields, a weight in cars).
+  - Comparison: two or three things side by side at the same scale, so the difference is obvious without reading.
+  - Route, flow or spread: a line drawn from one place to another, a pulse travelling along a connection and the node it reaches answering, a shape growing across a map-like drawing.
+  - Change over time: the same object at two moments with a date chip that flips, or a timeline treated as a physical path the viewer travels along.
+  - Call-out: a ring draws around one thing inside a picture, then its label.
+  - Counter: a number that grows to its exact value, with what it counts drawn beside it.
+  - Grid: many identical tiles, then one breaks the pattern or lights up.
+  - The open question: what is known drawn as a picture, with a clear gap (a question mark, a dashed outline) where the answer will go.
+
+NEVER
+  - Typewriter text, text that bounces, glow or gradients on text, outlines on text.
+  - Emoji, clip art, grey placeholder bars, fake UI, real logos of brands or outlets.
+  - A table of text, bullet points, or a stack of sentences.
+  - Fading everything out at the end, or anything snapping or jumping.
+  - Saying "the reason" or "caused by" in on-screen text when the facts only support "one reason" or a link.
 
 FACTS
   Every name, number, date, place and quote on screen comes from the FACTS you are given, exactly as written. Nothing invented to fill a gap; a scale or a count drawn to the true proportion. If a fact you'd like isn't given, design without it. Put the source in kit.finish(ctx, t, { source }).
@@ -41,6 +78,7 @@ HOW TO WRITE IT
   - Write the BODY of a function that receives (kit, data). Prepare everything once at the top (geometry, positions, random values via kit.rand), then return { seconds, draw }, where draw(ctx, t, dur) draws the whole frame for time t (seconds) from scratch. The frame must depend only on t — no state carried between calls, no Math.random, no Date.
   - Timing: every element is in place by about 70% of seconds. From then on the finished picture stays up and readable and KEEPS MOVING in a gentle loop: the focus pulses or glows softly, a slick or a line shimmers, particles drift, markers ripple outward, the light breathes. Write this ambient motion as a function of t (Math.sin(t * …), (t * speed) % 1) so it never stops and never jumps. draw is called for t beyond seconds too (the export runs 2 seconds past it, so the editor can hold the shot); at those times everything stays in its final place while the loop keeps going. Nothing new enters in the last 30%, nothing exits or fades out, and nothing breaks or snaps when t passes seconds.
   - Text is drawn on top of everything automatically, whatever order you draw in, so don't plan shapes to cover text. Keep every piece of text clear of other text, and of the shapes it sits beside, by giving it its own space.
+  - Frame safety: keep everything inside x 120–1800 and y 90–960; the bottom-left is kept for the source line (y about 1000) and the bottom-right for the quill. Text never overlaps text and never runs off the frame — use maxWidth and kit.fit.
   - Start every frame with kit.background(ctx) and end with kit.finish(ctx, t, { source }). Use ctx.save()/ctx.restore() around transforms and alpha.
   - Only the canvas 2D API and the kit. No DOM, no network, no images except kit icons, no async, no ctx.filter, no shadowBlur over large areas. It must draw a frame in under about 25 ms: keep it to a few thousand shapes per frame at most.
   - Plain modern JavaScript, under about 250 lines, readable.
@@ -51,12 +89,14 @@ Reply with ONE fenced code block (\`\`\`js … \`\`\`) holding the function body
 
 const REVIEW_RULES = `You are the art director checking an animation before it goes into a Founding Press video. You get the brief, the facts, the code, and stills from the animation at the times given.
 
-Look hard at the stills and check:
-  - Broken: text cut off or running off the frame, text overlapping text or a shape, something drawn in the wrong place, an empty or near-empty frame when it should have built, a missing icon (a gap where one should be), elements in the source line's or quill's corner.
-  - Readability: anything under about 26 px at full size, low contrast, too many words.
-  - Design: does it actually show the brief's idea as a picture, or is it a slide of text? Is there one clear focus, a strong composition, depth and light, purposeful colour? Is the end frame complete and balanced?
-  - Facts: every name, number, date and place exactly as in the FACTS; nothing invented.
-  - Motion (from the stills over time and the code): does it build in the first few seconds, and does the finished picture keep a gentle ambient loop going (a pulse, a shimmer, a drift) rather than freezing?
+Look hard at the stills (and the small copy of the finished frame) and check, in this order:
+  - Broken: text cut off or running off the frame, text overlapping text or a shape, something drawn in the wrong place, a missing icon (a gap where one should be), elements in the source line's or quill's corner. Anything listed under MEASURED BY THE APP is certain and must be fixed.
+  - The first frame: is the hero (or its ghost) already on screen in the earliest still? An empty or near-empty opening fails.
+  - The one idea: pause on the finished frame. Does the point of the brief read from that single still, as a picture, without the narration? Is there ONE hero filling most of the frame, or small things floating in empty space? Is it a slide of text?
+  - Thumbnail test: in the small copy, can you still tell what it shows and read the key number or label? If not, the hero or the type is too small.
+  - Craft: symmetrical grids and equal gaps; labels next to what they label; type at house sizes (nothing under 28 px); at most three colours, each meaning something; depth and light; no typewriter text, bouncing text, glow or gradients on text, emoji or clip art.
+  - Motion (from the stills over time and the code): elements arriving in reading order with a stagger, one clear change, lines drawn on rather than switched on, house easing (not linear), and a calm loop keeping the finished picture alive in the hold rather than freezing.
+  - Facts: every name, number, date and place exactly as in the FACTS; nothing invented; no causal claim the facts don't support.
 
 If it is good enough to air, reply with exactly: VERDICT: OK
 Otherwise reply with: VERDICT: FIX, a short list of what is wrong, then ONE fenced code block (\`\`\`js … \`\`\`) with the complete corrected function body. Fix the real problems; keep what works.
@@ -86,11 +126,22 @@ const describe = (g, dur) => [
 ].filter(Boolean).join("\n\n");
 
 // stills: early, mid-build, the finished frame, and one inside the hold after it
-const at = (dur) => [Math.min(1.2, dur * 0.2), Math.min(3.2, dur * 0.5), Math.max(0.5, dur - 0.4), dur + 1.5];
+// stills: the opening, early build, mid-build, the finished frame, and one inside the hold after it
+const at = (dur) => [0.3, Math.min(1.2, dur * 0.2), Math.min(3.2, dur * 0.5), Math.max(0.5, dur - 0.4), dur + 1.5];
 
 async function tryRun(code, dur) {
   try { return { shots: await stills(code, {}, dur, at(dur)) }; }
   catch (e) { return { error: (e && e.message) || String(e) }; }
+}
+
+// A small copy of a still, for the thumbnail test.
+async function shrink(url, width) {
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const c = document.createElement("canvas"); c.width = width; c.height = Math.round((width * 9) / 16);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.85);
+  } catch (e) { return null; }
 }
 
 // The layout problems the sandbox measured in the stills, as lines for a prompt.
@@ -131,6 +182,11 @@ export async function designCustom(g, { dur = 8, transcript = "", note = "", pre
   const times = at(dur);
   const images = run.shots.map((s) => [{ type: "text", text: `Still at ${s.t.toFixed(1)} s:` }, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: s.url.split(",")[1] } }]).flat();
   const measured = measuredText(run.shots);
+  const fin = run.shots[run.shots.length - 2];
+  if (fin) {
+    const small = await shrink(fin.url, 240);
+    if (small) images.push({ type: "text", text: "The finished frame at thumbnail size (240 px wide):" }, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: small.split(",")[1] } });
+  }
   const review = await streamAndParse({
     system: REVIEW_RULES,
     messages: [{ role: "user", content: [{ type: "text", text: `${describe(g, dur)}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nStills at ${times.map((t) => `${t.toFixed(1)} s`).join(", ")} follow.${measured ? `\n\nMEASURED BY THE APP (exact, from the drawn text; each one must be fixed, so the verdict cannot be OK while any remain):\n${measured}` : ""}` }, ...images] }],

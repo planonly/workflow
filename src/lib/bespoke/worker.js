@@ -27,8 +27,18 @@ const ease = {
   in: (x) => Math.pow(clamp(x), 3),
   back: (x) => { x = clamp(x); const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); },
   spring: (x) => { x = clamp(x); return 1 - Math.cos(x * Math.PI * 4.5) * Math.exp(-x * 6); },
+  push: (x) => bezier(0.16, 1, 0.3, 1, clamp(x)),
 };
 // progress 0..1 of something that starts at a seconds and lasts d seconds
+// cubic-bezier(x1, y1, x2, y2) evaluated at x, like CSS
+function bezier(x1, y1, x2, y2, x) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  let u = x;
+  for (let i = 0; i < 8; i++) { const fx = ((ax * u + bx) * u + cx) * u - x, d = (3 * ax * u + 2 * bx) * u + cx; if (Math.abs(fx) < 1e-5 || !d) break; u -= fx / d; }
+  u = clamp(u);
+  return ((ay * u + by) * u + cy) * u;
+}
 const step = (t, a, d = 0.6) => clamp((t - a) / Math.max(0.0001, d));
 
 function hexA(hex, a) {
@@ -220,6 +230,16 @@ function makeKit() {
     },
     iconNames: () => Object.keys(icons),
     hasIcon: (name) => !!icons[name],
+    // a call-out circle that draws itself, slightly hand-made (starts a little past the top, overlaps its start)
+    ring(ctx, x, y, r, progress = 1, o = {}) {
+      const p = clamp(progress); if (p <= 0) return;
+      ctx.save(); ctx.strokeStyle = o.color || C.red; ctx.lineWidth = o.width || 5; ctx.lineCap = "round";
+      ctx.beginPath();
+      const a0 = -Math.PI / 2 - 0.35, sweep = Math.PI * 2.12 * ease.inOut(p);
+      for (let k = 0; k <= 48; k++) { const a = a0 + (sweep * k) / 48, rr = r * (1 + 0.035 * Math.sin(a * 3 + 1)); const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr * 0.96; if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py); }
+      ctx.stroke(); ctx.restore();
+    },
+    stagger: (i, start = 0, gap = 0.12) => start + i * gap,
 
     // the standard finish for every frame: vignette, grain and the quill
     finish(ctx, t, o = {}) {
