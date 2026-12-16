@@ -460,6 +460,9 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
       aiContext: t.aiContext || "",
       outputType: t.outputType || "package",
       voAngle: t.voAngle || "",
+      // the source video's own thumbnail (tasks made from a YouTube upload)
+      sourceThumbnail: t.sourceThumbnail || (t.autoSource && t.autoSource.thumbnail) || "",
+      sourceChannel: (t.autoSource && t.autoSource.channelName) || "",
     };
   }, [taskId, tasks, channels, workflows]);
 
@@ -2061,6 +2064,12 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         <button onClick={onBack} aria-label="Home" style={{ ...wsBtn, width: 44, padding: 0 }} className="flex items-center justify-center"><HomeIcon size={18} color="#fff" /></button>
         <button onClick={() => setShowHome(true)} disabled={busy} data-testid="ws-home-link" title="Studio home"
           className="text-lg font-bold" style={{ letterSpacing: "-0.01em", color: WS.text }}>Clip Studio</button>
+        {taskContext && taskContext.sourceThumbnail && (
+          // the source video's thumbnail: a reference for the titles and thumbnail Clip Studio writes
+          <a href={(taskContext.links && taskContext.links[0] && taskContext.links[0].url) || undefined} target="_blank" rel="noreferrer" title="The source video's thumbnail. Clip Studio looks at it when it writes the thumbnail." data-testid="ws-source-thumb">
+            <img src={taskContext.sourceThumbnail} alt="Source thumbnail" className="h-11 aspect-video object-cover rounded-md" style={{ border: `1px solid ${WS.line}` }} />
+          </a>
+        )}
         <div className="flex-1" style={{ minWidth: 240 }}>{taskSelectEl}</div>
         <label style={{ ...wsBtn, color: COLORS.teal, borderStyle: transcript ? "solid" : "dashed", borderColor: transcript ? WS.line : COLORS.teal, opacity: busy ? 0.5 : 1 }}
           className="flex items-center cursor-pointer" title={fileName || undefined}>

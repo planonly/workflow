@@ -947,7 +947,8 @@ Return ONLY a JSON object with EXACTLY this shape, nothing else — no other fie
 ${config.schema}`;
 
   const { parsed, text, truncated, searchCount, cacheInfo } = await streamAndParse({
-    system: SYSTEM_PROMPT, messages: [{ role: "user", content: userMessage }], model, apiKey,
+    // the source video's thumbnail travels with a thumbnail regenerate, as a reference
+    system: SYSTEM_PROMPT, messages: [{ role: "user", content: /thumb/i.test(section) ? withThumb(userMessage, task) : userMessage }], model, apiKey,
     maxTokens: 32000, maxSearches: noSearch ? 0 : 3, onStatus, signal,
   });
 
@@ -1609,6 +1610,17 @@ const videoOf = (p) => {
 // What a regenerate of one section needs to know when the package is a voice-over video.
 export const voContextFor = (vo) => (vo && Array.isArray(vo.blocks) ? `${VO_METADATA_ASK.split("\n\nReturn ONLY")[0]}${vo.story ? `\n\nTHE VIDEO'S QUESTION: ${vo.story.question || ""}\nITS ANGLE: ${vo.angle || ""}` : ""}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}` : "");
 
+// What the metadata step does with the source video's own thumbnail.
+export const SOURCE_THUMB_NOTE = (channel) => `THE SOURCE VIDEO'S THUMBNAIL is attached${channel ? ` (from ${channel})` : ""}. Look at it before you write the thumbnail texts and visuals, and decide which kind it is:
+  - A DESIGNED thumbnail (the outlet's own graphic: type, a layout, cut-out people, arrows, circles, composited images): treat it as competition research. Note the hook they chose, the face, the words and the promise. Ours appears next to theirs in search and suggestions, so it must be clearly DIFFERENT: a different angle, promise or moment, never a variation of theirs. Never reuse their image, wording or layout.
+  - A PLAIN PHOTO or video frame with the title doing the work: there's no design to study. Use it only as information: who is pictured and which moment, to make the thumbnail picture searches find the right person or scene.
+Either way the thumbnail you design is original. In the thumbnail's "why" or notes, say in one short line which kind theirs is and how ours differs.`;
+
+// The request content: the text, plus the source thumbnail when there is one.
+const withThumb = (text, task) => (task && task.sourceThumbnail
+  ? [{ type: "image", source: { type: "url", url: task.sourceThumbnail } }, { type: "text", text: `${text}\n\n${SOURCE_THUMB_NOTE(task.sourceChannel)}` }]
+  : text);
+
 async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal }) {
   const base = buildPrompt(transcript, { ...(task || {}), contentFormat: "long", wantShorts: false, wantMultipleVideos: false, wantAnchorScript: false, wantInterviewScript: false, wantReactionScript: false, noWebSearch: !!noSearch });
   const story = vo.story ? `\n\nTHE VIDEO'S QUESTION: ${vo.story.question || ""}\nITS ANGLE: ${vo.angle || ""}` : "";
@@ -1618,7 +1630,8 @@ async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signa
     try {
       const { parsed, truncated } = await streamAndParse({
         system: SYSTEM_PROMPT,
-        messages: [{ role: "user", content: `${base}\n\n---\n\n${VO_METADATA_ASK}${story}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}` }],
+        // the source thumbnail goes with the first two tries; a link YouTube no longer serves mustn't sink the third
+        messages: [{ role: "user", content: (i < 2 ? withThumb : (t) => t)(`${base}\n\n---\n\n${VO_METADATA_ASK}${story}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}`, task) }],
         model, apiKey, maxTokens: 32000, maxSearches: noSearch || i > 0 ? 0 : 3, signal,
       });
       const v = videoOf(parsed);

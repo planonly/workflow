@@ -1,0 +1,24 @@
+const W = require("./watch");
+const assert = (c, m) => { if (!c) { console.error("FAIL", m); process.exitCode = 1; } else console.log("ok  ", m); };
+const p = W.parseChannelInput;
+assert(p("https://www.youtube.com/@NBCNews/videos").handle === "NBCNews", "handle from /videos link");
+assert(p("https://www.youtube.com/@msnow/videos").handle === "msnow", "short handle");
+assert(p("@livenowfox").handle === "livenowfox", "bare @handle");
+assert(p("https://www.youtube.com/channel/UCeY0bbntWzzVIaj2z3QigXg").channelId === "UCeY0bbntWzzVIaj2z3QigXg", "channel id link");
+assert(p("hello world") === null, "rejects junk");
+const xml = `<?xml version="1.0"?><feed><entry><id>yt:video:abc123DEF45</id><yt:videoId>abc123DEF45</yt:videoId><yt:channelId>UCx</yt:channelId><title>Birds &amp; oil: what&#39;s next</title><link rel="alternate" href="https://www.youtube.com/watch?v=abc123DEF45"/><published>2026-12-16T15:00:00+00:00</published></entry><entry><yt:videoId>zzz999yyy88</yt:videoId><title>Short one</title><link rel="alternate" href="https://www.youtube.com/shorts/zzz999yyy88"/><published>2026-12-16T14:00:00+00:00</published></entry></feed>`;
+const f = W.parseFeed(xml);
+assert(f.length === 2 && f[0].videoId === "abc123DEF45" && f[0].title === "Birds & oil: what's next", "feed parsed, entities decoded");
+assert(W.isoSeconds("PT4M12S") === 252 && W.isoSeconds("PT1H2M") === 3720 && W.isoSeconds("PT45S") === 45, "durations");
+assert(W.classify({ snippet: { liveBroadcastContent: "upcoming" } }, { isShort: false }) === "wait", "scheduled stream waits");
+assert(W.classify({ snippet: { liveBroadcastContent: "live" } }, { isShort: false }) === "wait", "live stream waits");
+assert(W.classify({ snippet: { liveBroadcastContent: "none" }, liveStreamingDetails: { actualEndTime: "x" } }, { isShort: false }) === "skip", "finished stream skipped");
+assert(W.classify({ snippet: { liveBroadcastContent: "none" } }, { isShort: true }) === "skip", "short skipped");
+assert(W.classify({ snippet: { liveBroadcastContent: "none" } }, { isShort: false }) === "task", "regular video becomes a task");
+const t = W.taskFor({ video: f[0], details: { snippet: { title: "Birds", publishedAt: "2026-12-16T15:00:00Z", thumbnails: { high: { url: "h" }, maxres: { url: "m" } } }, contentDetails: { duration: "PT4M12S" } },
+  ch: { id: "c1", name: "NBC News", channelId: "UCx", assignToUid: "sam", ourChannelId: "fp", outputType: "voiceover" }, cfg: { overrideUid: "" }, order: 7, now: "2026-12-16T15:01:00Z", newId: "t1" });
+assert(t.assignedToUid === "sam" && t.channelId === "fp" && t.outputType === "voiceover" && t.order === 7 && t.status === "pending", "task assignment and type");
+assert(t.links[0].url === "https://www.youtube.com/watch?v=abc123DEF45" && t.originalLink === t.links[0].url, "task link");
+assert(t.sourceThumbnail === "m" && t.autoSource.seconds === 252 && t.event.sourceType === "news" && t.event.organization === "NBC News", "thumbnail, length, event");
+const t2 = W.taskFor({ video: f[0], details: null, ch: { id: "c1", name: "NBC", assignToUid: "sam" }, cfg: { overrideUid: "joe", defaultOurChannelId: "fp" }, order: 1, now: "n", newId: "t2" });
+assert(t2.assignedToUid === "joe" && t2.channelId === "fp", "override wins; default channel used");

@@ -177,11 +177,23 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
   };
   const groups = useMemo(() => {
     const by = {};
-    filtered.filter((t) => inTab(t, statusFilter)).forEach((t) => { (by[t.assignedToUid] = by[t.assignedToUid] || []).push(t); });
+    // unassigned tasks live in "Waiting for an editor" above the queue, not here
+    filtered.filter((t) => inTab(t, statusFilter) && t.assignedToUid).forEach((t) => { (by[t.assignedToUid] = by[t.assignedToUid] || []).push(t); });
     return Object.keys(by).sort((a, b) => nameOf(a).localeCompare(nameOf(b))).map((u) => ({ uid: u, tasks: orderGroup(by[u]) }));
   }, [filtered, statusFilter, profiles]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyMove = (taskId, targetUid, index) => planMove(tasks, taskId, targetUid, index).forEach((w) => onUpdateTask(w.id, w.fields));
+  // several tasks to the end of one queue, in order: each move is planned on
+  // the result of the one before, then the changes are written once
+  const applyMoveMany = (ids, targetUid) => {
+    let work = tasks.slice();
+    const out = {};
+    ids.forEach((id) => planMove(work, id, targetUid, null).forEach((w) => {
+      out[w.id] = { ...(out[w.id] || {}), ...w.fields };
+      work = work.map((t) => (t.id === w.id ? { ...t, ...w.fields } : t));
+    }));
+    Object.entries(out).forEach(([id, f]) => onUpdateTask(id, f));
+  };
   const dropOn = (targetUid, beforeTask) => {
     const id = dragId;
     setDragId(null); setOverKey(null);
@@ -504,6 +516,10 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
     <div className="flex-1 flex flex-col w-full overflow-y-auto fade-in" data-testid="tasks-screen">
       {headerEl}
       {isSupervisor && filtersEl}
+      {isSupervisor && (
+        <WaitingForEditor tasks={tasks} teamMembers={teamMembers} channels={channels}
+          onAssign={(id, u) => applyMove(id, u, null)} onAssignMany={applyMoveMany} onDelete={(id) => { if (window.confirm("Delete this task?")) onDelete(id); }} />
+      )}
       {!isSupervisor ? editorEl : view === "board" ? boardEl : queueEl}
 
       <Drawer open={!!boardOpenTask} onClose={() => setOpenId(null)} label="Task" wide>
@@ -532,6 +548,57 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
         </div>
       </Drawer>
     </div>
+  );
+}
+
+// Tasks nobody is assigned to yet — the YouTube watcher makes these when a
+// channel is set to "Unassigned". Admins hand them out here, one by one or
+// all at once.
+const agoText = (iso) => {
+  const s = Math.max(0, (Date.now() - Date.parse(iso || 0)) / 1000);
+  return s < 3600 ? `${Math.max(1, Math.round(s / 60))} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`;
+};
+function WaitingForEditor({ tasks, teamMembers, channels, onAssign, onAssignMany, onDelete }) {
+  const [allTo, setAllTo] = useState("");
+  const waiting = (tasks || []).filter((t) => !t.assignedToUid && t.status !== "done").sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  if (!waiting.length) return null;
+  const sel = { backgroundColor: COLORS.bgCard, borderColor: COLORS.border, color: COLORS.textPrimary };
+  return (
+    <section style={{ borderColor: COLORS.border, backgroundColor: COLORS.bgElevated }} className="border-b px-4 sm:px-6 py-4 flex flex-col gap-3" data-testid="waiting-for-editor">
+      <div className="flex items-center gap-3 flex-wrap">
+        <h3 style={{ color: COLORS.orange }} className="text-sm font-bold">Waiting for an editor · {waiting.length}</h3>
+        <span className="flex-1" />
+        <select value={allTo} onChange={(e) => setAllTo(e.target.value)} aria-label="Editor for all waiting tasks" style={sel} className="min-h-[38px] rounded-lg border px-2.5 text-[13px] font-semibold">
+          <option value="">Choose an editor</option>
+          {teamMembers.map((m) => <option key={m.uid} value={m.uid}>{m.name}</option>)}
+        </select>
+        <button type="button" disabled={!allTo} onClick={() => { onAssignMany(waiting.slice().reverse().map((t) => t.id), allTo); setAllTo(""); }} data-testid="assign-all"
+          style={{ backgroundColor: COLORS.teal, color: "#04211D" }} className="min-h-[38px] px-4 rounded-lg text-[13px] font-bold disabled:opacity-40">Assign all {waiting.length}</button>
+      </div>
+      <div className="flex flex-col gap-2">
+        {waiting.slice(0, 30).map((t) => {
+          const ch = channels.find((c) => c.id === t.channelId);
+          const thumb = t.sourceThumbnail || (t.autoSource && t.autoSource.thumbnail);
+          const link = (t.links && t.links[0] && t.links[0].url) || t.originalLink;
+          return (
+            <div key={t.id} style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-xl border p-2.5 flex items-center gap-3 flex-wrap" data-testid={`waiting-${t.id}`}>
+              {thumb && <img src={thumb} alt="" loading="lazy" className="w-28 aspect-video object-cover rounded-md shrink-0" />}
+              <div className="flex-1 min-w-[200px]">
+                <a href={link || undefined} target="_blank" rel="noreferrer" style={{ color: COLORS.textPrimary }} className="text-sm font-semibold leading-snug hover:underline">{t.title}</a>
+                <p style={{ color: COLORS.textMuted }} className="text-xs mt-0.5">
+                  {[t.autoSource && t.autoSource.channelName, t.autoSource && t.autoSource.seconds ? `${Math.round(t.autoSource.seconds / 60)} min` : null, t.outputType === "voiceover" ? "Voice-over video" : null, ch && ch.name, agoText(t.createdAt)].filter(Boolean).join(" · ")}
+                </p>
+              </div>
+              <select value="" onChange={(e) => e.target.value && onAssign(t.id, e.target.value)} aria-label={`Assign ${t.title}`} style={sel} className="min-h-[38px] rounded-lg border px-2.5 text-[13px] font-semibold">
+                <option value="">Assign to…</option>
+                {teamMembers.map((m) => <option key={m.uid} value={m.uid}>{m.name}</option>)}
+              </select>
+              <button type="button" onClick={() => onDelete(t.id)} aria-label={`Delete ${t.title}`} style={{ color: COLORS.textFaint }} className="px-2 min-h-[38px] text-lg leading-none hover:opacity-80">×</button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -712,7 +779,21 @@ function TaskDetail({ task, act, due, rank, profiles, channels, teamMembers, wor
       {noteImages.length > 1 && <div style={{ color: "rgba(255,255,255,0.7)" }} className="absolute bottom-4 font-mono text-xs">{lightboxIndex + 1} / {noteImages.length}</div>}
     </div>
   );
-  const descEl = task.description && <p style={{ color: "#C9CED8" }} className="text-sm leading-relaxed whitespace-pre-wrap">{task.description}</p>;
+  // a task made from a YouTube upload shows that video's thumbnail, linked to it
+  const srcThumb = task.sourceThumbnail || (task.autoSource && task.autoSource.thumbnail);
+  const srcUrl = (task.links && task.links[0] && task.links[0].url) || task.originalLink;
+  const descText = task.description && <p style={{ color: "#C9CED8" }} className="text-sm leading-relaxed whitespace-pre-wrap">{task.description}</p>;
+  const descEl = srcThumb ? (
+    <div className="flex gap-3 items-start flex-wrap" data-testid="task-source-thumb">
+      <a href={srcUrl || undefined} target="_blank" rel="noreferrer" className="shrink-0" title="Open the video on YouTube">
+        <img src={srcThumb} alt={`Thumbnail of ${task.title}`} loading="lazy" className="w-56 max-w-full aspect-video object-cover rounded-lg" />
+      </a>
+      <div className="flex-1 min-w-[180px] flex flex-col gap-1">
+        {descText}
+        {task.autoSource && <p style={{ color: COLORS.textMuted }} className="text-xs">{[task.autoSource.channelName, task.autoSource.seconds ? `${Math.floor(task.autoSource.seconds / 60)}:${String(task.autoSource.seconds % 60).padStart(2, "0")} long` : null, task.autoSource.publishedAt ? `uploaded ${new Date(task.autoSource.publishedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : null].filter(Boolean).join(" · ")}</p>}
+      </div>
+    </div>
+  ) : descText;
   const scriptEl = isRecord && (
     <div style={{ backgroundColor: COLORS.violetSoft, borderColor: COLORS.violet }} className="rounded-xl border px-4 py-3">
       <div className="flex items-center justify-between flex-wrap gap-1.5 mb-1.5">

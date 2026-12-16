@@ -1,0 +1,53 @@
+name: Deploy Firebase functions
+
+# The YouTube watcher (functions/). Deploys when its code changes on main, or
+# by hand from the Actions tab. Needs the repository secret
+# FIREBASE_SERVICE_ACCOUNT: the JSON key of a Google service account allowed
+# to deploy functions to the tracktheedit project.
+
+on:
+  push:
+    branches: [main]
+    paths: ["functions/**", "firebase.json", ".firebaserc", ".github/workflows/deploy-functions.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-functions
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the deploy key is set
+        id: key
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "FIREBASE_SERVICE_ACCOUNT isn't set yet, so the functions weren't deployed." >> "$GITHUB_STEP_SUMMARY"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.ready == 'true'
+        with:
+          node-version: 20
+      - name: Install the functions' packages
+        if: steps.key.outputs.ready == 'true'
+        run: npm ci || npm install
+        working-directory: functions
+      - name: Test the watcher
+        if: steps.key.outputs.ready == 'true'
+        run: node watch.test.js && node run.test.js
+        working-directory: functions
+      - uses: google-github-actions/auth@v2
+        if: steps.key.outputs.ready == 'true'
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: Deploy
+        if: steps.key.outputs.ready == 'true'
+        run: npx --yes firebase-tools@latest deploy --only functions --project tracktheedit --non-interactive --force
