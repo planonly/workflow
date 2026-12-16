@@ -51,9 +51,13 @@ function WorkflowController({ user }) {
   // nothing is known, so nothing should say "no access" or "no key".
   const [profilesSynced, setProfilesSynced] = useState(false);
   const [aiConfigSynced, setAiConfigSynced] = useState(false);
+  // The first copy of each shared list; until all have arrived the app shows
+  // a loading bar and "Loading…" instead of empty lists.
+  const [synced, setSynced] = useState({});
+  const markSynced = useCallback((k) => setSynced((s) => (s[k] ? s : { ...s, [k]: true })), []);
   // if the database never answers (offline), stop waiting after a while
   useEffect(() => {
-    const t = setTimeout(() => { setProfilesSynced(true); setAiConfigSynced(true); }, 8000);
+    const t = setTimeout(() => { setProfilesSynced(true); setAiConfigSynced(true); setSynced({ channels: true, tasks: true, runs: true, clipPackages: true }); }, 8000);
     return () => clearTimeout(t);
   }, []);
   // Every package the studio has ever generated — this is the history/yield
@@ -255,10 +259,12 @@ function WorkflowController({ user }) {
       }, () => {}),
       db.collection("channels").onSnapshot((snap) => {
         setChannels(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }, () => {}),
+        markSynced("channels");
+      }, () => markSynced("channels")),
       db.collection("tasks").onSnapshot((snap) => {
         setTasks(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }, () => {}),
+        markSynced("tasks");
+      }, () => markSynced("tasks")),
       aiConfigRef().onSnapshot((snap) => {
         if (snap.exists) setAiConfig((c) => ({ ...c, ...snap.data() }));
         setAiConfigSynced(true);
@@ -275,10 +281,12 @@ function WorkflowController({ user }) {
           const seen = new Set(fromCol.map((r) => r.id));
           return [...fromCol, ...legacy.filter((r) => !seen.has(r.id))];
         });
-      }, () => {}),
+        markSynced("runs");
+      }, () => markSynced("runs")),
       db.collection("clipPackages").orderBy("createdAt", "desc").limit(200).onSnapshot((snap) => {
         setClipPackages(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }, () => {}),
+        markSynced("clipPackages");
+      }, () => markSynced("clipPackages")),
       // Only this person's own read-markers — one small doc per room they've
       // opened, never the messages themselves. Drives unread badges without
       // needing to sync every room's content just to know what's unread.
@@ -2041,8 +2049,10 @@ function WorkflowController({ user }) {
   }
 
 
+  const dataReady = profilesSynced && aiConfigSynced && ["channels", "tasks", "runs", "clipPackages"].every((k) => synced[k]);
   return (
     <div style={{ backgroundColor: COLORS.bg, color: COLORS.textPrimary }} className="min-h-screen w-full flex flex-col font-sans">
+      {!dataReady && <div className="app-loadbar" role="progressbar" aria-label="Loading" data-testid="app-loading"><span /></div>}
       {mode === "edit" ? (
         <EditMode
           workflow={editingId === "new" ? { id: newIdRef.current, title: "", steps: [], channelId: null } : workflows.find((w) => w.id === editingId)}
@@ -2088,6 +2098,7 @@ function WorkflowController({ user }) {
         <ProfileScreen user={user} profiles={profiles} myRole={myRole} isAdmin={isAdmin} channels={channels} onUpdateName={updateDisplayName} onUpdateUserRole={updateUserRole} onUpdateUserName={updateUserName} onSetUserChannels={setUserChannels} onCreateUser={createUserAccount} aiConfig={aiConfig} onSaveAiConfig={saveAiConfig} onBack={goHome} onSignOut={signOut} />
       ) : mode === "tasks" ? (
         <TasksScreen
+          loading={!synced.tasks}
           user={user}
           profiles={profiles}
           channels={scopedChannels}
@@ -2136,6 +2147,7 @@ function WorkflowController({ user }) {
         />
       ) : mode === "studio" ? (
         <StudioScreen
+          loading={!synced.tasks} packagesLoading={!synced.clipPackages}
           tasks={isSupervisor ? tasks : tasks.filter((t) => t.assignedToUid === user.uid)}
           channels={scopedChannels} workflows={scopedWorkflows} aiConfig={aiConfig} aiConfigReady={aiConfigSynced}
           clipPackages={clipPackages} onSavePackage={saveClipPackage} onSaveTranscript={saveTranscript}
@@ -2218,6 +2230,7 @@ function WorkflowController({ user }) {
         />
       ) : (
         <Dashboard
+          loading={!synced.channels}
           user={user}
           profiles={profiles}
           workflows={scopedWorkflows}

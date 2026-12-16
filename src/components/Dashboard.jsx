@@ -246,7 +246,7 @@ function NavItem({ icon, label, badge, badgeTone, onClick, href, target, title, 
   return <button type="button" onClick={onClick} aria-label={label} title={title} style={style} className={cls} data-testid={testid}>{inner}</button>;
 }
 
-export default function Dashboard({ user, profiles, workflows, runs, progress, channels, syncStatus, canManage, isSupervisor, canManageChannels, myAttendance, onPunchIn, onStartBreak, onEndBreak, onPunchOut, onUndoPunchOut, myPendingTaskCount, onOpenTasks, pendingAttendanceCount, onOpenAttendance, onOpenMessages, unreadRoomCount, onCreate, onEditWorkflow, onDeleteWorkflow, onDuplicateWorkflow, onRestartWorkflow, onOpenInsights, onSignOut, onCreateChannel, onOpenChannel, onDeleteChannel, liveActivity, teamEditors, attendance, onOpenProfile, onOpenDay, targetsCtx, onOpenTargets, revisionsCtx, myDay, tracksTime, onOpenMyDay, onOpenPersonDay, onOpenWeek, timeExpect }) {
+export default function Dashboard({ loading = false, user, profiles, workflows, runs, progress, channels, syncStatus, canManage, isSupervisor, canManageChannels, myAttendance, onPunchIn, onStartBreak, onEndBreak, onPunchOut, onUndoPunchOut, myPendingTaskCount, onOpenTasks, pendingAttendanceCount, onOpenAttendance, onOpenMessages, unreadRoomCount, onCreate, onEditWorkflow, onDeleteWorkflow, onDuplicateWorkflow, onRestartWorkflow, onOpenInsights, onSignOut, onCreateChannel, onOpenChannel, onDeleteChannel, liveActivity, teamEditors, attendance, onOpenProfile, onOpenDay, targetsCtx, onOpenTargets, revisionsCtx, myDay, tracksTime, onOpenMyDay, onOpenPersonDay, onOpenWeek, timeExpect }) {
   const [openMenuId, setOpenMenuId] = useState(null);
   const [confirmId, setConfirmId] = useState(null);
   const [filterUid, setFilterUid] = useState("all");
@@ -678,7 +678,7 @@ export default function Dashboard({ user, profiles, workflows, runs, progress, c
           </div>
         ))}
         {channels.length === 0 && !newChannelOpen && (
-          <p style={{ color: COLORS.textFaint }} className="text-sm italic sm:col-span-2 py-2">No channels yet — add one to start tracking editors and output per channel.</p>
+          <p style={{ color: COLORS.textFaint }} className="text-sm italic sm:col-span-2 py-2">{loading ? "Loading channels…" : "No channels yet — add one to start tracking editors and output per channel."}</p>
         )}
       </div>
     </React.Fragment>

@@ -297,7 +297,7 @@ const errorText = (e, isSupervisor) => {
   return isSupervisor && e && e.detail ? `${base}\n\nAdmin detail: ${e.detail}` : base;
 };
 
-export default function StudioScreen({ tasks, channels, workflows, aiConfig, aiConfigReady = true, clipPackages, onSavePackage, onSaveTranscript, onFetchTranscript, onFetchTaskPackages, isSupervisor, onBack, profiles, onCreateShortsTask, onCreateScriptTask, layoutPref, onSetLayoutPref, onSetVideoDone, onStudioBeat, onUpdatePackage, onUploadVoAudio, onUploadAsset }) {
+export default function StudioScreen({ loading = false, packagesLoading = false, tasks, channels, workflows, aiConfig, aiConfigReady = true, clipPackages, onSavePackage, onSaveTranscript, onFetchTranscript, onFetchTaskPackages, isSupervisor, onBack, profiles, onCreateShortsTask, onCreateScriptTask, layoutPref, onSetLayoutPref, onSetVideoDone, onStudioBeat, onUpdatePackage, onUploadVoAudio, onUploadAsset }) {
   // Two layouts over the same logic: "classic" is the original two-column
   // screen; "workspace" puts the videos in a list down the left. Everything
   // underneath — generating, saving, history, regenerating — is shared, so a
@@ -2190,7 +2190,9 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, aiC
           ) : atHome ? (
             <div data-testid="ws-task-nav">
               <p style={wsLabel} className="px-2 mb-2">{isSupervisor ? "Tasks · in priority order" : "Your tasks · in priority order"}</p>
-              {pickerView.groups.length === 0 && <p style={{ color: WS.muted }} className="text-xs leading-relaxed px-2">No tasks assigned yet. You can still generate from a transcript without one.</p>}
+              {pickerView.groups.length === 0 && (loading
+                ? <div className="flex flex-col gap-2 px-2" data-testid="studio-tasks-loading">{[0, 1, 2].map((i) => <div key={i} className="app-skel" style={{ height: 38 }} />)}</div>
+                : <p style={{ color: WS.muted }} className="text-xs leading-relaxed px-2">No tasks assigned yet. You can still generate from a transcript without one.</p>)}
               {pickerView.groups.map((g) => (
                 <div key={g.key} className="mb-2">
                   {pickerView.labelled && <p style={{ color: WS.muted }} className="text-[11px] font-semibold px-2 mt-3 mb-1">{g.label}</p>}
@@ -2391,7 +2393,7 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, aiC
               <div>
                 <p style={wsLabel} className="mb-2.5">{taskId ? "Runs for this task" : "Recent runs"}</p>
                 {homeRuns.length === 0 ? (
-                  <p style={{ color: WS.muted, ...wsCard }} className="text-sm px-4 py-4">{taskId ? "Nothing generated for this task yet." : "No saved runs yet. They appear here once a package has been generated."}</p>
+                  <p style={{ color: WS.muted, ...wsCard }} className="text-sm px-4 py-4">{packagesLoading ? "Loading saved runs…" : taskId ? "Nothing generated for this task yet." : "No saved runs yet. They appear here once a package has been generated."}</p>
                 ) : (
                   <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
                     {homeRuns.map((pkg) => {

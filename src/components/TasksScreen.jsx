@@ -134,7 +134,7 @@ function Drawer({ open, onClose, label, keepMounted, children, wide }) {
   );
 }
 
-export default function TasksScreen({ user, profiles, channels, tasks, runs, isSupervisor, onCreate, onUpdateStatus, onUpdateTask, onDelete, onBack,
+export default function TasksScreen({ loading = false, user, profiles, channels, tasks, runs, isSupervisor, onCreate, onUpdateStatus, onUpdateTask, onDelete, onBack,
   workflows, progress, clipPackages, liveActivity, attendance, targets, teamEditors, downloads }) {
   const todayDk = useTodayKey();
   const [panel, setPanel] = useState(null); // null | "new" | "script" | { edit: id }
@@ -356,7 +356,7 @@ export default function TasksScreen({ user, profiles, channels, tasks, runs, isS
     <main className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-7" data-testid="queue-view">
       {groups.length === 0 && (
         <p style={{ color: COLORS.textMuted }} className="text-sm text-center py-12" data-testid="no-tasks">
-          {tasks.length === 0 ? "No tasks yet. Use New task to assign the first one." : search ? `Nothing matches "${search}".` : "No tasks match these filters."}
+          {tasks.length === 0 ? (loading ? "Loading tasks…" : "No tasks yet. Use New task to assign the first one.") : search ? `Nothing matches "${search}".` : "No tasks match these filters."}
         </p>
       )}
       {groups.map((g) => (
