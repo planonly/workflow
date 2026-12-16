@@ -3,6 +3,7 @@
 
 import { streamAndParse } from "../ai";
 import { stills } from "./sandbox";
+import { prepareGeo, describeGeo } from "./geo";
 
 const KIT_DOC = `THE KIT (the only things you may use besides the canvas 2D API on ctx)
   kit.W = 1920, kit.H = 1080, kit.FPS = 30
@@ -23,6 +24,12 @@ const KIT_DOC = `THE KIT (the only things you may use besides the canvas 2D API 
   kit.ring(ctx, x, y, radius, progress 0..1, { color, width }) — a call-out circle that draws itself around something
   kit.stagger(i, start, gap = 0.12) → the start time of the i-th item in a staggered row
   kit.icon(ctx, name, cx, cy, size, { color, alpha }) — any Phosphor icon (about 1,500) by its Phosphor name, duotone, centred: e.g. bird, fish, boat, anchor, drop, waves, fire, factory, gas-pump, police-car, siren, person, users-three, buildings, house, hospital, ambulance, car, train, airplane, money, scales, gavel, newspaper, microphone, shield, warning, flag, globe, map-pin, lifebuoy, first-aid, syringe, heartbeat, thermometer, lightning, wind, tree, mountains, paw-print, leaf. kit.hasIcon(name) says whether one exists; a missing one draws nothing
+  kit.geo — real geography, when the animation has a MAP (see MAPS):
+    kit.geo.ready (true when there is a map), kit.geo.base(ctx, { alpha }) draws the real map image filling the frame (OpenStreetMap, no labels; credit added automatically)
+    kit.geo.places → [{ name, x, y }] at their true positions; kit.geo.place(name) → one of them
+    kit.geo.project(lon, lat) → [x, y] for a coordinate given in the FACTS
+    kit.geo.region(ctx, name, { fill, fillAlpha, stroke, width, progress }) draws a real state or country outline (progress draws the stroke on)
+    kit.geo.zoom(ctx, x, y, scale) pushes in on a point (inside ctx.save()/restore(); draw the base map and what sits on it after it)
   kit.finish(ctx, t, { source, sourceX, vignette, grain }) — vignette, film grain, "Source: …" and the quill; call it LAST in every frame`;
 
 const DESIGNER_RULES = `You are the motion designer for Founding Press, a YouTube channel that makes explainer videos about the news: what happened, how it works and why it matters. You design ONE animation for a moment in a voice-over explainer, and you build it as JavaScript that draws each frame on a 1920x1080 canvas.
@@ -70,6 +77,14 @@ NEVER
   - A table of text, bullet points, or a stack of sentences.
   - Fading everything out at the end, or anything snapping or jumping.
   - Saying "the reason" or "caused by" in on-screen text when the facts only support "one reason" or a link.
+
+MAPS
+  When the brief has a MAP, kit.geo holds the real geography and the places at their true positions. Build the design on it:
+  - Draw kit.geo.base(ctx) first (dim it with alpha 0.5 to 0.8 so your drawing reads on top), then everything that sits on the map.
+  - Never draw a coastline, border, river or landmass yourself. The geography comes only from kit.geo: the base image and kit.geo.region outlines.
+  - Put every marker, label, route and highlight at its kit.geo position. A place that couldn't be found stays off the map.
+  - Never measure or label a distance yourself. Show a distance only when it is in the FACTS, worded exactly as given.
+  - Make the map explain, not just locate: light up the region that matters, draw the route or the spread, ring the one place, count what happened there, push in from the wide view to the place (kit.geo.zoom). Labels sit next to their markers, large enough to read.
 
 FACTS
   Every name, number, date, place and quote on screen comes from the FACTS you are given, exactly as written. Nothing invented to fill a gap; a scale or a count drawn to the true proportion. If a fact you'd like isn't given, design without it. Put the source in kit.finish(ctx, t, { source }).
@@ -129,8 +144,8 @@ const describe = (g, dur) => [
 // stills: the opening, early build, mid-build, the finished frame, and one inside the hold after it
 const at = (dur) => [0.3, Math.min(1.2, dur * 0.2), Math.min(3.2, dur * 0.5), Math.max(0.5, dur - 0.4), dur + 1.5];
 
-async function tryRun(code, dur) {
-  try { return { shots: await stills(code, {}, dur, at(dur)) }; }
+async function tryRun(code, dur, data = {}) {
+  try { return { shots: await stills(code, data, dur, at(dur)) }; }
   catch (e) { return { error: (e && e.message) || String(e) }; }
 }
 
@@ -154,7 +169,11 @@ function measuredText(shots) {
 // Design one custom animation. Returns { code, note } or throws.
 export async function designCustom(g, { dur = 8, transcript = "", note = "", previous = "", apiKey, model, signal, onStatus } = {}) {
   const ask = (system, content, maxTokens = 20000) => streamAndParse({ system, messages: [{ role: "user", content }], model, apiKey, maxTokens, maxSearches: 0, signal });
-  const context = `${describe(g, dur)}${transcript ? `\n\nFROM THE SOURCE (context only; facts come from FACTS):\n${String(transcript).slice(0, 6000)}` : ""}`;
+  // real geography first, so the design is built on it
+  let geo = null;
+  if (g.map) { onStatus && onStatus(`Drawing the map for “${g.title || "animation"}”…`); try { geo = await prepareGeo(g); } catch (e) { geo = null; } }
+  const data = geo ? { geo } : {};
+  const context = `${describe(g, dur)}${describeGeo(geo)}${transcript ? `\n\nFROM THE SOURCE (context only; facts come from FACTS):\n${String(transcript).slice(0, 6000)}` : ""}`;
   onStatus && onStatus(`Designing “${g.title || "animation"}”…`);
   const first = await ask(DESIGNER_RULES, `${context}${previous ? `\n\nTHE LAST VERSION (make a new one${note ? "" : " with a different idea"}):\n\`\`\`js\n${previous}\n\`\`\`` : ""}${note ? `\n\nTHE EDITOR'S NOTE FOR THIS VERSION: ${note}` : ""}`);
   let code = codeOf(first.text);
@@ -167,13 +186,13 @@ export async function designCustom(g, { dur = 8, transcript = "", note = "", pre
   if (!code) throw new Error("The designer didn't return usable code twice. Try Design it again.");
 
   // make it run: up to two fixes for errors
-  let run = await tryRun(code, dur);
+  let run = await tryRun(code, dur, data);
   for (let i = 0; i < 2 && run.error; i++) {
     onStatus && onStatus(`Fixing an error in “${g.title || "animation"}”…`);
     const fix = await ask(DESIGNER_RULES, `${context}\n\nThis code fails when it runs:\n\`\`\`js\n${code}\n\`\`\`\n\nTHE ERROR:\n${run.error}\n\nReturn the corrected function body.`);
     const next = codeOf(fix.text);
     if (!next) break;
-    code = next; run = await tryRun(code, dur);
+    code = next; run = await tryRun(code, dur, data);
   }
   if (run.error) throw new Error(`The animation code doesn't run: ${run.error.split("\n")[0]}`);
 
@@ -189,7 +208,7 @@ export async function designCustom(g, { dur = 8, transcript = "", note = "", pre
   }
   const review = await streamAndParse({
     system: REVIEW_RULES,
-    messages: [{ role: "user", content: [{ type: "text", text: `${describe(g, dur)}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nStills at ${times.map((t) => `${t.toFixed(1)} s`).join(", ")} follow.${measured ? `\n\nMEASURED BY THE APP (exact, from the drawn text; each one must be fixed, so the verdict cannot be OK while any remain):\n${measured}` : ""}` }, ...images] }],
+    messages: [{ role: "user", content: [{ type: "text", text: `${describe(g, dur)}${describeGeo(geo)}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nStills at ${times.map((t) => `${t.toFixed(1)} s`).join(", ")} follow.${measured ? `\n\nMEASURED BY THE APP (exact, from the drawn text; each one must be fixed, so the verdict cannot be OK while any remain):\n${measured}` : ""}` }, ...images] }],
     model, apiKey, maxTokens: 20000, maxSearches: 0, signal,
   });
   const verdict = /VERDICT:\s*OK/i.test(review.text) && !measured ? "ok" : "fix";
@@ -198,7 +217,7 @@ export async function designCustom(g, { dur = 8, transcript = "", note = "", pre
     const fixed = codeOf(review.text);
     notes = String(review.text || "").split("```")[0].replace(/VERDICT:\s*FIX/i, "").trim().slice(0, 600);
     if (fixed) {
-      const again = await tryRun(fixed, dur);
+      const again = await tryRun(fixed, dur, data);
       if (!again.error) { code = fixed; run = again; }
     }
     // text the app still measures as overlapping or off the frame: one more, narrower fix
@@ -207,7 +226,7 @@ export async function designCustom(g, { dur = 8, transcript = "", note = "", pre
       onStatus && onStatus(`Fixing the layout of “${g.title || "animation"}”…`);
       const fix = await ask(DESIGNER_RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nThe app measured these layout problems in the drawn frames. Fix every one, changing nothing else: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}\n\nReturn the corrected function body.`);
       const next = codeOf(fix.text);
-      if (next) { const r2 = await tryRun(next, dur); if (!r2.error) code = next; }
+      if (next) { const r2 = await tryRun(next, dur, data); if (!r2.error) code = next; }
     }
   }
   return { code, note: verdict === "ok" ? "Checked: good to air." : `Checked and fixed: ${notes}` };
@@ -230,5 +249,6 @@ export async function designAll(graphics, opts) {
       done += 1;
     }
   };
-  await Promise.all([worker(), worker(), worker()]);
+  // four at a time: every animation in a video is custom now
+  await Promise.all([worker(), worker(), worker(), worker()]);
 }

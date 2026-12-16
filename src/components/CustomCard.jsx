@@ -7,6 +7,10 @@ import { GFX, gfxName } from "./MotionCard";
 // previews here, downloads as an MP4, and can be designed again with a note.
 const fileName = (g) => `custom-${(g.title || "animation").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").slice(0, 40).toLowerCase()}`;
 
+
+// the real map a custom animation is built on (looked up once, then cached)
+const mapData = (g) => (g && g.map ? import("../lib/bespoke/geo").then(({ prepareGeo }) => prepareGeo(g)).then((geo) => (geo ? { geo } : {})).catch(() => ({})) : Promise.resolve({}));
+
 export default function CustomCard({ g, saved, onDesign, onSave }) {
   const canvasRef = useRef(null);
   const runnerRef = useRef(null);
@@ -29,7 +33,7 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
     if (!code) return undefined;
     let live = true;
     setReady(false);
-    import("../lib/bespoke/sandbox").then(({ createRunner }) => createRunner(code, {})).then(async (r) => {
+    mapData(g).then((data) => import("../lib/bespoke/sandbox").then(({ createRunner }) => createRunner(code, data))).then(async (r) => {
       if (!live) { r.dispose(); return; }
       runnerRef.current = r; setReady(true); setErr("");
       await paint(dur - 0.05);
@@ -69,7 +73,7 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
     const ac = new AbortController(); abortRef.current = ac;
     try {
       const [{ encodeVideo }, { createRunner }] = await Promise.all([import("../lib/motion"), import("../lib/bespoke/sandbox")]);
-      const r = await createRunner(code, {}, { timeout: 15000 });
+      const r = await createRunner(code, await mapData(g), { timeout: 15000 });
       try {
         const made = await encodeVideo(dur + HOLD, async (ctx, t) => { const b = await r.frame(t, dur); ctx.drawImage(b, 0, 0); b.close(); }, { onProgress: setProgress, signal: ac.signal });
         if (!made) throw new Error("This browser can't make MP4 files. Use Chrome or Edge on a computer.");

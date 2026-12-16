@@ -366,6 +366,7 @@ const WORLD_ALIASES = {
   burma: "Myanmar", "south korea": "South Korea", "north korea": "North Korea", korea: "South Korea", "russian federation": "Russia", uae: "United Arab Emirates",
 };
 
+export { geo as loadAtlas, findFeature, mainland };
 let geoLib = null;
 const geoData = {};
 async function geo(region) {

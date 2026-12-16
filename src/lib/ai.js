@@ -1533,89 +1533,32 @@ SHOTS — footage and photos only:
   - One shot covers one to two sentences. A thirty-second block has three to five shots or graphics, not one.
   - No sentence is left bare. A sentence with no animation gets a shot: if nothing specific exists, the closest real picture of what the sentence is about (the place, the person, the building, the document) with searches that find it. The app checks every sentence and sends back any that have nothing.
 
-BESIDE A LONG CLIP — a source clip longer than about 25 seconds never plays alone full screen. Answer for that clip's id too, with "graphics" only: half-screen scenes ("kind": "scene", "half": true) or half-screen custom animations ("kind": "custom", "half": true) that play beside it while the clip runs in the left half of the frame. Each one's "covers" is a stretch of the clip's quote, copied exactly, and its boxes are in percent of the RIGHT HALF only (0–100 across that half). Design them like any scene, with what the speaker is talking about: the figures, the dates, the document, the people named, the timeline — specific facts, never a restatement of the quote. One per 15 seconds or so of clip. No shots for clips.
+BESIDE A LONG CLIP — a source clip longer than about 25 seconds never plays alone full screen. Answer for that clip's id too, with "graphics" only: half-screen custom animations ("kind": "custom", "half": true) that play beside it while the clip runs in the left half of the frame. Each one's "covers" is a stretch of the clip's quote, copied exactly. The designer draws it in the right half only, so brief it for a tall, narrow space: what the speaker is talking about, as a picture (the figures, the dates, the document, the people named, the place), specific facts, never a restatement of the quote. One per 15 seconds or so of clip. No shots for clips.
 
-ANIMATIONS (graphics) — the app draws each one and the editor downloads it as a video:
-  - Use them for whatever a viewer would otherwise have to imagine: where something happened, how far apart two places are, a figure, a comparison, the order of events, who is on which side, the key line of a document, a fact worth holding on screen.
+ANIMATIONS (graphics): every one is designed from scratch by a motion designer for its moment, the way the best explainer channels and graphics desks work (Vox, Kurzgesagt, Johnny Harris, the New York Times, Bloomberg). There are no templates. Each one is:
+    { "kind": "custom", "covers": "", "title": "a few words naming it for the editor", "brief": "the designer's brief (see below)", "facts": ["every name, number, date, place or quote it may show, exactly as the source states it"], "source": "who the facts come from", "map": { … } only when it shows geography (see MAPS) }
+  - Use them for whatever a viewer would otherwise have to imagine: where something happened and how places relate, a figure and its scale, a comparison, the order of events, how something works, who is connected to whom, the key line of a document, a fact worth holding on screen.
   - "covers" is the exact sentence or sentences of this block's "text" that the animation plays over, copied character for character. The animation runs for exactly that stretch of the narration.
-  - Plan them for the whole video before you write: count them against the voice-over length, put every place on a map, and make each one fit its own moment. Most of them — at least two in three — are scenes you design yourself (see DESIGNING A SCENE); the ready-made layouts below are for the rest, only when one says exactly what the line needs. Never use the same layout or kind twice in a row.
-  - MAPS: whenever the narration names a place — a country, state, city, neighbourhood, street, station, building or site — show it on a map the first time it matters, as a map or as a scene with a map in it. A story that happens somewhere and has no map is incomplete. Pick the scale the story needs: "city" (a real street map) for anything inside a city, "us" for states, "world" for countries. Never show a city-level place on a state or country map.
-  - PLACES ON A MAP: you do not need exact coordinates — the app looks every place up itself. For each point give "name" (the short label on screen), "place" (the search name, written the way OpenStreetMap names it, with the area: "1st Avenue station, Manhattan, New York", "Prison of Haren, Brussels"), "alt" (one or two other ways it is commonly written) and "lat"/"lon" as your best estimate, which is only used to pick between matches.
-  - Ready-made layouts, plus "scene":
-    { "kind": "map", "covers": "", "title": "short heading", "region": "world", "us" or "city", "highlight": ["countries (world) or US states (us), by their common English name"], "points": [ { "name": "label", "place": "search name", "alt": [], "lat": 0, "lon": 0 } ], "arrow": { "from": "a highlighted place or point name", "to": "another" } or null, "route": [point names in order, for a journey], "measure": true or false (city: show how far apart the first two points are), "zoomFrom": "country" | "state" | "city" (city maps: the camera falls from that height down to the street before the pins land — use it the first time the video reaches the scene of an event), "rings": a point's name, to show a search area spreading from it (no distances are drawn), "caption": "one short line or empty" } — places land one by one in the order you list them. A map always fills the frame on its own: never put a map inside a scene.
-    { "kind": "number", "covers": "", "value": 0, "prefix": "e.g. $ or empty", "suffix": "e.g. billion, %, troops — or empty", "label": "what the number is, in a few words", "source": "who the figure comes from" }
-    { "kind": "bars", "covers": "", "title": "", "unit": "e.g. $bn, %, votes — or empty", "items": [ { "label": "", "value": 0 } ], "source": "" }
-    { "kind": "timeline", "covers": "", "title": "", "events": [ { "date": "short date", "text": "a few words" } ] }
-    { "kind": "card", "covers": "", "kicker": "two or three words above, e.g. THE SENTENCE", "text": "the fact itself, at most ten words, e.g. 30 years for the 2019 murder of her ex-husband", "source": "who says so, or empty" }
-    { "kind": "scene", ... } — see DESIGNING A SCENE
-    { "kind": "custom", "covers": "", "title": "a few words naming it for the editor", "brief": "a designer's brief: the picture that explains this moment, its focal point, how it builds, what the viewer should understand from it", "facts": ["every name, number, date, place or quote it shows, exactly as the source states it"], "source": "who the facts come from" } — see CUSTOM ANIMATIONS
-  - CUSTOM ANIMATIONS are designed from scratch by a motion designer, for this moment only, the way the best explainer channels do it (Vox, Kurzgesagt, Johnny Harris): the graphic is what makes the idea click. Think how it works (a mechanism step by step), a cutaway or cross-section, a zoom from the big picture to the one place that matters, scale made visible or compared to something familiar, a route or a spread, change over time. Use it for anything a picture explains better than a layout of text — how something happened (a mechanism, a sequence, a route), a place and what happened there drawn as a scene (a ship leaking off a coastline, a slick spreading, a station platform), a scale or a count made visible (birds filling a beach, a stack of cases growing), a change over time, cause and effect, who connects to whom. Write the brief as a designer would want it: the hero (the one subject, drawn large), the ONE change it goes through that is the point, how it builds over the seconds, what stays gently alive once it has built, and what the viewer should come away understanding. Not a list of text to put on screen. Put every fact it may show in "facts", specific and exact (the data-rich rule applies; nothing vague).
-    Make about half of the video's animations custom — the moments that most need a picture — and at most six. Keep plain maps, single figures and quotes as the ready-made kinds, which are exact and quick.
-  - QUESTION MOMENTS. When the narration asks the video's main question, or one of the questions it will answer, that line gets its own animation: a custom one, built around the question. The question itself in large type, in the narration's words, with the picture of what is known so far around it and a clear gap where the answer will go. For "Where is the oil coming from?": the California coastline, the beaches where oiled birds are turning up marked with their counts, oil traced back offshore and stopping at a question mark out at sea. It shows only what the viewer knows at that point. It never reveals or hints at the answer (no wreck, no date, nothing from the payoff). Its "facts" hold the question exactly as narrated plus the known facts it shows. The data-rich rule still applies to everything around the question.
-  - Scenes are where the video gets its variety. Reach across the whole toolkit, not the same few pieces: a chamber of seats for a vote, a line for a trend, a network of who is connected to whom, a roster of the people involved, a before-and-after figure, a countdown to a deadline, a post or a quote with its speaker, the steps of a process with where things stand, two sides set against each other, a document with the key line highlighted, a fall from the country to the street where it happened, a breaking banner to open, a status board of where everyone stands, two cases side by side, who came in and who walked out, a phone call between two leaders, what we know and what we don't, a clock for the time of day, a calendar of the days ahead, a schematic of the route someone took, rings spreading from where a search began. Compose each for its moment, and use a piece only where the story has what it needs.
-  - A post's or a headline's words must appear exactly in the script or the transcript; never write one from memory. A clock's time, a calendar's dates and a status must also come from them.
-  - bars: two to six items. timeline: three to six events, in order. map: "highlight" the one to four countries or states the line is about (world and us only); "points" for the cities, sites and addresses the narration names.
+  - Plan them for the whole video before you write: count them against the voice-over length, and give every place a map the first time it matters. Vary them: no two in a row built on the same idea or layout.
+  - THE BRIEF is what the designer builds from. Write it as a designer wants it:
+      · the hero: the one subject, drawn large (the coastline, the ship on the seafloor, the bird, the count of birds as marks, the two oil samples);
+      · the ONE change it goes through that is the point (the slick spreads, the count fills, the two traces slide together and match, the route draws from A to B);
+      · how it builds over the seconds, in order;
+      · what stays gently alive once it has built (a pulse, a ripple, a shimmer);
+      · what the viewer should come away understanding.
+    Not a list of text to put on screen, and not a layout of boxes. Think in explainer moves: how it works (a mechanism step by step), a cutaway or cross-section, a zoom from the big picture down to the one place that matters, scale made visible or compared to something familiar, side-by-side comparison at the same scale, a route or a spread, change over time, a call-out ring around one thing, a grid where one tile breaks the pattern.
+  - Even a simple fact gets a picture: a figure is a counter with what it counts drawn beside it; a quote sits with its speaker and the moment it was said; a list of people or organisations is drawn as who they are and how they connect, never as a stack of text; "established versus speculation" is what is known drawn solid and what isn't drawn as an outline or a question mark.
+  - MAPS. Whenever the narration names a place (a country, state, city, coast, neighbourhood, street, station, building, site, a point at sea), show it on a map the first time it matters, as a custom animation with "map":
+      "map": { "places": [ { "name": "label on screen", "place": "search name, written the way OpenStreetMap names it, with the area (\"Bodega Bay, California\")", "lat": number or null, "lon": number or null } ], "regions": ["US states or countries the story is about, by their common English name"], "streets": true when the streets or the coastline in detail matter (a city, a station, a stretch of coast), false for a whole state or country }
+    The app looks up every place, draws the real coastline and borders, and lays an OpenStreetMap base under it when "streets" is true, so the designer works on true geography. Give "lat"/"lon" only when the source or your search states them (a wreck site at sea, a site with no address); otherwise leave them null and let the app look the place up. Put any distance the map should show in "facts", exactly as the source states it; the designer never measures one itself. The brief says what the map is for: where the birds are turning up along the coast, where the wreck lies relative to the shore, the route between two stations.
+  - QUESTION MOMENTS. When the narration asks the video's main question, or one of the questions it will answer, that line gets its own animation, built around the question. The question itself in large type, in the narration's words, with the picture of what is known so far around it and a clear gap where the answer will go. For "Where is the oil coming from?": the California coastline, the beaches where oiled birds are turning up marked with their counts, oil traced back offshore and stopping at a question mark out at sea. It shows only what the viewer knows at that point. It never reveals or hints at the answer. Its "facts" hold the question exactly as narrated plus the known facts it shows.
+  - A post's or a headline's words must appear exactly in the script or the transcript; never write one from memory. A time, a date and a status must also come from them.
   - EVERY ANIMATION IS DATA-RICH. An animation earns its place by showing what the narration does not: the exact figure, date, time, age, name, place, count, charge, amount or distance, laid out so the viewer sees something they could not hear. It never just restates the voice-over in fewer words.
     Every value on screen is specific. Never a vague word where a fact should be:
       "Afternoon, broad daylight" → "Thu, Dec 11 · about 4 p.m." ; "Teenagers" → "3 boys, ages 15, 15, 14" ; "Recently" → the date ; "Several" → the number ; "Officials" → who (NYPD Chief of Patrol John Chell) ; "Hospitalized" → where and in what condition, if known ; "A station in Brooklyn" → the station's name and line.
-    If you cannot find the specific value, drop that row, item or element — never fill it with a general word. Two specific rows beat four vague ones; a scene with nothing specific to show should be a shot instead.
-    Choose the rows, items and labels that reveal something: in a comparison, the dimensions where the cases differ or match in a way that matters (the date and time, the place, the number and ages of attackers, the victim, the charges, what happened next), not generic headings.
-  - Where the facts come from: the script, the transcript, and what you check with web search. Search to get the specifics the animation needs (an exact date or time, the full name and title of an official, the station and line, the charge, the figure and its source). Use only facts you found stated in one of these, exactly as stated; never guess, never round a figure into something the source did not say, never invent a value to complete a chart. Every animation with a fact from the web names that outlet in "source".
-  - The text on screen is short: headings and labels of a few words, in plain English.
-
-DESIGNING A SCENE
-A scene is a 1920x1080 frame you compose from elements. The app supplies the Founding Press look (near-black background, film grain, red and blue light, the logo), so you only decide what is on screen, where, and when it appears.
-  { "kind": "scene", "covers": "", "title": "a few words naming it for the editor", "source": "who the figures come from, or empty",
-    "glows": [ { "x": 0, "y": 0, "color": "red" | "blue" | "peach", "size": "s" | "m" | "l" } ],
-    "elements": [ ... ] }
-Every element has:
-  "type", "box": [x, y, width, height] in percent of the frame (keep inside 5–95, leave room, never overlap another element's box), and optionally "enter": "fade" | "rise" | "slide-left" | "slide-right" | "pop" | "wipe" | "draw" | "type" | "stamp" (lands hard, for a charge, a verdict, a figure that should hit).
-Colours are names only: "white", "soft", "red", "blue", "peach".
-Element types and their own fields:
-  text — "text", "size": "xl" | "l" | "m" | "s" | "kicker", "align": "left" | "center" | "right", "color", optional "highlight" (words within the text to colour) and "highlightColor".
-  number — "value" (a number), "prefix", "suffix", "size", "align", "color"; counts up as it appears.
-  icon — "name" from this list only: ${ICON_LIST}; "color". An icon must mean what the line means, read the way a viewer reads it at a glance. A heart means love or approval, never a death or an injury. For a death use "memorial" (flowers) or "grief", or no icon; for an injury "injury" or "ambulance"; for an attack "assault". When no icon fits, leave it out: no icon is better than a wrong one. A death is never in red with a cheerful enter; use "soft" or "white" and "fade".
-  shape — "shape": "rect" | "circle" | "line", "fill": "solid" | "outline" | "fade" | "glass", "color", "dashed" (lines).
-  arrow — "from": [x, y], "to": [x, y] in percent, "curve" (-1 to 1, 0 straight), "color", "dashed".
-  person — "name", "role", "color" (shows initials in a coloured circle; never a photo).
-  quote — "text" (the exact words, as said in the source), "speaker", optional "highlight".
-  document — "title" (the real document's name), "lines" (its real wording, a few short lines), "highlight": index of the line to mark.
-  splitbar — "title", "parts": [ { "label", "value", "color" } ], "unit"; for votes, shares, splits.
-  list — "items": ["short", "points"], "numbered" true/false.
-  (no map element: a map is its own animation, "kind": "map", never one element of a scene)
-  bars — "items": [ { "label", "value" } ], "unit".
-  timeline — "events": [ { "date", "text", "now": true on the event that is today, if any } ].
-  seats — "title", "groups": [ { "label", "count", "color" } ], "layout": "arc" (a chamber: Senate, House, a court, a council) or "grid". For votes and rulings: who voted which way, who crossed over (a group of its own, in "peach").
-  linechart — "title", "unit", "series": [ { "label", "color", "points": [ { "x": "label", "y": number } ] } ] (one to three series, three or more points each). For polls, prices, counts over time.
-  network — "nodes": [ { "id", "label", "role", "color" } ], "links": [ { "from", "to", "label", "dashed" } ], optional "center": id. Who is connected to whom: suspects and victims, a donor and a campaign, an official and a company.
-  orgchart — "nodes": [ { "id", "label", "role", "parent": id or null, "highlight": true for the one the story is about } ]. Who answers to whom.
-  roster — "title", "rows": [ { "name", "party": "R" | "D" | "I" or empty, "role", "value" } ], "highlight": row index. A panel, a committee, the members who broke ranks.
-  units — "items": [ { "label", "value", "color" } ], "per" (what one square stands for), "prefix", "suffix". A sense of scale: one amount set against another, square by square.
-  change — "from", "to", "prefix", "suffix", "fromLabel", "toLabel", "label". A figure before and after: a sentence, a budget, a count.
-  countdown — "value", "unit" ("days", "hours"), "label". A deadline that is coming.
-  post — "author", "handle", "date", "text" (the post's exact words), "platform" (named in words only), optional "highlight". A post someone made, shown as a clean card, never imitating the platform's own design.
-  headlines — "items": [ { "outlet", "headline", "date" } ]. How the story is being reported: real headlines, word for word, two to five.
-  steps — "steps": [ { "label", "icon" } ], "current": index of where things stand. A process: a bill's path, a case's stages, how something works.
-  versus — "left": { "label", "text", "speaker", "color" }, "right": { ... }, optional "divider". Two sides, two claims, a claim and the correction.
-  banner — "kicker" ("BREAKING", "DEVELOPING", "UPDATE"), "headline". A strong open or a turn in the story.
-  status — "title", "rows": [ { "name", "status" (two or three words), "state": "alert" | "ok" | "unknown" | "neutral", "note" } ]. Where everyone in a developing story stands now: on the run, in custody, questioned, released.
-  compare — "title", "columns": [ { "label", "color" } ] (two or three cases), "rows": [ { "label", "values": [one per column] } ]. Two incidents, two bills, two cases set side by side; rows that differ light up.
-  inout — "place", "in": [ { "label" } ], "out": [ { "label", "color" } ], "stayed": [ { "label", "color" } ], "inLabel", "outLabel". Who went in and who came out, when that is the story: a swap, an escape, a meeting.
-  call — "left": { "name", "role", "color" }, "right": { ... }, "label" ("Phone call", "Meeting"), "date", "result". Two people talking, and what came of it.
-  knowns — "known": [short facts], "unknown": [open questions]. What is confirmed and what is not yet, side by side.
-  clock — "hour" (0–23), "minute", "approx": true when the source says "about" or "shortly after", "label". When something happened, if the time of day matters.
-  calendar — "month", "today" (YYYY-MM-DD), "days": [ { "date": "YYYY-MM-DD", "label", "color" } ]. What happens on which day: court dates, rallies, deadlines, a run of events days apart.
-  path — "nodes": [ { "id", "label", "icon", "note" } ], "route": [ids in order], "mark": id of the place that matters most. A schematic route through a place — rooms, gates, roads — always shown as an illustration, never as a real plan.
-Design rules:
-  - Two to seven elements. One idea per scene, readable in a second: a clear headline or focal point, then what supports it.
-  - The order is your design. Elements arrive one after another in the order you list them, at an even pace, and the finished frame then holds; nothing is timed to the narrator's words. So list them as a designer builds a frame: the kicker, then the headline, then the details, then how it ended — never a detail or an outcome before what it belongs to. The most important element can come last, to land.
-  - The camera is still. Movement comes from how elements enter, not from the frame.
-  - Text on screen is short. Large text for the point, small for context. Nothing smaller than "s".
-  - Icons sparingly: at most two in a scene, and only when the icon itself carries meaning (a ballot for a vote, a gavel for a ruling). Never as decoration, never in place of real information. Type, numbers, maps and documents do most of the work.
-  - Same rules for facts as every animation: names, quotes, document wording, figures, places and dates only from the source or verified, never invented to fill the design. A document's lines are its actual words; if you do not have them, do not show a document.
-  - Example: { "kind": "scene", "covers": "The Senate passed the bill fifty-two to forty-eight, with two Democrats crossing over.", "title": "Senate vote", "source": "Senate roll call", "elements": [ { "type": "icon", "name": "ballot", "box": [8, 14, 5, 9] }, { "type": "text", "text": "Senate passes the bill", "size": "l", "box": [15, 15, 70, 10] }, { "type": "splitbar", "parts": [ { "label": "Yes", "value": 52, "color": "red" }, { "label": "No", "value": 48, "color": "blue" } ], "box": [8, 36, 84, 40] }, { "type": "text", "text": "Two Democrats voted yes", "highlight": "Two Democrats", "highlightColor": "blue", "size": "s", "color": "soft", "box": [8, 78, 84, 8] } ] }
-  - Example of a street map: { "kind": "map", "covers": "The new attack happened on an L train platform at First Avenue, a few miles from the station where Liang was attacked.", "title": "Two stations", "region": "city", "points": [ { "name": "1 Av (L)", "place": "1st Avenue station, Manhattan, New York", "alt": ["First Avenue subway station, New York"], "lat": 40.73, "lon": -73.98 }, { "name": "Fort Hamilton Pkwy", "place": "Fort Hamilton Parkway station, Brooklyn, New York", "alt": [], "lat": 40.65, "lon": -73.98 } ], "measure": true, "zoomFrom": "city", "caption": "" }
-
+    If you cannot find the specific value, leave it out of "facts" — never fill it with a general word. A moment with nothing specific to show should be a shot instead.
+  - Where the facts come from: the script, the transcript, and what you check with web search. Search to get the specifics the animation needs (an exact date or time, the full name and title of an official, a location, the figure and its source). Use only facts you found stated in one of these, exactly as stated; never guess, never round a figure into something the source didn't say. Put the source in "source".
+  - The text on screen is short: headings and labels of a few words, in plain English. Give the designer the facts, not the wording of every label.
 `;
 
 const VISUALS_RULES = `You are the visual director for a voice-over news video. The script is written. Your only job is to decide what is on screen for every sentence of every voice-over block: footage and photos the editor fetches ("shots"), and animations the app draws itself ("graphics"). This is the most visual part of the video; make it look designed, specific to this story, and varied from one moment to the next.
@@ -1715,22 +1658,52 @@ function checkVisuals(parsed, targets, blocks = []) {
     const sec = Math.round(wordsIn(b.quote || "") / 2.5);
     if (sec <= 25) return;
     const need = Math.max(1, Math.round(sec / 15));
-    const g = ((byId[b.id] || {}).graphics || []).filter((x) => x && ((x.kind === "scene" && Array.isArray(x.elements) && x.elements.length) || (x.kind === "custom" && x.brief)));
+    const g = ((byId[b.id] || {}).graphics || []).filter((x) => x && x.kind === "custom" && x.brief);
     all.push(...g);
-    if (g.length < need) short.push(`${b.id} is a source clip of about ${sec}s and needs ${need} half-screen scene${need > 1 ? "s" : ""} beside it ("kind": "scene", "half": true, see BESIDE A LONG CLIP); you gave ${g.length}`);
+    if (g.length < need) short.push(`${b.id} is a source clip of about ${sec}s and needs ${need} half-screen custom animation${need > 1 ? "s" : ""} beside it ("kind": "custom", "half": true, see BESIDE A LONG CLIP); you gave ${g.length}`);
   });
   targets.forEach((t) => {
     const g = ((byId[t.id] || {}).graphics || []).filter((x) => x && x.kind);
     all.push(...g);
     if (g.length < t.need) short.push(`${t.id} (about ${t.seconds}s of narration) needs ${t.need} animation${t.need > 1 ? "s" : ""}; you gave ${g.length}`);
   });
-  const scenes = all.filter((g) => (g.kind === "scene" && Array.isArray(g.elements) && g.elements.length >= 2) || (g.kind === "custom" && g.brief)).length;
-  const needScenes = Math.ceil((all.length || 1) * 0.6);
+  // every animation is custom, with a brief
+  const scenes = all.filter((g) => g.kind === "custom" && g.brief).length;
+  const needScenes = all.length;
   const vague = [];
   all.forEach((g) => { const v = vagueValues(g); if (v.length) vague.push({ what: g.title || g.kicker || g.kind, values: v }); });
   const repeats = [];
-  for (let i = 1; i < all.length; i++) if (all[i].kind !== "scene" && all[i].kind === all[i - 1].kind) repeats.push(`${all[i - 1].kind} twice in a row`);
+  for (let i = 1; i < all.length; i++) if (all[i].map && all[i - 1].map) repeats.push("two maps in a row");
   return { byId, short, scenes, needScenes, gaps, vague, total: all.length, ok: !short.length && scenes >= needScenes && !gaps.length && !vague.length, repeats };
+}
+
+// A ready-made graphic turned into a brief for the custom designer, keeping
+// every fact it held. Maps keep their places and regions as real geography.
+function toCustom(g) {
+  if (!g || !g.kind) return null;
+  const facts = [];
+  const walk = (v, k) => {
+    if (v == null || ["kind", "covers", "box", "enter", "color", "size", "align", "glows", "half", "id", "at", "found"].includes(k)) return;
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, k));
+    if (typeof v === "object") return Object.entries(v).forEach(([kk, x]) => walk(x, kk));
+    const t = String(v).trim();
+    if (t && t.length < 200 && !facts.includes(t)) facts.push(t);
+  };
+  walk(g);
+  const what = { map: "a map", number: "a figure", bars: "a comparison of amounts", timeline: "a sequence of dates", card: "a key fact", scene: "a designed frame" }[g.kind] || "an animation";
+  const out = {
+    kind: "custom", covers: g.covers || "", title: g.title || g.kicker || g.label || what, half: g.half || undefined,
+    brief: `Design ${what} for this moment as a picture, not a slide: ${g.title || g.kicker || g.label || ""}. Make its one point land visually, using these facts.`,
+    facts: facts.slice(0, 20), source: g.source || "",
+  };
+  if (g.kind === "map") {
+    out.map = {
+      places: (g.points || []).filter(Boolean).map((p) => ({ name: p.name, place: p.place || p.name, lat: p.lat ?? null, lon: p.lon ?? null })),
+      regions: g.highlight || [], streets: g.region === "city",
+    };
+    out.brief = `A map: ${g.title || "where this happened"}. Show the places on the real map and make clear why they matter here.`;
+  }
+  return out;
 }
 
 // The second step: plan shots and animations for the finished script.
@@ -1749,7 +1722,7 @@ THE SCRIPT, IN ORDER (voice-over blocks carry the ids you answer for):
 
 ${script}
 
-HOW MANY: ${total} animations in all — at least the number given for each block. At least three in five of them are scenes you design (two or more elements each) or custom animations. Any place the narration names goes on a map the first time it matters.
+HOW MANY: ${total} animations in all — at least the number given for each block. Every one is a custom animation with a brief. Any place the narration names goes on a map (a custom animation with "map") the first time it matters.
 
 THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
 ${String(transcript || "").slice(0, 60000)}`;
@@ -1761,8 +1734,8 @@ ${String(transcript || "").slice(0, 60000)}`;
     // One round of corrections, naming exactly what is missing.
     const fix = [
       ...check.short.map((x) => `- ${x}.`),
-      check.scenes < check.needScenes ? `- Only ${check.scenes} of your ${check.total} animations are designed scenes with two or more elements; at least ${check.needScenes} must be. Turn ready-made layouts into scenes composed for their moment.` : null,
-      ...check.repeats.slice(0, 3).map((x) => `- Avoid the same layout ${x}.`),
+      check.scenes < check.needScenes ? `- ${check.needScenes - check.scenes} of your ${check.total} animations are not custom animations with a brief. Every animation is "kind": "custom", with "brief" and "facts" (and "map" when it shows geography); there are no templates.` : null,
+      ...check.repeats.slice(0, 3).map((x) => `- Avoid ${x}: vary the ideas.`),
       ...check.vague.map((v) => `- "${v.what}" shows vague values instead of facts: ${v.values.map((x) => `"${x}"`).join(", ")}. Replace each with the specific fact (the date and time, the number and ages, the name and title, the place) from the transcript or a search, or drop that row or element. Never a general word where a fact should be.`),
       ...check.gaps.map((g) => `- ${g.id}: nothing on screen for ${g.sentences.map((x) => `"${x}"`).join(" ")} — give each a shot (with "show", and "from" or "find" searches and any "links") or an animation, its "covers" copied exactly.`),
     ].filter(Boolean).join("\n");
@@ -1977,9 +1950,11 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
         // Custom animations: designed and checked now, a few at a time, so
         // they're ready when the package opens. One that fails keeps a note
         // and can be designed again from its card.
+        // no templates: anything the planner still wrote as a ready-made kind becomes a custom brief
+        Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.map((g) => (g && g.kind !== "custom" ? toCustom(g) : g)).filter(Boolean); });
         const clipIds = new Set(vo.blocks.filter((b) => b.type === "clip").map((b) => b.id));
         Object.entries(vis.byId).forEach(([id, b]) => { if (clipIds.has(id)) (b.graphics || []).forEach((g) => { if (g) g.half = true; }); });
-        const customs = Object.values(vis.byId).flatMap((b) => (Array.isArray(b.graphics) ? b.graphics : [])).filter((g) => g && g.kind === "custom" && g.brief).slice(0, 6);
+        const customs = Object.values(vis.byId).flatMap((b) => (Array.isArray(b.graphics) ? b.graphics : [])).filter((g) => g && g.kind === "custom" && g.brief);
         customs.forEach((g) => { g._dur = Math.max(5, Math.min(20, Math.round(wordsIn(g.covers) / 2.5) || 8)); });
         if (customs.length) {
           const { designAll } = await import("./bespoke/designer");

@@ -244,6 +244,10 @@ function makeKit() {
     // the standard finish for every frame: vignette, grain and the quill
     finish(ctx, t, o = {}) {
       if (o.source) kit.source(ctx, t, o.source, o.sourceX);
+      if (kit.geo && kit.geo.usedBase && kit.geo.credit) {
+        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.font = kit.font(400, 20); ctx.fillStyle = C.faint; ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
+        ctx.fillText(kit.geo.credit, W - 200, H - 34); ctx.restore();
+      }
       kit.vignette(ctx, o.vignette == null ? 0.45 : o.vignette);
       kit.grain(ctx, t, o.grain == null ? 1 : o.grain);
       kit.mark(ctx);
@@ -253,6 +257,51 @@ function makeKit() {
 }
 
 let draw = null, canvas = null, ctx = null;
+
+// kit.geo: the real map the app prepared for this animation (see geo.js).
+// Everything is in frame pixels; the base image fills the frame.
+function makeGeo(g) {
+  const none = { ready: false, places: [], regions: [], base() {}, place: () => null, project: () => [W / 2, H / 2], region() {}, zoom() {}, credit: "" };
+  if (!g || !g.view) return none;
+  const my = (lat) => Math.log(Math.tan(Math.PI / 4 + (Math.max(-85, Math.min(85, lat)) * Math.PI) / 360));
+  const y0 = my(g.view.north), y1 = my(g.view.south);
+  const project = (lon, lat) => [((lon - g.view.west) / (g.view.east - g.view.west)) * W, ((my(lat) - y0) / (y1 - y0)) * H];
+  const places = (g.places || []).filter((p) => p.x !== null).map((p) => ({ name: p.name, x: p.x, y: p.y, lat: p.lat, lon: p.lon }));
+  const geo = {
+    ready: true, places, credit: g.credit || "", usedBase: false,
+    regions: (g.regions || []).map((r) => r.name),
+    // the map itself, full frame; dim it with alpha when it should sit back
+    base(ctx, o = {}) {
+      if (!g.base) return;
+      geo.usedBase = true;
+      ctx.save(); ctx.globalAlpha *= o.alpha == null ? 1 : o.alpha; ctx.drawImage(g.base, 0, 0, W, H); ctx.restore();
+    },
+    project,
+    place(name) {
+      const n = String(name || "").toLowerCase();
+      return places.find((p) => p.name.toLowerCase() === n) || places.find((p) => p.name.toLowerCase().includes(n) || n.includes(p.name.toLowerCase())) || null;
+    },
+    // a real outline (a state or a country), filled and/or stroked; progress draws the stroke on
+    region(ctx, name, o = {}) {
+      const r = (g.regions || []).find((x) => x.name.toLowerCase() === String(name || "").toLowerCase()) || (g.regions || [])[0];
+      if (!r) return;
+      ctx.save();
+      ctx.beginPath();
+      r.rings.forEach((ring) => ring.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))));
+      if (o.fill) { ctx.globalAlpha *= o.fillAlpha == null ? 0.35 : o.fillAlpha; ctx.fillStyle = o.fill; ctx.fill("evenodd"); ctx.globalAlpha = 1; }
+      if (o.stroke !== false) {
+        const p = o.progress == null ? 1 : clamp(o.progress);
+        ctx.strokeStyle = o.stroke || C.white; ctx.lineWidth = o.width || 3; ctx.lineJoin = "round";
+        if (p < 1) { const len = 6000; ctx.setLineDash([len * p, len]); }
+        ctx.stroke();
+      }
+      ctx.restore();
+    },
+    // push in on a point: call inside ctx.save()/restore(), then draw the map and what sits on it
+    zoom(ctx, x, y, scale) { ctx.translate(x, y); ctx.scale(scale, scale); ctx.translate(-x, -y); },
+  };
+  return geo;
+}
 
 // TEXT ALWAYS ON TOP. While a frame draws, every fillText/strokeText (except
 // faint background type) is held
@@ -326,6 +375,7 @@ self.onmessage = async (e) => {
       ctx = canvas.getContext("2d");
       hookText(ctx);
       const kit = makeKit();
+      kit.geo = makeGeo(m.data && m.data.geo);
       // eslint-disable-next-line no-new-func
       const factory = new Function("kit", "data", `"use strict";\n${m.code}`);
       const out = factory(kit, m.data || {});

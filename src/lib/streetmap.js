@@ -14,14 +14,14 @@ const C = {
   rail: "#2B2A3A", subway: "#3F6BFF", label: "#8E8794", labelHalo: "#0F0D11", place: "#B9B2BE",
 };
 
-function style() {
+function style(labels = true) {
   const road = (id, classes, color, widths, extra = {}) => ({
     id, type: "line", source: "omt", "source-layer": "transportation",
     filter: ["in", ["get", "class"], ["literal", classes]],
     layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": color, "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 10, widths[0], 14, widths[1], 17, widths[2]], ...extra },
   });
-  return {
+  const out = {
     version: 8,
     glyphs: GLYPHS,
     sources: { omt: { type: "vector", url: SOURCE } },
@@ -61,6 +61,9 @@ function style() {
         paint: { "text-color": C.place, "text-halo-color": C.labelHalo, "text-halo-width": 1.5, "text-opacity": 0.75 } },
     ],
   };
+  // without labels: only the map itself, for designs that set their own type
+  if (!labels) out.layers = out.layers.filter((l) => l.type !== "symbol");
+  return out;
 }
 
 // MapLibre does its tile work in a separate worker file; ship it as an asset
@@ -77,7 +80,7 @@ const lib = () => (libLoading = libLoading || import("maplibre-gl").then((m) => 
 // Render the map for these places into an image the size of the frame (or of
 // a scene's box), with the places inside `pad`. Resolves to
 // { img, project(lon, lat) -> [x, y] } in that image's pixels, or null.
-export async function renderStreetMap({ points = [], width, height, pad, zoom, bounds, maxZoom = 15.5, geoms = [], also = [], ladderFrom = null }) {
+export async function renderStreetMap({ points = [], width, height, pad, zoom, bounds, maxZoom = 15.5, geoms = [], also = [], ladderFrom = null, labels = true }) {
   const maplibregl = await lib();
   const div = document.createElement("div");
   Object.assign(div.style, { position: "fixed", left: "-20000px", top: "0", width: `${width}px`, height: `${height}px`, pointerEvents: "none" });
@@ -85,7 +88,7 @@ export async function renderStreetMap({ points = [], width, height, pad, zoom, b
   const lons = points.map((p) => p.lon), lats = points.map((p) => p.lat);
   if (!lons.length && bounds) { lons.push((bounds[0][0] + bounds[1][0]) / 2); lats.push((bounds[0][1] + bounds[1][1]) / 2); }
   const map = new maplibregl.Map({
-    container: div, style: style(), interactive: false, attributionControl: false,
+    container: div, style: style(labels), interactive: false, attributionControl: false,
     preserveDrawingBuffer: true, fadeDuration: 0, pixelRatio: 1,
     center: [lons.reduce((a, b) => a + b, 0) / lons.length, lats.reduce((a, b) => a + b, 0) / lats.length],
     zoom: zoom || 14,
@@ -112,6 +115,9 @@ export async function renderStreetMap({ points = [], width, height, pad, zoom, b
       return polys.flatMap((poly) => poly.map((ring) => ring.map(([lo, la]) => project(lo, la))));
     });
     const alsoProj = also.map(([lo, la]) => project(lo, la));
+    // the image's geographic edges (Web Mercator, no rotation), so any point can be placed on it later
+    const nw = map.unproject([0, 0]), se = map.unproject([width, height]);
+    const view = { west: nw.lng, north: nw.lat, east: se.lng, south: se.lat };
     // the zoom ladder: the same spot at wider zooms, for a fall from country to street
     const ladder = [];
     const zEnd = map.getZoom();
@@ -125,7 +131,7 @@ export async function renderStreetMap({ points = [], width, height, pad, zoom, b
         ladder.push({ z, img: im });
       }
     }
-    return { img, proj, rings, alsoProj, zoom: zEnd, ladder };
+    return { img, proj, rings, alsoProj, zoom: zEnd, ladder, view };
   } finally {
     map.remove(); div.remove();
   }
