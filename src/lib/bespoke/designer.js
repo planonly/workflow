@@ -39,6 +39,7 @@ FACTS
 
 HOW TO WRITE IT
   - Write the BODY of a function that receives (kit, data). Prepare everything once at the top (geometry, positions, random values via kit.rand), then return { seconds, draw }, where draw(ctx, t, dur) draws the whole frame for time t (seconds) from scratch. The frame must depend only on t — no state carried between calls, no Math.random, no Date.
+  - Timing: every element is in place by about 70% of seconds. The rest is the payoff: the finished picture stays up and readable, with only slow, quiet life (a gentle drift, a soft pulse on the key figure). Nothing new enters in the last 30%, and nothing exits or fades out at the end. The export adds a 2-second hold on the final frame after that.
   - Start every frame with kit.background(ctx) and end with kit.finish(ctx, t, { source }). Use ctx.save()/ctx.restore() around transforms and alpha.
   - Only the canvas 2D API and the kit. No DOM, no network, no images except kit icons, no async, no ctx.filter, no shadowBlur over large areas. It must draw a frame in under about 25 ms: keep it to a few thousand shapes per frame at most.
   - Plain modern JavaScript, under about 250 lines, readable.

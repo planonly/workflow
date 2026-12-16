@@ -210,6 +210,12 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
               {vo.story.arc.map((b, i) => <li key={i} className="text-[13px] leading-relaxed">{b}</li>)}
             </ol>
           )}
+          {Array.isArray(vo.flaws) && vo.flaws.length > 0 && (
+            <div style={{ color: COLORS.orange }} className="text-xs leading-relaxed flex flex-col gap-0.5" data-testid="vo-flaws">
+              <span className="font-bold">Still needs a human pass:</span>
+              {vo.flaws.slice(0, 6).map((f, i) => <span key={i}>“{f.line}” — {f.why}</span>)}
+            </div>
+          )}
           {vo.retention && vo.retention.verdict && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed"><span className="font-bold">Retention check:</span> {vo.retention.verdict}{vo.retention.rewrote && vo.retention.rewrote.length ? ` · ${vo.retention.rewrote.length} block${vo.retention.rewrote.length > 1 ? "s" : ""} rewritten to hold viewers` : ""}</span>}
         </div>
       )}

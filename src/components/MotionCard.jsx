@@ -61,8 +61,8 @@ function StockCard({ g }) {
     let raf, t0 = performance.now();
     const tick = () => {
       const t = (performance.now() - t0) / 1000;
-      if (t >= dur) { setPlaying(false); return; }
-      draw(t); raf = requestAnimationFrame(tick);
+      if (t >= dur + motion.HOLD) { setPlaying(false); return; }
+      draw(Math.min(t, dur - 0.01)); raf = requestAnimationFrame(tick);
     };
     tick();
     return () => cancelAnimationFrame(raf);
@@ -100,7 +100,7 @@ function StockCard({ g }) {
       <div className="flex-1 min-w-[220px] flex flex-col gap-2">
         <span style={{ color: GFX.text }} className="text-sm font-bold">{gfxName(g)}</span>
         {g.covers && <span style={{ color: "#C9CED8" }} className="text-[13px] leading-relaxed">Plays over: "{g.covers}"</span>}
-        <span style={{ color: COLORS.textMuted }} className="text-xs">Sits at {clock(g.at)} on your timeline · {len(dur)}{g.found === false ? " · line not found in the script, so it's placed at the start of the block" : ""}</span>
+        <span style={{ color: COLORS.textMuted }} className="text-xs">Sits at {clock(g.at)} on your timeline · {len(dur)} + 2s hold at the end{g.found === false ? " · line not found in the script, so it's placed at the start of the block" : ""}</span>
         {g.source && <span style={{ color: COLORS.textMuted }} className="text-xs">Figures from: {g.source}</span>}
         {estimated.length > 0 && <span style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid={`gfx-estimated-${g.id}`}>Placed from Clip Studio's estimate, not looked up: {estimated.join(", ")}. Check the pin before using it.</span>}
         {missing.length > 0 && <span style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid={`gfx-missing-${g.id}`}>Not on the map: {missing.join(", ")}. Check the name, or make this one by hand.</span>}

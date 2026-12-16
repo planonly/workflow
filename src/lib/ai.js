@@ -1638,7 +1638,17 @@ It is not a briefing, a report or a set of slides. A viewer can leave at any sec
   E. CLIPS ARE BEATS. Set each one up so the viewer wants to hear it (what to listen for, why it matters), let it land, then move on with what it means. Never introduce a clip by summarising it, and never repeat what it just said.
   F. CUT EVERYTHING THAT DOESN'T PULL. No recaps, no restating, no background the viewer doesn't need yet, no list of facts with nothing at stake. Background comes in the moment it explains something, a sentence at a time.
   G. END STRONG. The last block lands the payoff: the answer to the video's question, what happens next and when, or the line that sums up what it means — then stops. No "in conclusion", no summary of what was just said.
-  The journalism rules still hold, all of them: every stake, open question and turn must be real and in the source; no invented suspense, no teasing something the video never delivers, no taking sides, every claim attributed.
+  The journalism rules still hold: every stake, open question and turn must be real and in the source; no invented suspense, no teasing something the video never delivers, no taking sides, disputed claims attributed.
+
+WHY THESE SCRIPTS FAIL, AND WHAT TO DO INSTEAD
+A news bulletin is built as an inverted pyramid: who, what, where, who responded, what it means, all in the first lines, so a listener can stop at any point and still have the story. A YouTube video is the opposite. The viewer stays only while there is something they don't know yet and want to. So:
+  - Plan what the viewer knows at each moment. For every voice-over block, "learns" is the one new thing they find out there, and "open" is the question they are still carrying when it ends. There is always an open question until the payoff. The answer to the video's main question lands in one block — the payoff — and every block before it moves toward it.
+  - Narration exists to move the viewer from one beat to the next, not to restate who just spoke, credit every fact, or announce the next section. If a sentence does none of these — tell a new fact, raise the stakes, open or sharpen a question, set up a clip — cut it.
+  - Write like a person telling a gripping true story to a friend, with a newsroom's accuracy. Concrete pictures ("soaked in oil", "washing up on the beach"), plain words, a turn of tension at the end of each block.
+Example of the failure. The cold open is a vet describing what oil does to a seabird; the source says hundreds of oiled birds are turning up in California, the state activated its oiled wildlife network, and experts trace the oil to a ship that sank in 1953.
+  BULLETIN (wrong): "That was Dr. Jamie Sherman, wildlife veterinarian with the Oiled Wildlife Care Network, on what oil does to a seabird. Right now, hundreds of them are turning up along the California coast, covered in it. NBC News reports that the state has activated its oiled wildlife care network, and rescuers are working to save the birds. So where is all this oil coming from? According to experts, the answer is a ship that went down in 1953. First, what rescuers see on the birds when they arrive." — it re-introduces the speaker the nameplate already named, credits the outlet before the fact, says something every viewer assumed, answers its own question in the next breath, and announces the next section like an agenda. The whole story is spent in twenty seconds.
+  STORY (right): "Hundreds of seabirds are washing up along the California coast, soaked in oil. The state has called in its emergency wildlife teams. And at first, nobody could say where the oil was coming from." — the viewer now wants two things: what's happening to the birds, and where the oil is from. The video pays off the first with the rescuers' clip and holds the second — the 1953 wreck — for the payoff.
+  (It uses only facts in the source. Never add a fact to sharpen a hook.)
 
 LENGTH
 As long as the story genuinely needs — no padding, no artificial brevity. Every block has to earn its place in the arc: a voice-over that repeats what the next clip says, or a clip that adds nothing the narration hasn't covered, is cut. A thin source makes a short video; a rich one makes a longer one.
@@ -1653,9 +1663,9 @@ This matters for the channel's standing on YouTube, which penalises re-uploaded 
 
 WRITING THE VOICE-OVER
   - Written for the ear and for a text-to-speech voice: short sentences, plain spoken English, one idea per sentence. Write titles and words in full ("Senator", "Department of Homeland Security", "percent") — no abbreviations, symbols, brackets, emoji, stage directions or notes to the editor inside the text. Numbers as a newsreader would say them.
-  - Full name and role on first mention; surname after that.
-  - Describe and explain. Attribute every claim to whoever made it ("she said", "according to the department"). Facts the original outlet's own reporting established are attributed to that reporting, never presented as the channel's own discovery. Do not characterise motives, predict consequences, or take sides — the same rules as everywhere else.
-  - Each voice-over block that leads into a clip ends with a line that hands into it, so the cut feels natural.
+  - People: anyone who speaks in a clip is named by their nameplate on screen, so the narration doesn't introduce them with full name and title, and never re-introduces them after the clip. Name a person in narration only when the story needs the name, and keep it short ("the vet treating them"; "Sherman"). People who don't appear on camera: name and role once, briefly, when they first matter.
+  - Attribution is for claims that are disputed, opinions, allegations, estimates and anything only one side says ("police say", "the company denies it"). Put it short and after the fact, never as the opening of a sentence ("…, NBC News reports" — not "NBC News reports that…"). The original outlet's reporting is credited where it first carries the story, once, not sentence by sentence. Do not characterise motives, predict consequences, or take sides.
+  - Into a clip: the line before it makes the viewer want to hear it — a stake, a question, a tension the clip answers. Not a label of what's coming ("First, what rescuers see…"), and never a summary of it.
   - Never invent a quote, figure, date or event.
   - The source is the story. Search to confirm names, titles, dates and facts the source mentions, not to bring in new developments or other outlets' reporting that the source does not cover. If the source gets something wrong, say so in "caution"; do not rebuild the story around other reporting.
   - No requests to like, subscribe or comment.
@@ -1678,10 +1688,10 @@ Return ONLY this JSON object. Begin your reply with { and end it with }. No code
   "caution": "short: one to three sentences on anything unverified, any speaker label you could not confirm, any rule you could not meet — empty string if nothing",
   "voiceover": {
     "angle": "one line: the story this video tells",
-    "story": { "question": "the one question the video answers", "promise": "what the viewer will know by the end", "arc": ["hook: …", "stakes: …", "…", "payoff: …"] },
+    "story": { "question": "the one question the video answers", "promise": "what the viewer will know by the end", "arc": ["hook: …", "stakes: …", "…", "payoff: …"], "payoff": "the answer to the question, and which beat reveals it" },
     "coldOpen": { "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: why this opens the video" },
     "blocks": [
-      { "type": "vo", "label": "its beat in the arc, a few words", "keeps": "what holds the viewer through it, a few words", "text": "the narration, exactly as it should be read" },
+      { "type": "vo", "label": "its beat in the arc, a few words", "learns": "the one new thing the viewer finds out here", "open": "the question they still carry when it ends (empty only for the last block)", "keeps": "what holds the viewer through it, a few words", "text": "the narration, exactly as it should be read" },
       { "type": "clip", "label": "a few words naming this clip", "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: what it shows" }
     ],
     "otherClips": [ { "what": "what it is and why it helps", "search": "where or how to find it" } ]
@@ -1839,7 +1849,16 @@ Find every place a viewer would click away, and fix the narration there:
   - a question opened and never answered; a payoff that never comes; an ending that recaps instead of landing
   - more than a minute without a new development, detail or question to pull the viewer forward
 
-Rewrite only the narration that has these problems, and only as much as it needs. Keep every fact exactly as the script and transcript state it — no new facts, figures, names or claims, no invented suspense, no teasing anything the video doesn't deliver, no taking sides, every claim still attributed. Keep the plain spoken style for a text-to-speech voice: short sentences, words in full, numbers as a newsreader says them, no stage directions. Keep each block's length within about a fifth of the original unless cutting padding. Leave clips exactly as they are; if a clip drags, say so in its note.
+And these, which are never acceptable — fix every one you find:
+  - a block that re-introduces the speaker of the clip just played ("That was Dr. …, … on …") — the nameplate names them; cut it and go straight to what the clip means
+  - the video's central question answered before the payoff, or any question answered in the very next sentence — take the answer out and put it in the later block where the story reveals it (you may rewrite that later block too)
+  - signposting ("First, …", "Let's look at…", "Here's what we know", "Now, …")
+  - sentences that lead with the outlet ("NBC News reports that …") — lead with the fact, short attribution after
+  - sentences with no stakes ("rescuers are working to save the birds")
+  - a first narration block that doesn't end on the video's open question
+If the request lists LINES THAT MUST BE FIXED, every one of them must be gone from your rewrites.
+
+Rewrite only the narration that has these problems, and only as much as it needs. Keep every fact exactly as the script and transcript state it — no new facts, figures, names or claims, no invented suspense, no teasing anything the video doesn't deliver, no taking sides, every claim still attributed. Keep the plain spoken style for a text-to-speech voice: short sentences, words in full, numbers as a newsreader says them, no stage directions. Rewrite a block as much as it needs — a weak opening block may need a full rewrite. Leave clips exactly as they are; if a clip drags, say so in its note.
 
 Return ONLY JSON:
 { "verdict": "one or two sentences: how well this holds a viewer now, and the biggest risk left",
@@ -1847,7 +1866,80 @@ Return ONLY JSON:
   "rewrites": [ { "id": "a voice-over block id", "text": "the new narration, in full" } ] }
 "map" covers every block in order. "rewrites" holds only the blocks you changed; [] if none needed.`;
 
-async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal }) {
+// The writer: the narration rewritten as one story by a pass that does only
+// that. The first pass chooses the story, the clips and the order while
+// juggling every other field; its narration reads like a bulletin. This pass
+// gets the plan and the clips, fixed, and writes every line of narration.
+const WRITER_RULES = `You are the scriptwriter for a YouTube news channel, writing the narration a synthetic voice will read between source clips. The editor has already chosen the story, the clips and their order. Your job is the words between them, and you rewrite every one of them.
+
+THE DIFFERENCE BETWEEN A BULLETIN AND A VIDEO
+A bulletin puts the whole story in its first lines. A video keeps the viewer by always leaving them something they want to know next. You are writing a video:
+  - Each narration block has a plan: what the viewer learns there, and the question they still carry at its end. Deliver exactly that. Don't spend a later beat's information early, and don't answer the video's main question before the payoff block.
+  - The first narration, straight after the cold open, says what is happening in concrete, visual words, why it matters now, and leaves the video's question open in the viewer's mind. A few sentences.
+  - Each block ends leaning forward: into a clip the viewer now wants to hear, or into the next fact. The line before a clip gives a reason to listen (a stake, a tension), never a label of what's coming ("First, what rescuers see…") and never a summary of it.
+  - After a clip, go straight to what it means or what happens next. Never re-introduce who just spoke: their nameplate is on screen. Never repeat what they said.
+  - People who speak in clips are not introduced with full name and title in narration; a short reference is enough when one is needed ("the vet treating them"). People who never appear on camera get name and role once, briefly.
+  - Attribution only where it's needed — disputed claims, allegations, estimates, opinions, one side's account — short and after the fact ("…, police say"). Credit the original outlet once where its reporting first carries the story. Never open a sentence with "NBC News reports that".
+  - Every sentence earns its place: a new fact, a sharper stake, a question opened or sharpened, or a setup for a clip. Cut the obvious ("rescuers are working to save the birds"), the recaps and the signposts ("Here's what we know", "Let's look at", "Now,").
+  - The last block lands the payoff and what it means or what comes next, then stops. No summary, no "stay tuned", no requests to like or subscribe.
+
+STRICT
+  - Only facts in the plan, the clips and the transcript. No new names, numbers, dates, causes or claims; never add a fact to make a hook. No invented suspense: every open question is real and the video answers it.
+  - No taking sides, no characterising motives, no predictions.
+  - Written for the ear: short sentences, plain spoken English, words in full ("percent", "Senator"), numbers as a newsreader says them, no abbreviations, symbols, brackets or stage directions.
+  - Keep each block roughly the length the plan implies; cut padding freely, but don't drop a fact the story needs.
+
+Return ONLY JSON: { "blocks": [ { "id": "the block id", "text": "the narration, in full" } ] } — one entry for every narration block, in order.`;
+
+async function writeNarration({ vo, transcript, apiKey, model, onStatus, signal }) {
+  const parts = [];
+  if (vo.coldOpen && (vo.coldOpen.quote || vo.coldOpen.startsWith)) parts.push(`COLD OPEN (source clip) — ${vo.coldOpen.speaker || ""}: "${vo.coldOpen.quote || vo.coldOpen.startsWith}"`);
+  vo.blocks.forEach((b) => parts.push(b.type === "vo"
+    ? `[${b.id}] NARRATION — beat: ${b.label || ""}\n  learns: ${b.learns || "(not planned)"}\n  open at the end: ${b.open || "(none — closing block)"}\n  first draft (for its facts only; rewrite it): ${b.text}`
+    : `[${b.id}] SOURCE CLIP — ${b.speaker || ""}: "${b.quote || b.startsWith || ""}"`));
+  const st = vo.story || {};
+  const plan = `THE STORY\nAngle: ${vo.angle || ""}\nQuestion: ${st.question || ""}\nPromise: ${st.promise || ""}\nPayoff: ${st.payoff || ""}\nArc: ${(st.arc || []).join(" → ")}`;
+  onStatus && onStatus({ phase: "writing", field: "Writing the narration as one story…", labels: [] });
+  const { parsed } = await streamAndParse({
+    system: WRITER_RULES,
+    messages: [{ role: "user", content: `${plan}\n\nTHE VIDEO, IN ORDER:\n\n${parts.join("\n\n")}\n\nTHE SOURCE TRANSCRIPT (for facts only):\n${String(transcript || "").slice(0, 40000)}` }],
+    model, apiKey, maxTokens: 16000, maxSearches: 0, signal,
+  });
+  return parsed && Array.isArray(parsed.blocks) ? parsed.blocks : null;
+}
+
+// Mechanical checks for the narration failures that keep coming back. Each
+// finding names the block and the sentence, and goes to the review as a must-fix.
+const sentencesIn = (t) => String(t || "").match(/[^.!?]+[.!?]+["”’]?|[^.!?]+$/g)?.map((x) => x.trim()).filter(Boolean) || [];
+export function narrationFlaws(vo) {
+  const out = [];
+  const blocks = (vo && vo.blocks) || [];
+  const firstVo = blocks.find((b) => b.type === "vo");
+  blocks.forEach((b, i) => {
+    if (b.type !== "vo") return;
+    const ss = sentencesIn(b.text);
+    const prev = blocks[i - 1];
+    const afterClip = (prev && prev.type === "clip") || (i === 0 && vo.coldOpen && (vo.coldOpen.quote || vo.coldOpen.startsWith));
+    if (afterClip && ss[0] && /^(that was|that's|that is|those were|you just heard|you heard|we just heard|there,?\s)/i.test(ss[0]))
+      out.push({ id: b.id, line: ss[0], why: "re-introduces the speaker of the clip that just played — the nameplate already names them" });
+    ss.forEach((x, k) => {
+      if (/^(first|second|next|now|so first)\s*,/i.test(x) || /\b(let'?s (take a )?(look|start|begin|turn|dig)|here'?s what we know|in this video|before we get to)\b/i.test(x))
+        out.push({ id: b.id, line: x, why: "signposting — just tell the next thing" });
+      if (/^(according to\s+)?(nbc|cbs|abc|cnn|fox|msnbc|reuters|the associated press|ap|bbc|the new york times|the washington post|[A-Z][\w.]*(\s[A-Z][\w.]*)?\s(news|times|post|journal))\b[^.?!]{0,30}\b(reports?|reported|says|said|confirmed|learned)\s+that\b/i.test(x))
+        out.push({ id: b.id, line: x, why: "leads with the outlet — lead with the fact, short attribution after" });
+      if (/\?\s*$/.test(x) && ss[k + 1] && /\b(the answer|it turns out|turns out|the source (is|was)|the culprit)\b/i.test(ss[k + 1]))
+        out.push({ id: b.id, line: `${x} ${ss[k + 1]}`, why: "asks a question and answers it in the next sentence — hold the answer for the payoff" });
+    });
+    if (b === firstVo && ss.length && !/\?\s*["”’]?$/.test(ss[ss.length - 1]) && !ss.some((x) => /\?\s*["”’]?$/.test(x)))
+      out.push({ id: b.id, line: ss[ss.length - 1], why: "the first narration never opens the video's question" });
+    if (b === firstVo && /\b(the answer is|the answer:|it turns out)\b/i.test(b.text))
+      out.push({ id: b.id, line: ss.find((x) => /\b(the answer|it turns out)\b/i.test(x)) || "", why: "gives away the video's answer in the first narration" });
+  });
+  return out;
+}
+const flawText = (flaws) => flaws.map((f) => `[${f.id}] "${f.line}" — ${f.why}`).join("\n");
+
+async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal, mustFix = [] }) {
   const parts = [];
   if (vo.coldOpen && (vo.coldOpen.quote || vo.coldOpen.startsWith)) parts.push(`[open] COLD OPEN — ${vo.coldOpen.speaker || ""}: "${vo.coldOpen.quote || vo.coldOpen.startsWith}"`);
   vo.blocks.forEach((b) => parts.push(b.type === "vo"
@@ -1857,7 +1949,7 @@ async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal
   onStatus && onStatus({ phase: "writing", field: "Reading it as a viewer would…", labels: [] });
   const { parsed } = await streamAndParse({
     system: RETENTION_RULES,
-    messages: [{ role: "user", content: `${story}THE SCRIPT, IN ORDER:\n\n${parts.join("\n\n")}\n\nTHE SOURCE TRANSCRIPT (for facts only):\n${String(transcript || "").slice(0, 40000)}` }],
+    messages: [{ role: "user", content: `${story}THE SCRIPT, IN ORDER:\n\n${parts.join("\n\n")}${mustFix.length ? `\n\nLINES THAT MUST BE FIXED (each one breaks a hard rule):\n${flawText(mustFix)}` : ""}\n\nTHE SOURCE TRANSCRIPT (for facts only):\n${String(transcript || "").slice(0, 40000)}` }],
     model, apiKey, maxTokens: 16000, maxSearches: 0, signal,
   });
   return parsed && Array.isArray(parsed.map) ? parsed : null;
@@ -1876,14 +1968,39 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
     const videos = Array.isArray(parsed.videos) && parsed.videos.length ? [{ ...parsed.videos[0], shorts: [] }] : [{}];
     // The retention review: rewrite the stretches a viewer would leave on,
     // before anything is designed over them. If it fails, the script stands.
+    // The writer rewrites all the narration from the plan; if it fails, the
+    // first draft stands.
     try {
-      const rev = await reviewRetention({ vo, transcript, apiKey, model, onStatus, signal });
-      if (rev) {
+      const written = await writeNarration({ vo, transcript, apiKey, model, onStatus, signal });
+      if (written) {
+        const byId = {};
+        written.forEach((w) => { if (w && w.id && typeof w.text === "string" && wordsIn(w.text) >= 6) byId[w.id] = w.text.trim(); });
+        vo.blocks = vo.blocks.map((b) => (b.type === "vo" && byId[b.id] ? { ...b, draft: b.text, text: byId[b.id] } : b));
+      }
+    } catch (e) { if (e && (e.cancelled || e.name === "AbortError")) throw e; }
+    // Then the viewer's read; the mechanical checks run before and after it,
+    // and anything still broken gets one more, narrower pass.
+    try {
+      const rewrote = new Set();
+      const apply = (rev) => {
         const byId = {};
         (rev.rewrites || []).forEach((r) => { if (r && r.id && typeof r.text === "string" && r.text.trim()) byId[r.id] = r.text.trim(); });
-        vo.blocks = vo.blocks.map((b) => (b.type === "vo" && byId[b.id] && wordsIn(byId[b.id]) >= 8 ? { ...b, text: byId[b.id], reviewed: true } : b));
-        vo.retention = { verdict: String(rev.verdict || ""), map: (rev.map || []).filter((m) => m && m.id).map((m) => ({ id: String(m.id), hold: ["strong", "ok", "weak"].includes(m.hold) ? m.hold : "ok", note: String(m.note || "") })), rewrote: Object.keys(byId) };
+        vo.blocks = vo.blocks.map((b) => (b.type === "vo" && byId[b.id] && wordsIn(byId[b.id]) >= 8 ? (rewrote.add(b.id), { ...b, text: byId[b.id], reviewed: true }) : b));
+      };
+      const rev = await reviewRetention({ vo, transcript, apiKey, model, onStatus, signal, mustFix: narrationFlaws(vo) });
+      if (rev) {
+        apply(rev);
+        vo.retention = { verdict: String(rev.verdict || ""), map: (rev.map || []).filter((m) => m && m.id).map((m) => ({ id: String(m.id), hold: ["strong", "ok", "weak"].includes(m.hold) ? m.hold : "ok", note: String(m.note || "") })), rewrote: [] };
       }
+      const left = narrationFlaws(vo);
+      if (left.length) {
+        onStatus && onStatus({ phase: "writing", field: "Tightening the lines that still drag…", labels: [] });
+        const again = await reviewRetention({ vo, transcript, apiKey, model, onStatus: null, signal, mustFix: left });
+        if (again) apply(again);
+      }
+      if (vo.retention) vo.retention.rewrote = [...rewrote];
+      const still = narrationFlaws(vo);
+      if (still.length) vo.flaws = still;
     } catch (e) { if (e && (e.cancelled || e.name === "AbortError")) throw e; }
 
     // Second step: shots and animations for every sentence. If it fails, the

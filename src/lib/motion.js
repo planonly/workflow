@@ -2223,6 +2223,9 @@ export function drawFrame(ctx, spec, t, dur, prep) {
   ctx.restore();
 }
 
+// Every exported animation holds its finished frame this long after the last
+// move, so it never cuts out on the final keyframe.
+export const HOLD = 2;
 export const graphicSeconds = (g) => Math.max(4, Math.min(20, Math.round((g && g.seconds) || 6)));
 
 async function pickCodec() {
@@ -2275,7 +2278,9 @@ export async function renderVideo(spec, seconds, { onProgress, signal, assets } 
   const prep = await prepare(spec, assets);
   await brandReady();
   if (document.fonts && document.fonts.ready) await document.fonts.ready;
-  const made = await encodeVideo(seconds, (c, t) => drawFrame(c, spec, t, seconds, prep), { onProgress, signal });
+  const at = (t) => Math.min(t, seconds - 0.01);
+  const total = seconds + HOLD;
+  const made = await encodeVideo(total, (c, t) => drawFrame(c, spec, at(t), seconds, prep), { onProgress, signal });
   if (made) return made;
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;
@@ -2293,9 +2298,9 @@ export async function renderVideo(spec, seconds, { onProgress, signal, assets } 
   await new Promise((resolve) => {
     const tick = () => {
       const t = (performance.now() - t0) / 1000;
-      if ((signal && signal.aborted) || t >= seconds) { resolve(); return; }
-      drawFrame(ctx, spec, t, seconds, prep);
-      if (onProgress) onProgress(t / seconds);
+      if ((signal && signal.aborted) || t >= total) { resolve(); return; }
+      drawFrame(ctx, spec, at(t), seconds, prep);
+      if (onProgress) onProgress(t / total);
       requestAnimationFrame(tick);
     };
     tick();

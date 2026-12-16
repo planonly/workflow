@@ -20,6 +20,7 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
   const [ask, setAsk] = useState("");
   const [ready, setReady] = useState(false);
   const dur = Math.max(4, Math.min(20, Math.round(g.seconds || 8)));
+  const HOLD = 2; // the finished frame stays up this long after the last move
 
   useEffect(() => { const c = (saved && saved.code) || g.code || ""; if (c && c !== code) { setCode(c); setNote((saved && saved.note) || g.designNote || ""); } }, [saved, g]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -52,8 +53,8 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
     (async () => {
       while (!stop) {
         const t = (performance.now() - t0) / 1000;
-        if (t >= dur) break;
-        try { await paint(t); } catch (e) { break; }
+        if (t >= dur + HOLD) break;
+        try { await paint(Math.min(t, dur - 0.05)); } catch (e) { break; }
       }
       if (!stop) { setPlaying(false); paint(dur - 0.05).catch(() => {}); }
     })();
@@ -70,7 +71,7 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
       const [{ encodeVideo }, { createRunner }] = await Promise.all([import("../lib/motion"), import("../lib/bespoke/sandbox")]);
       const r = await createRunner(code, {}, { timeout: 15000 });
       try {
-        const made = await encodeVideo(dur, async (ctx, t) => { const b = await r.frame(t, dur); ctx.drawImage(b, 0, 0); b.close(); }, { onProgress: setProgress, signal: ac.signal });
+        const made = await encodeVideo(dur + HOLD, async (ctx, t) => { const b = await r.frame(Math.min(t, dur - 0.02), dur); ctx.drawImage(b, 0, 0); b.close(); }, { onProgress: setProgress, signal: ac.signal });
         if (!made) throw new Error("This browser can't make MP4 files. Use Chrome or Edge on a computer.");
         const url = URL.createObjectURL(made.blob);
         const a = document.createElement("a");
@@ -110,7 +111,7 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
         <span style={{ color: GFX.text }} className="text-sm font-bold">{g.half ? gfxName(g) : `Custom · ${g.title || "animation"}`}</span>
         {g.covers && <span style={{ color: "#C9CED8" }} className="text-[13px] leading-relaxed">Plays over: "{g.covers}"</span>}
         {g.brief && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">Brief: {g.brief}</span>}
-        <span style={{ color: COLORS.textMuted }} className="text-xs">Sits at {clock(g.at)} on your timeline · {len(dur)}</span>
+        <span style={{ color: COLORS.textMuted }} className="text-xs">Sits at {clock(g.at)} on your timeline · {len(dur)} + 2s hold at the end</span>
         {g.source && <span style={{ color: COLORS.textMuted }} className="text-xs">Facts from: {g.source}</span>}
         {note && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">{note}</span>}
         <div className="flex flex-wrap items-center gap-2 mt-auto">
