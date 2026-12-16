@@ -99,3 +99,44 @@ export function pickerGroups(tasks, { includeDone, profiles } = {}) {
 
   return { groups, labelled: groups.length > 1 || !!(includeDone && groups.some((g) => g.done)) };
 }
+
+// The smallest set of writes that turns one version of the task list into
+// another: [{ id, fields }]. Only order and assignee are compared.
+function diffOrder(before, after) {
+  const old = new Map(before.map((t) => [t.id, t]));
+  const writes = [];
+  after.forEach((t) => {
+    const o = old.get(t.id), fields = {};
+    if (o.order !== t.order) fields.order = t.order;
+    if (o.assignedToUid !== t.assignedToUid) fields.assignedToUid = t.assignedToUid;
+    if (Object.keys(fields).length) writes.push({ id: t.id, fields });
+  });
+  return writes;
+}
+
+// Several tasks to the end of one person's queue, in the order given. Each
+// move is planned on the result of the one before.
+export function planMoveMany(tasks, ids, targetUid) {
+  let work = (tasks || []).slice();
+  ids.forEach((id) => {
+    const w = new Map(planMove(work, id, targetUid, null).map((x) => [x.id, x.fields]));
+    if (w.size) work = work.map((t) => (w.has(t.id) ? { ...t, ...w.get(t.id) } : t));
+  });
+  return diffOrder(tasks || [], work);
+}
+
+// Several tasks to the top, each within its own person's queue, keeping the
+// order they already had among themselves. Finished tasks and tasks nobody is
+// assigned to have no place in a queue, so they are left alone.
+export function planTopMany(tasks, ids) {
+  const picked = new Set(ids);
+  const movable = (tasks || []).filter((t) => picked.has(t.id) && t.assignedToUid && t.status !== "done");
+  const writes = [];
+  new Set(movable.map((t) => t.assignedToUid)).forEach((u) => {
+    const q = queueFor(tasks, u);
+    const active = q.filter((t) => t.status !== "done");
+    const next = [...active.filter((t) => picked.has(t.id)), ...active.filter((t) => !picked.has(t.id)), ...q.filter((t) => t.status === "done")];
+    next.forEach((t, i) => { if (t.order !== i) writes.push({ id: t.id, fields: { order: i } }); });
+  });
+  return writes;
+}

@@ -16,12 +16,13 @@ const ImageIcon = (p) => (
 );
 
 import { downloadHls, saveBlob, isM3u8, isYouTube, isDownloadable, ytDlpCommand, parseClipTime, clockToSeconds, describeClip } from "../lib/hls";
-import { sortByOrder, queueFor as queueForTasks, activeQueueFor, rankOf as rankOfTask, planMove } from "../lib/taskOrder";
+import { sortByOrder, queueFor as queueForTasks, activeQueueFor, rankOf as rankOfTask, planMove, planMoveMany, planTopMany } from "../lib/taskOrder";
 import { dueInfo, eventLine, matchesSearch, taskActivity, workflowsForTask, shortDate } from "../lib/taskInfo";
 import { resolveTarget, countsForDay, evaluate } from "../lib/targets";
 import { useTodayKey } from "./TargetsWidget";
 import { buildTeamNow } from "./Dashboard";
 import { resizeImageFile } from "../lib/image";
+import { BulkBar, BulkNote, TaskCheck, countOf } from "./TaskBulk";
 
 const STATUS_TABS = [
   ["active", "Active"],
@@ -186,17 +187,7 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
   const skipTask = (id) => onUpdateTask(id, { skippedAt: new Date().toISOString(), skippedByUid: user.uid });
   const restoreTask = (id) => onUpdateTask(id, { skippedAt: null, skippedByUid: null });
   const applyMove = (taskId, targetUid, index) => planMove(tasks, taskId, targetUid, index).forEach((w) => onUpdateTask(w.id, w.fields));
-  // several tasks to the end of one queue, in order: each move is planned on
-  // the result of the one before, then the changes are written once
-  const applyMoveMany = (ids, targetUid) => {
-    let work = tasks.slice();
-    const out = {};
-    ids.forEach((id) => planMove(work, id, targetUid, null).forEach((w) => {
-      out[w.id] = { ...(out[w.id] || {}), ...w.fields };
-      work = work.map((t) => (t.id === w.id ? { ...t, ...w.fields } : t));
-    }));
-    Object.entries(out).forEach(([id, f]) => onUpdateTask(id, f));
-  };
+  const applyMoveMany = (ids, targetUid) => planMoveMany(tasks, ids, targetUid).forEach((w) => onUpdateTask(w.id, w.fields));
   const dropOn = (targetUid, beforeTask) => {
     const id = dragId;
     setDragId(null); setOverKey(null);
@@ -246,6 +237,95 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
     onCreate({ ...rest, title: `${task.title} (copy)` });
   };
 
+  // Selecting several tasks (supervisors only). Only tasks on screen under the
+  // current filters count as selected, so a hidden task is never changed.
+  const waiting = useMemo(() => (isSupervisor ? tasks.filter((t) => !t.assignedToUid && t.status !== "done"
+    && (channelFilter === "all" || t.channelId === channelFilter)
+    && (typeFilter === "all" || (typeFilter === "record") === (t.taskType === "record"))
+    && matchesSearch(t, search, profiles)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) : []),
+  [tasks, channelFilter, typeFilter, search, profiles, isSupervisor]);
+  const boardPeople = useMemo(() => {
+    const ids = new Set((teamEditors || []).map((e) => e.uid));
+    filtered.forEach((t) => { if (t.status !== "done") ids.add(t.assignedToUid); });
+    let list = Array.from(ids).filter(Boolean);
+    if (assigneeFilter !== "all") list = list.filter((u) => u === assigneeFilter);
+    return list.sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+  }, [teamEditors, filtered, assigneeFilter, profiles]); // eslint-disable-line react-hooks/exhaustive-deps
+  const boardCards = (u) => sortByOrder(filtered.filter((t) => t.assignedToUid === u && t.status !== "done"));
+  const [selected, setSelected] = useState(() => new Set());
+  const [note, setNote] = useState(null); // { text, undo: [{ id, before, after }] }
+  const lastPick = useRef(null);
+  const onScreen = !isSupervisor ? [] : [...waiting, ...(view === "board" ? boardPeople.flatMap(boardCards) : groups.flatMap((g) => g.tasks))];
+  const picked = onScreen.filter((t) => selected.has(t.id));
+  const pickedIds = picked.map((t) => t.id);
+  const isPicked = (t) => selected.has(t.id);
+  const pick = (id, shift) => {
+    const ids = onScreen.map((t) => t.id), from = ids.indexOf(lastPick.current), to = ids.indexOf(id);
+    const next = new Set(pickedIds);
+    if (shift && from !== -1 && to !== -1) ids.slice(Math.min(from, to), Math.max(from, to) + 1).forEach((x) => next.add(x));
+    else if (next.has(id)) next.delete(id); else next.add(id);
+    lastPick.current = id;
+    setSelected(next);
+  };
+  const pickGroup = (list) => {
+    const next = new Set(pickedIds), all = list.every((t) => next.has(t.id));
+    list.forEach((t) => (all ? next.delete(t.id) : next.add(t.id)));
+    setSelected(next);
+  };
+  const groupCheck = (list, name, testid) => (list.length > 0 ? (
+    <TaskCheck checked={list.every(isPicked)} some={list.some(isPicked)} onToggle={() => pickGroup(list)} label={`Select all in ${name}`} testid={testid} />
+  ) : null);
+  // Remembers what each written field was, so the whole change can be undone.
+  const finishBulk = (text, writes) => {
+    const undo = writes.map((w) => {
+      const t = tasks.find((x) => x.id === w.id);
+      return { id: w.id, after: w.fields, before: Object.fromEntries(Object.keys(w.fields).map((k) => [k, t[k] === undefined ? null : t[k]])) };
+    });
+    setNote({ text, undo: undo.length ? undo : null });
+    setSelected(new Set());
+    setOpenId(null);
+  };
+  const bulkUpdate = (text, writes) => { writes.forEach((w) => onUpdateTask(w.id, w.fields)); finishBulk(text, writes); };
+  const bulk = {
+    onAssign: (u) => {
+      const ids = picked.filter((t) => t.assignedToUid !== u).map((t) => t.id);
+      // the waiting list shows newest first; a queue takes the oldest first
+      const fresh = waiting.filter((t) => ids.includes(t.id)).map((t) => t.id).reverse();
+      const order = [...fresh, ...ids.filter((id) => !fresh.includes(id))];
+      bulkUpdate(ids.length ? `${countOf(ids.length)} assigned to ${nameOf(u)}` : `Already assigned to ${nameOf(u)}`, planMoveMany(tasks, order, u));
+    },
+    onStatus: (status) => {
+      const change = picked.filter((t) => (t.status || "pending") !== status);
+      change.forEach((t) => onUpdateStatus(t.id, status));
+      const name = STATUS_TABS.find(([k]) => k === status)[1].toLowerCase();
+      finishBulk(change.length ? `${countOf(change.length)} set to ${name}` : `Already ${name}`, []);
+      if (change.length) setNote((n) => ({ ...n, undo: change.map((t) => ({ id: t.id, after: { status }, before: { status: t.status || "pending", doneAt: t.doneAt || null } })) }));
+    },
+    onTop: () => {
+      const n = picked.filter((t) => t.assignedToUid && t.status !== "done").length;
+      if (!n) { setNote({ text: "Only unfinished tasks with an editor have a place in a queue", undo: null }); return; }
+      bulkUpdate(`${countOf(n)} moved to the top`, planTopMany(tasks, pickedIds));
+    },
+    onFields: (fields) => bulkUpdate(`${countOf(picked.length)} updated`, picked.map((t) => ({ id: t.id, fields }))),
+    onSkip: () => {
+      const open = picked.filter((t) => t.status !== "done");
+      if (!open.length) { setNote({ text: "Finished tasks can't be skipped", undo: null }); return; }
+      const fields = { skippedAt: new Date().toISOString(), skippedByUid: user.uid };
+      bulkUpdate(`${countOf(open.length)} skipped`, open.map((t) => ({ id: t.id, fields })));
+    },
+    onDelete: () => { pickedIds.forEach((id) => onDelete(id)); finishBulk(`${countOf(pickedIds.length)} deleted`, []); },
+  };
+  // Puts back only what still holds the value this change wrote, so a later
+  // edit by someone else is never overwritten.
+  const undoBulk = () => {
+    const now = new Map([...tasks, ...skippedTasks].map((t) => [t.id, t]));
+    (note.undo || []).forEach((u) => {
+      const t = now.get(u.id);
+      if (t && Object.keys(u.after).every((k) => (t[k] === undefined ? null : t[k]) === u.after[k])) onUpdateTask(u.id, u.before);
+    });
+    setNote(null);
+  };
+
   const detailProps = (t) => ({
     task: t, ...infoOf(t), profiles, channels, teamMembers, workflows, progress, user, isSupervisor,
     isMine: t.assignedToUid === user.uid,
@@ -265,7 +345,8 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
     return (
       <TaskRow key={t.id} task={t} {...info} open={openId === t.id} onToggle={() => setOpenId(openId === t.id ? null : t.id)}
         channel={channels.find((c) => c.id === t.channelId)} canDrag={isSupervisor && !opts.noDrag} dragProps={opts.noDrag ? {} : dragProps(t)}
-        dragging={dragId === t.id} dropTarget={overKey === t.id} canRank={isSupervisor} onSetRank={(n) => applyMove(t.id, t.assignedToUid, n - 1)}>
+        dragging={dragId === t.id} dropTarget={overKey === t.id} canRank={isSupervisor} onSetRank={(n) => applyMove(t.id, t.assignedToUid, n - 1)}
+        onPick={isSupervisor ? (shift) => pick(t.id, shift) : null} picked={isPicked(t)}>
         <TaskDetail {...detailProps(t)} />
       </TaskRow>
     );
@@ -357,15 +438,15 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
     </div>
   );
 
-  const groupHeader = (u, extra) => {
+  const groupHeader = (u, list) => {
     const line = personLine(u), tl = targetLine(u), n = activeCount(u);
     return (
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-1 pb-1">
+        <span className="sm:ml-2 -mr-1 flex">{groupCheck(list, `${nameOf(u)}'s queue`, `select-group-${u}`)}</span>
         <Avatar name={nameOf(u)} tone={line && line.tone === COLORS.teal ? "teal" : line && line.tone === COLORS.orange ? "orange" : "grey"} />
         <h3 style={{ color: COLORS.textPrimary }} className="text-base font-bold">{nameOf(u)}</h3>
         <span style={{ color: COLORS.textMuted }} className="text-[13px]">{n} active{line ? " · " : ""}{line && <span style={{ color: line.tone }} className="font-semibold">{line.text}</span>}</span>
         {tl && <span style={{ color: COLORS.textMuted }} className="text-[13px] sm:ml-auto">Today's target: <span style={{ color: COLORS.textPrimary }} className="font-semibold">{tl}</span></span>}
-        {extra}
       </div>
     );
   };
@@ -380,7 +461,7 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
       {groups.map((g) => (
         <section key={g.uid} className="flex flex-col gap-2" data-testid={`group-${g.uid}`}
           onDragOver={(e) => { if (dragId) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); dropOn(g.uid, null); }}>
-          {groupHeader(g.uid)}
+          {groupHeader(g.uid, g.tasks)}
           {g.tasks.map((t) => rowFor(t))}
         </section>
       ))}
@@ -392,19 +473,12 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
   );
 
   // Board: one column per editor, plus anyone else who currently has work.
-  const boardPeople = useMemo(() => {
-    const ids = new Set((teamEditors || []).map((e) => e.uid));
-    filtered.forEach((t) => { if (t.status !== "done") ids.add(t.assignedToUid); });
-    let list = Array.from(ids).filter(Boolean);
-    if (assigneeFilter !== "all") list = list.filter((u) => u === assigneeFilter);
-    return list.sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
-  }, [teamEditors, filtered, assigneeFilter, profiles]); // eslint-disable-line react-hooks/exhaustive-deps
   const [doneOpenFor, setDoneOpenFor] = useState(null);
   const boardEl = (
     <main className="flex-1 flex flex-wrap items-start gap-4 px-4 sm:px-6 py-5" data-testid="board-view">
       {boardPeople.length === 0 && <p style={{ color: COLORS.textMuted }} className="text-sm py-12 w-full text-center">No editors on the team yet.</p>}
       {boardPeople.map((u) => {
-        const cards = sortByOrder(filtered.filter((t) => t.assignedToUid === u && t.status !== "done"));
+        const cards = boardCards(u);
         const doneToday = baseTasks.filter((t) => t.assignedToUid === u && t.status === "done" && t.doneAt && dayKey(t.doneAt) === todayDk);
         const line = personLine(u), tl = targetLine(u);
         const colOver = overKey === `col-${u}`;
@@ -415,6 +489,7 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
             onDrop={(e) => { e.preventDefault(); dropOn(u, null); }}>
             <div className="flex flex-col gap-1.5 px-1 pb-1">
               <div className="flex items-center gap-2.5">
+                {cards.length > 0 && <span className="-ml-1 -mr-2 flex">{groupCheck(cards, `${nameOf(u)}'s column`, `select-group-${u}`)}</span>}
                 <Avatar name={nameOf(u)} tone={line && line.tone === COLORS.teal ? "teal" : line && line.tone === COLORS.orange ? "orange" : "grey"} />
                 <h3 style={{ color: COLORS.textPrimary }} className="text-base font-bold truncate">{nameOf(u)}</h3>
                 <span style={{ color: COLORS.textMuted }} className="ml-auto text-[13px] shrink-0">{activeCount(u)} active</span>
@@ -428,9 +503,10 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
               const info = infoOf(t);
               return (
                 <article key={t.id} {...dragProps(t)} data-testid={`card-${t.id}`}
-                  style={{ backgroundColor: COLORS.bgCard, borderColor: overKey === t.id ? COLORS.violet : info.act.live && !info.act.live.paused ? COLORS.teal : COLORS.border, opacity: dragId === t.id ? 0.45 : 1, cursor: "grab" }}
-                  className="rounded-xl border">
-                  <button type="button" onClick={() => setOpenId(t.id)} className="w-full text-left p-3 flex flex-col gap-2.5">
+                  style={{ backgroundColor: COLORS.bgCard, borderColor: overKey === t.id ? COLORS.violet : isPicked(t) ? COLORS.teal : info.act.live && !info.act.live.paused ? COLORS.teal : COLORS.border, opacity: dragId === t.id ? 0.45 : 1, cursor: "grab" }}
+                  className="rounded-xl border flex items-start">
+                  <span className="pl-1.5 pt-[7px] -mr-2 flex"><TaskCheck checked={isPicked(t)} onToggle={(shift) => pick(t.id, shift)} label={`Select ${t.title}`} testid={`pick-${t.id}`} /></span>
+                  <button type="button" onClick={() => setOpenId(t.id)} className="flex-1 min-w-0 text-left p-3 flex flex-col gap-2.5">
                     <span className="flex items-start gap-2.5">
                       <span style={TONE.violet} className="w-[26px] h-[26px] rounded-lg flex items-center justify-center text-xs font-bold shrink-0">{info.rank}</span>
                       <span className="flex-1 min-w-0 flex flex-col gap-0.5">
@@ -523,11 +599,16 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
       {headerEl}
       {isSupervisor && filtersEl}
       {isSupervisor && (
-        <WaitingForEditor tasks={tasks} teamMembers={teamMembers} channels={channels}
+        <BulkBar count={picked.length} total={onScreen.length} onToggleAll={() => pickGroup(onScreen)} onClear={() => setSelected(new Set())}
+          teamMembers={teamMembers} channels={channels} {...bulk} />
+      )}
+      {isSupervisor && (
+        <WaitingForEditor waiting={waiting} check={groupCheck(waiting, "Waiting for an editor", "select-group-waiting")} isPicked={isPicked} onPick={pick} teamMembers={teamMembers} channels={channels}
           onAssign={(id, u) => applyMove(id, u, null)} onAssignMany={applyMoveMany} onSkip={skipTask} onDelete={(id) => { if (window.confirm("Delete this task?")) onDelete(id); }} />
       )}
       {isSupervisor && <SkippedTasks tasks={skippedTasks} profiles={profiles} onRestore={restoreTask} />}
       {!isSupervisor ? editorEl : view === "board" ? boardEl : queueEl}
+      <BulkNote note={note} onUndo={undoBulk} onClose={() => setNote(null)} />
 
       <Drawer open={!!boardOpenTask} onClose={() => setOpenId(null)} label="Task" wide>
         {boardOpenTask && (
@@ -590,14 +671,15 @@ function SkippedTasks({ tasks, profiles, onRestore }) {
   );
 }
 
-function WaitingForEditor({ tasks, teamMembers, channels, onAssign, onAssignMany, onSkip, onDelete }) {
+function WaitingForEditor({ waiting, check, isPicked, onPick, teamMembers, channels, onAssign, onAssignMany, onSkip, onDelete }) {
   const [allTo, setAllTo] = useState("");
-  const waiting = (tasks || []).filter((t) => !t.assignedToUid && t.status !== "done").sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const [shown, setShown] = useState(30);
   if (!waiting.length) return null;
   const sel = { backgroundColor: COLORS.bgCard, borderColor: COLORS.border, color: COLORS.textPrimary };
   return (
     <section style={{ borderColor: COLORS.border, backgroundColor: COLORS.bgElevated }} className="border-b px-4 sm:px-6 py-4 flex flex-col gap-3" data-testid="waiting-for-editor">
       <div className="flex items-center gap-3 flex-wrap">
+        <span className="ml-1.5 -mr-2 flex">{check}</span>
         <h3 style={{ color: COLORS.orange }} className="text-sm font-bold">Waiting for an editor · {waiting.length}</h3>
         <span className="flex-1" />
         <select value={allTo} onChange={(e) => setAllTo(e.target.value)} aria-label="Editor for all waiting tasks" style={sel} className="min-h-[38px] rounded-lg border px-2.5 text-[13px] font-semibold">
@@ -608,12 +690,13 @@ function WaitingForEditor({ tasks, teamMembers, channels, onAssign, onAssignMany
           style={{ backgroundColor: COLORS.teal, color: "#04211D" }} className="min-h-[38px] px-4 rounded-lg text-[13px] font-bold disabled:opacity-40">Assign all {waiting.length}</button>
       </div>
       <div className="flex flex-col gap-2">
-        {waiting.slice(0, 30).map((t) => {
+        {waiting.slice(0, shown).map((t) => {
           const ch = channels.find((c) => c.id === t.channelId);
           const thumb = t.sourceThumbnail || (t.autoSource && t.autoSource.thumbnail);
           const link = (t.links && t.links[0] && t.links[0].url) || t.originalLink;
           return (
-            <div key={t.id} style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-xl border p-2.5 flex items-center gap-3 flex-wrap" data-testid={`waiting-${t.id}`}>
+            <div key={t.id} style={{ backgroundColor: COLORS.bgCard, borderColor: isPicked(t) ? COLORS.teal : COLORS.border }} className="rounded-xl border p-2.5 flex items-center gap-3 flex-wrap" data-testid={`waiting-${t.id}`}>
+              <span className="-ml-1 -mr-2 flex"><TaskCheck checked={isPicked(t)} onToggle={(shift) => onPick(t.id, shift)} label={`Select ${t.title}`} testid={`pick-${t.id}`} /></span>
               {thumb && <img src={thumb} alt="" loading="lazy" className="w-28 aspect-video object-cover rounded-md shrink-0" />}
               <div className="flex-1 min-w-[200px]">
                 <a href={link || undefined} target="_blank" rel="noreferrer" style={{ color: COLORS.textPrimary }} className="text-sm font-semibold leading-snug hover:underline">{t.title}</a>
@@ -631,12 +714,16 @@ function WaitingForEditor({ tasks, teamMembers, channels, onAssign, onAssignMany
           );
         })}
       </div>
+      {waiting.length > shown && (
+        <button type="button" onClick={() => setShown((n) => n + 30)} data-testid="waiting-more" style={{ borderColor: COLORS.border, color: COLORS.textMuted }}
+          className="self-start min-h-[38px] px-4 rounded-lg border text-[13px] font-semibold">Show more ({waiting.length - shown} not shown)</button>
+      )}
     </section>
   );
 }
 
 // One line of the queue. Opens in place to show the whole task.
-function TaskRow({ task, act, due, rank, open, onToggle, channel, canDrag, dragProps, dragging, dropTarget, canRank, onSetRank, children }) {
+function TaskRow({ task, act, due, rank, open, onToggle, channel, canDrag, dragProps, dragging, dropTarget, canRank, onSetRank, onPick, picked, children }) {
   const [editingRank, setEditingRank] = useState(false);
   const [rankDraft, setRankDraft] = useState("");
   const done = task.status === "done";
@@ -645,9 +732,10 @@ function TaskRow({ task, act, due, rank, open, onToggle, channel, canDrag, dragP
   const liveNow = act.live && !act.live.paused;
   return (
     <article {...(open ? {} : dragProps)} data-testid={`row-${task.id}`} data-open={open ? "1" : "0"}
-      style={{ backgroundColor: COLORS.bgCard, borderColor: dropTarget ? COLORS.violet : open || liveNow ? COLORS.teal : due && due.overdue ? COLORS.danger : COLORS.border, opacity: dragging ? 0.45 : 1 }}
+      style={{ backgroundColor: COLORS.bgCard, borderColor: dropTarget ? COLORS.violet : open || liveNow || picked ? COLORS.teal : due && due.overdue ? COLORS.danger : COLORS.border, opacity: dragging ? 0.45 : 1 }}
       className="rounded-2xl border flex flex-col">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 sm:px-4 py-2.5">
+        {onPick && <span className="-ml-1.5 -mr-2 flex"><TaskCheck checked={!!picked} onToggle={onPick} label={`Select ${task.title}`} testid={`pick-${task.id}`} /></span>}
         {canDrag && !done && <span aria-hidden="true" title="Drag to reorder" style={{ color: COLORS.textFaint, letterSpacing: -2, cursor: "grab" }} className="text-base select-none hidden sm:inline">⋮⋮</span>}
         {done ? (
           <span style={TONE.teal} className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" aria-label="Done">

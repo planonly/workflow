@@ -11,7 +11,7 @@ Firebase.
 | --- | --- |
 | **Dashboard** | Punch in, breaks and punch out. Admins see "Team right now": every editor's current state, the video and step they are on, and how their clock time splits up. Editors see their own day and go straight to their workflows. |
 | **Workflows** | Step-by-step checklists with a timer per step. Each finished run records total time and time per step. |
-| **Tasks** | Work assigned to editors. Admins get a queue (one line per task, grouped by editor) and a board (one column per editor, drag to reorder or reassign). Editors get their next task shown large, with the download, Clip Studio and workflow steps in order. |
+| **Tasks** | Work assigned to editors. Admins get a queue (one line per task, grouped by editor) and a board (one column per editor, drag to reorder or reassign). Editors get their next task shown large, with the download, Clip Studio and workflow steps in order. Admins can select several tasks and assign, edit, skip or delete them together. |
 | **Clip Studio** | Turns a transcript into titles, descriptions, thumbnail text and optional scripts, split into one package per video. Has a classic view and a three-pane workspace view. |
 | **Targets** | Daily goals per editor (long-form, shorts, tasks), streaks and history. A small widget stays in the corner of every screen. |
 | **Time accounting** | Splits each person's clock time into workflows, downloading, Clip Studio, explained and unexplained. Asks about gaps of 20 minutes or more, nudges after 15 idle minutes, shows a day summary before punch-out, and gives admins a weekly view. |
@@ -56,6 +56,7 @@ src/
   components/
     Dashboard.jsx        Home screen, navigation, "Team right now"
     TasksScreen.jsx      Queue, board, editor view, task form, downloads
+    TaskBulk.jsx         Checkboxes, the bulk edit bar and its Undo note
     StudioScreen.jsx     Clip Studio (classic and workspace layouts)
     DayTime.jsx          Day bars, gap question, idle nudge, day summary, weekly view
     TargetsScreen.jsx    Admin targets page and the editor's "My targets"
