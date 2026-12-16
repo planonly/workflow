@@ -182,8 +182,8 @@ function measuredText(shots) {
 }
 
 // Design one custom animation. Returns { code, note } or throws.
-export async function designCustom(g, { dur = 8, transcript = "", note = "", previous = "", apiKey, model, signal, onStatus } = {}) {
-  const ask = (system, content, maxTokens = 20000) => streamAndParse({ system, messages: [{ role: "user", content }], model, apiKey, maxTokens, maxSearches: 0, signal });
+export async function designCustom(g, { dur = 8, transcript = "", note = "", previous = "", apiKey, model, signal, onStatus, lean = false } = {}) {
+  const ask = (system, content, stage = "Animation: design", maxTokens = 20000) => streamAndParse({ system, messages: [{ role: "user", content }], model, apiKey, maxTokens, maxSearches: 0, signal, stage });
   // real geography first, so the design is built on it
   let geo = null;
   if (g.map) { onStatus && onStatus(`Drawing the map for “${g.title || "animation"}”…`); try { geo = await prepareGeo(g); } catch (e) { geo = null; } }
@@ -197,7 +197,7 @@ export async function designCustom(g, { dur = 8, transcript = "", note = "", pre
   if (!code) {
     // once more, asking plainly for the code and nothing else, and shorter
     onStatus && onStatus(`Asking again for “${g.title || "animation"}”…`);
-    const again = await ask(DESIGNER_RULES, `${context}\n\nReply with ONLY the code: one fenced \`\`\`js block holding the function body, ending with "return { seconds, draw };". No explanation. Keep it under 200 lines.`);
+    const again = await ask(DESIGNER_RULES, `${context}\n\nReply with ONLY the code: one fenced \`\`\`js block holding the function body, ending with "return { seconds, draw };". No explanation. Keep it under 200 lines.`, "Animation: asking again");
     code = codeOf(again.text);
   }
   if (!code) throw new Error("The designer didn't return usable code twice. Try Design it again.");
@@ -206,12 +206,24 @@ export async function designCustom(g, { dur = 8, transcript = "", note = "", pre
   let run = await tryRun(code, dur, data);
   for (let i = 0; i < 2 && run.error; i++) {
     onStatus && onStatus(`Fixing an error in “${g.title || "animation"}”…`);
-    const fix = await ask(DESIGNER_RULES, `${context}\n\nThis code fails when it runs:\n\`\`\`js\n${code}\n\`\`\`\n\nTHE ERROR:\n${run.error}\n\nReturn the corrected function body.`);
+    const fix = await ask(DESIGNER_RULES, `${context}\n\nThis code fails when it runs:\n\`\`\`js\n${code}\n\`\`\`\n\nTHE ERROR:\n${run.error}\n\nReturn the corrected function body.`, "Animation: fixing an error");
     const next = codeOf(fix.text);
     if (!next) break;
     code = next; run = await tryRun(code, dur, data);
   }
   if (run.error) throw new Error(`The animation code doesn't run: ${run.error.split("\n")[0]}`);
+
+  // lean: no art-director call. The app's own measurements (free) decide
+  // whether one layout fix is needed.
+  if (lean) {
+    const left = measuredText(run.shots || []);
+    if (!left) return { code, note: "Measured: no overlaps or text off the frame." };
+    onStatus && onStatus(`Fixing the layout of “${g.title || "animation"}”…`);
+    const fix = await ask(DESIGNER_RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nThe app measured these layout problems in the drawn frames. Fix every one, changing nothing else: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}\n\nReturn the corrected function body.`, "Animation: layout fix");
+    const next = codeOf(fix.text);
+    if (next) { const r2 = await tryRun(next, dur, data); if (!r2.error) { code = next; return { code, note: measuredText(r2.shots) ? "Layout fixed in part; check the text placement." : "Layout fixed: no overlaps left." }; } }
+    return { code, note: "Some text overlaps or runs off the frame; check it before using." };
+  }
 
   // look at it and fix what's wrong, once
   onStatus && onStatus(`Checking “${g.title || "animation"}”…`);
@@ -226,7 +238,7 @@ export async function designCustom(g, { dur = 8, transcript = "", note = "", pre
   const review = await streamAndParse({
     system: REVIEW_RULES,
     messages: [{ role: "user", content: [{ type: "text", text: `${describe(g, dur)}${describeCues(cues)}${describeGeo(geo)}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nStills at ${times.map((t) => `${t.toFixed(1)} s`).join(", ")} follow.${measured ? `\n\nMEASURED BY THE APP (exact, from the drawn text; each one must be fixed, so the verdict cannot be OK while any remain):\n${measured}` : ""}` }, ...images] }],
-    model, apiKey, maxTokens: 20000, maxSearches: 0, signal,
+    model, apiKey, maxTokens: 20000, maxSearches: 0, signal, stage: "Animation: art-director check",
   });
   const verdict = /VERDICT:\s*OK/i.test(review.text) && !measured ? "ok" : "fix";
   let notes = "";
@@ -241,7 +253,7 @@ export async function designCustom(g, { dur = 8, transcript = "", note = "", pre
     const left = measuredText(run.shots || []);
     if (left) {
       onStatus && onStatus(`Fixing the layout of “${g.title || "animation"}”…`);
-      const fix = await ask(DESIGNER_RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nThe app measured these layout problems in the drawn frames. Fix every one, changing nothing else: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}\n\nReturn the corrected function body.`);
+      const fix = await ask(DESIGNER_RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nThe app measured these layout problems in the drawn frames. Fix every one, changing nothing else: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}\n\nReturn the corrected function body.`, "Animation: layout fix");
       const next = codeOf(fix.text);
       if (next) { const r2 = await tryRun(next, dur, data); if (!r2.error) code = next; }
     }

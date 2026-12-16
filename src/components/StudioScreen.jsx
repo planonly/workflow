@@ -4,7 +4,7 @@ import { COLORS, displayNameFor, formatDuration } from "../lib/core";
 import { HomeIcon } from "./Icon";
 import { pickerGroups } from "../lib/taskOrder";
 import VoiceoverPanel from "./VoiceoverPanel";
-import { getKeys, setKeys, generatePackage, generateVoiceover, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport } from "../lib/ai";
+import { getKeys, setKeys, generatePackage, generateVoiceover, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport, voPlanFor } from "../lib/ai";
 
 // "00:14:22 - 00:14:51" -> 29. Returns null if the range can't be parsed.
 function parseTimecodeSeconds(range) {
@@ -435,6 +435,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     anthropic: (aiConfig && aiConfig.anthropicKey) || local.anthropic,
     model: (aiConfig && aiConfig.model) || local.model,
     adOptions: (aiConfig && aiConfig.adOptions) || local.adOptions,
+    voMode: (aiConfig && aiConfig.voMode) || "standard",
   };
   const missingKey = !keys.anthropic;
   // only say there's no key once the team settings have actually loaded
@@ -628,7 +629,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     try {
       const next = [...prior, { role: "user", content: message }];
       const out = await (voRun ? generateVoiceover : generatePackage)({
-        history: next, apiKey: keys.anthropic, model: keys.model,
+        history: next, apiKey: keys.anthropic, model: keys.model, mode: keys.voMode,
         signal: controller.signal, wantReactionScript: voRun ? false : wantReactionScript, noSearch,
         transcript, title: selectedTask ? selectedTask.title : "",
         task: voRun ? { ...(taskContext || {}), verifiedPeople, adOptions: keys.adOptions } : undefined,
@@ -719,7 +720,9 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   // counts and an estimated cost; everyone else gets the same report with
   // that section left out.
   const stats = result && result.stats ? result.stats : null;
-  const cost = stats && isSupervisor ? estimateCost(stats.model, stats.usage) : null;
+  // a voice-over package counts every call it made; older packages only had the first
+  const cost = stats && isSupervisor ? (stats.cost && stats.cost.usd != null ? { usd: stats.cost.usd } : estimateCost(stats.model, stats.usage)) : null;
+  const shownUsage = stats && stats.cost && stats.cost.total ? stats.cost.total : stats && stats.usage;
   const downloadReport = () => {
     if (!stats) return;
     const leftOut = notUsed.length;
@@ -888,7 +891,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         // a voice-over package: write for the video as it plays, from its script
         voContext: result && result.kind === "voiceover" ? voContextFor(result.voiceover) : "",
         apiKey: keys.anthropic,
-        model: keys.model,
+        // a voice-over package's sections are rewritten by the model its cost setting uses after the script
+        model: result && result.kind === "voiceover" ? voPlanFor(keys.voMode, keys.model).rest : keys.model,
         signal: controller.signal,
         editorNote,
         onStatus: (s) => {
@@ -1343,7 +1347,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   packageId={viewedPkg ? viewedPkg.id : savedPkgId}
                   serverPkg={(clipPackages || []).find((p) => p.id === (viewedPkg ? viewedPkg.id : savedPkgId)) || viewedPkg || null}
                   aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
-                  onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript, apiKey: keys.anthropic, model: keys.model })) : null} />
+                  onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript, apiKey: keys.anthropic, ...(() => { const p = voPlanFor(keys.voMode, keys.model); return { model: p.rest, lean: p.lean }; })() })) : null} />
               )}
               {!ws && (
                 <div className="cs-glass rounded-lg px-3 py-2 cs-rise" style={{ borderColor: "rgba(242,120,75,0.4)" }}>
@@ -1361,7 +1365,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   {isSupervisor && stats.usage && (
                     <span style={{ color: "rgba(255,255,255,0.45)" }} className="font-mono text-[10px]" data-testid="gen-usage"
                       title="Estimated from list prices. Only admins see this.">
-                      {cost ? `≈ $${cost.usd.toFixed(2)} · ` : ""}{(stats.usage.input + stats.usage.cacheWrite + stats.usage.cacheRead).toLocaleString("en-US")} tokens in · {stats.usage.output.toLocaleString("en-US")} out · {stats.usage.searches} search{stats.usage.searches === 1 ? "" : "es"}
+                      {cost ? `≈ $${cost.usd < 0.1 ? cost.usd.toFixed(3) : cost.usd.toFixed(2)} · ` : ""}{stats.cost && stats.cost.calls ? `${stats.cost.calls} calls · ` : ""}{(shownUsage.input + shownUsage.cacheWrite + shownUsage.cacheRead).toLocaleString("en-US")} tokens in · {shownUsage.output.toLocaleString("en-US")} out · {shownUsage.searches} search{shownUsage.searches === 1 ? "" : "es"}
                     </span>
                   )}
                   <button onClick={downloadReport} style={{ color: COLORS.teal }} className="font-mono text-[10px] underline underline-offset-2" data-testid="gen-report">
@@ -2153,7 +2157,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 {stats && <span data-testid="gen-took">Took {formatDuration(stats.durationMs / 1000)}</span>}
                 {stats && isSupervisor && stats.usage && (
                   <span data-testid="gen-usage" title="Estimated from list prices. Only admins see this.">
-                    {cost ? `≈ $${cost.usd.toFixed(2)} · ` : ""}{(stats.usage.input + stats.usage.cacheWrite + stats.usage.cacheRead).toLocaleString("en-US")} tokens in · {stats.usage.output.toLocaleString("en-US")} out · {stats.usage.searches} search{stats.usage.searches === 1 ? "" : "es"}
+                    {cost ? `≈ $${cost.usd < 0.1 ? cost.usd.toFixed(3) : cost.usd.toFixed(2)} · ` : ""}{stats.cost && stats.cost.calls ? `${stats.cost.calls} calls · ` : ""}{(shownUsage.input + shownUsage.cacheWrite + shownUsage.cacheRead).toLocaleString("en-US")} tokens in · {shownUsage.output.toLocaleString("en-US")} out · {shownUsage.searches} search{shownUsage.searches === 1 ? "" : "es"}
                   </span>
                 )}
                 {stats && (

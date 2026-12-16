@@ -1141,7 +1141,55 @@ function providerError(status, detail) {
   return err;
 }
 
-export async function streamAndParse({ system, messages, model, apiKey, maxTokens, maxSearches, onStatus, signal }) {
+// ---- The cost meter ---------------------------------------------------------
+// Every call to the model is recorded in each meter that is running, under the
+// stage that made it, so a package's cost counts all of its calls, not just
+// the first.
+const meters = new Set();
+export function startMeter() {
+  const m = { calls: [], stop: () => meters.delete(m) };
+  meters.add(m);
+  return m;
+}
+// One package's calls, summed per stage and priced per call (stages can mix models).
+export function meterSummary(calls) {
+  const stages = [];
+  const total = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
+  let usd = 0; let priced = true;
+  (calls || []).forEach((c) => {
+    let row = stages.find((r) => r.stage === c.stage);
+    if (!row) { row = { stage: c.stage, calls: 0, models: [], usd: 0, input: 0, output: 0, searches: 0 }; stages.push(row); }
+    const u = c.usage || {};
+    const cost = estimateCost(c.model, u);
+    row.calls += 1;
+    if (c.model && !row.models.includes(c.model)) row.models.push(c.model);
+    row.input += (u.input || 0) + (u.cacheWrite || 0) + (u.cacheRead || 0);
+    row.output += u.output || 0;
+    row.searches += u.searches || 0;
+    if (cost) { row.usd += cost.usd; usd += cost.usd; } else priced = false;
+    Object.keys(total).forEach((k) => { total[k] += u[k] || 0; });
+  });
+  return { stages, total, usd: priced ? usd : null, calls: (calls || []).length };
+}
+
+// Which model does which part of a voice-over package, by the team's cost setting.
+//   standard: the chosen model for everything, with every check (the original pipeline)
+//   mixed:    Sonnet writes the script, Haiku does everything after it, lean checks
+//   lean:     Haiku for everything, lean checks
+export const VO_MODES = {
+  standard: { label: "Standard", note: "The chosen model for everything, with the full art-director check on each animation." },
+  mixed: { label: "Sonnet script, Haiku the rest", note: "Sonnet 5.5 writes and polishes the script; Haiku 5.5 plans, designs and writes the metadata." },
+  lean: { label: "Haiku for everything", note: "Haiku 5.5 does every step. Cheapest by far; the scripts and animations may be simpler." },
+};
+const HAIKU = "claude-haiku-5-5";
+const SONNET = "claude-sonnet-5-5";
+export function voPlanFor(mode, model) {
+  if (mode === "lean") return { mode, script: HAIKU, writer: HAIKU, rest: HAIKU, lean: true };
+  if (mode === "mixed") return { mode, script: SONNET, writer: SONNET, rest: HAIKU, lean: true };
+  return { mode: "standard", script: model, writer: model, rest: model, lean: false };
+}
+
+export async function streamAndParse({ system, messages, model, apiKey, maxTokens, maxSearches, onStatus, signal, stage = "Other" }) {
   if (!apiKey) { const err = new Error("Clip Studio isn't set up yet — please tell an admin."); err.detail = "No Anthropic API key set (Profile → keys)."; throw err; }
 
   const startedAt = Date.now();
@@ -1330,6 +1378,7 @@ export async function streamAndParse({ system, messages, model, apiKey, maxToken
     },
     log: compactLog(log),
   };
+  meters.forEach((m) => m.calls.push({ stage, model: model || "", usage: stats.usage, ms: stats.durationMs }));
   return { parsed, text, truncated, searchCount, cacheInfo, stats };
 }
 
@@ -1450,7 +1499,21 @@ export function buildActivityReport(stats, { title, when, summary, includeUsage 
     else if (e.type === "done") text = "Finished";
     if (text) L.push(`  ${clock(e.t).padStart(6)}  ${text}`);
   });
-  if (includeUsage) {
+  if (includeUsage && stats.cost && stats.cost.calls) {
+    const c = stats.cost;
+    const n = (x) => (x || 0).toLocaleString("en-US");
+    const usd = (x) => (x == null ? "n/a" : x < 0.01 ? `$${x.toFixed(4)}` : `$${x.toFixed(2)}`);
+    L.push("", "COST, EVERY CALL COUNTED (admins only)");
+    if (stats.mode) L.push(`  Cost setting: ${(VO_MODES[stats.mode] || {}).label || stats.mode}`);
+    L.push(`  Estimated total: ${usd(c.usd)} for ${c.calls} call${c.calls === 1 ? "" : "s"} to the model`);
+    L.push(`  Tokens: ${n(c.total.input + c.total.cacheWrite + c.total.cacheRead)} in (${n(c.total.cacheRead)} of them reused from cache), ${n(c.total.output)} out · ${n(c.total.searches)} web search${c.total.searches === 1 ? "" : "es"}`);
+    L.push("", "  BY STAGE");
+    c.stages.forEach((r) => {
+      L.push(`  ${`${r.stage} `.padEnd(40, ".")} ${usd(r.usd).padStart(8)}  ${String(r.calls).padStart(3)} call${r.calls === 1 ? " " : "s"}  ${n(r.input)} in · ${n(r.output)} out${r.searches ? ` · ${r.searches} search${r.searches === 1 ? "" : "es"}` : ""}  [${r.models.join(", ")}]`);
+    });
+    L.push("", "  Animations redesigned later from their cards are not in this total.");
+    L.push("  Estimates from list prices as of November 2026. Your billing page is the real figure.");
+  } else if (includeUsage) {
     const u = stats.usage || {};
     const n = (x) => (x || 0).toLocaleString("en-US");
     const cost = estimateCost(stats.model, u);
@@ -1621,7 +1684,7 @@ const withThumb = (text, task) => (task && task.sourceThumbnail
   ? [{ type: "image", source: { type: "url", url: task.sourceThumbnail } }, { type: "text", text: `${text}\n\n${SOURCE_THUMB_NOTE(task.sourceChannel)}` }]
   : text);
 
-async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal }) {
+async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal, lean = false }) {
   const base = buildPrompt(transcript, { ...(task || {}), contentFormat: "long", wantShorts: false, wantMultipleVideos: false, wantAnchorScript: false, wantInterviewScript: false, wantReactionScript: false, noWebSearch: !!noSearch });
   const story = vo.story ? `\n\nTHE VIDEO'S QUESTION: ${vo.story.question || ""}\nITS ANGLE: ${vo.angle || ""}` : "";
   // up to three tries: this runs while other work is busy, and a busy API refuses calls
@@ -1632,7 +1695,7 @@ async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signa
         system: SYSTEM_PROMPT,
         // the source thumbnail goes with the first two tries; a link YouTube no longer serves mustn't sink the third
         messages: [{ role: "user", content: (i < 2 ? withThumb : (t) => t)(`${base}\n\n---\n\n${VO_METADATA_ASK}${story}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}`, task) }],
-        model, apiKey, maxTokens: 32000, maxSearches: noSearch || i > 0 ? 0 : 3, signal,
+        model, apiKey, maxTokens: 32000, maxSearches: noSearch || lean || i > 0 ? 0 : 3, signal, stage: "Titles, thumbnail and description",
       });
       const v = videoOf(parsed);
       if (v) return { ...v, shorts: [] };
@@ -1743,7 +1806,9 @@ function toCustom(g) {
 }
 
 // The second step: plan shots and animations for the finished script.
-export async function generateVisuals({ voiceover, transcript = "", title = "", noSearch = false, apiKey, model, onStatus, signal }) {
+export async function generateVisuals({ voiceover, transcript = "", title = "", noSearch = false, apiKey, model, onStatus, signal, lean = false }) {
+  // lean: no searching here; the script step already searched, and every search is a cent
+  if (lean) noSearch = true;
   const blocks = (voiceover.blocks || []);
   const targets = animationTargets(blocks);
   const script = blocks.map((b) => b.type === "vo"
@@ -1764,7 +1829,7 @@ THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for 
 ${String(transcript || "").slice(0, 60000)}`;
   const messages = [{ role: "user", content: user }];
   const status = (s) => onStatus && onStatus(s.phase === "writing" ? { ...s, field: "Designing the animations and shots…", labels: [] } : s);
-  let { parsed, text } = await streamAndParse({ system: VISUALS_RULES, messages, model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 5, onStatus: status, signal });
+  let { parsed, text } = await streamAndParse({ system: VISUALS_RULES, messages, model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 5, onStatus: status, signal, stage: "Planning animations and shots" });
   let check = checkVisuals(parsed, targets, blocks);
   if (parsed && !check.ok) {
     // One round of corrections, naming exactly what is missing.
@@ -1776,7 +1841,7 @@ ${String(transcript || "").slice(0, 60000)}`;
       ...check.gaps.map((g) => `- ${g.id}: nothing on screen for ${g.sentences.map((x) => `"${x}"`).join(" ")} — give each a shot (with "show", and "from" or "find" searches and any "links") or an animation, its "covers" copied exactly.`),
     ].filter(Boolean).join("\n");
     onStatus && onStatus({ phase: "writing", field: "Fixing what the check found…", labels: [] });
-    const again = await streamAndParse({ system: VISUALS_RULES, messages: [...messages, { role: "assistant", content: text }, { role: "user", content: `Not enough yet:\n${fix}\n\nReturn the complete JSON again, for every block, with these fixed.` }], model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 3, onStatus: status, signal });
+    const again = await streamAndParse({ system: VISUALS_RULES, messages: [...messages, { role: "assistant", content: text }, { role: "user", content: `Not enough yet:\n${fix}\n\nReturn the complete JSON again, for every block, with these fixed.` }], model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 3, onStatus: status, signal, stage: "Planning: correction round" });
     if (again.parsed && Array.isArray(again.parsed.blocks)) { parsed = again.parsed; check = checkVisuals(parsed, targets, blocks); }
   }
   if (!parsed || !Array.isArray(parsed.blocks)) return null;
@@ -1790,7 +1855,7 @@ ${String(transcript || "").slice(0, 60000)}`;
 Searches are written the way an experienced news editor searches: exact names in quotes, the place as it is officially called, the month and year, the outlet or agency that filmed or released it; never generic words ("subway platform", "police car") and never "footage of" or "image of". Each says where to run it: "video" (YouTube), "images" (Google Images), "news" (Google News) or "x" (posts on X).
 Return ONLY JSON: { "shots": [ { "id": "the block id in brackets", "covers": "the sentence, copied exactly", "show": "what the viewer sees, a few words", "from": "source HH:MM:SS or empty", "find": [ { "q": "a search", "where": "video" } ], "links": [] } ] }`,
         messages: [{ role: "user", content: `SENTENCES WITH NOTHING ON SCREEN:\n${list}\n\nTHE SOURCE TRANSCRIPT:\n${String(transcript || "").slice(0, 30000)}` }],
-        model, apiKey, maxTokens: 6000, maxSearches: 0, signal,
+        model, apiKey, maxTokens: 6000, maxSearches: 0, signal, stage: "Planning: shots for uncovered lines",
       });
       ((fill.parsed && fill.parsed.shots) || []).forEach((sh) => {
         const b = sh && check.byId[sh.id];
@@ -1873,7 +1938,7 @@ async function writeNarration({ vo, transcript, apiKey, model, onStatus, signal 
   const { parsed } = await streamAndParse({
     system: WRITER_RULES,
     messages: [{ role: "user", content: `${plan}\n\nTHE VIDEO, IN ORDER:\n\n${parts.join("\n\n")}\n\nTHE SOURCE TRANSCRIPT (for facts only):\n${String(transcript || "").slice(0, 40000)}` }],
-    model, apiKey, maxTokens: 16000, maxSearches: 0, signal,
+    model, apiKey, maxTokens: 16000, maxSearches: 0, signal, stage: "Writer pass",
   });
   return parsed && Array.isArray(parsed.blocks) ? parsed.blocks : null;
 }
@@ -1925,15 +1990,28 @@ async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal
   const { parsed } = await streamAndParse({
     system: RETENTION_RULES,
     messages: [{ role: "user", content: `${story}THE SCRIPT, IN ORDER:\n\n${parts.join("\n\n")}${mustFix.length ? `\n\nLINES THAT MUST BE FIXED (each one breaks a hard rule):\n${flawText(mustFix)}` : ""}\n\nTHE SOURCE TRANSCRIPT (for facts only):\n${String(transcript || "").slice(0, 40000)}` }],
-    model, apiKey, maxTokens: 16000, maxSearches: 0, signal,
+    model, apiKey, maxTokens: 16000, maxSearches: 0, signal, stage: "Retention review",
   });
   return parsed && Array.isArray(parsed.map) ? parsed : null;
 }
 
-export async function generateVoiceover({ history = [], apiKey, model = "claude-sonnet-5", onStatus, signal, noSearch = false, transcript = "", title = "", task = null }) {
+export async function generateVoiceover({ mode = "standard", ...opts }) {
+  const plan = voPlanFor(mode, opts.model || "claude-sonnet-5");
+  const meter = startMeter();
+  let out;
+  try { out = await voiceoverRun({ ...opts, plan }); }
+  finally { meter.stop(); }
+  // the package's real cost: every call it made, by stage
+  if (out && out.stats) out.stats = { ...out.stats, mode: plan.mode, cost: meterSummary(meter.calls) };
+  return out;
+}
+
+async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSearch = false, transcript = "", title = "", task = null }) {
+  const model = plan.rest;
   const { parsed, text, truncated, searchCount, cacheInfo, stats } = await streamAndParse({
-    system: VO_SYSTEM, messages: history, model, apiKey,
-    maxTokens: 64000, maxSearches: noSearch ? 0 : 6, onStatus, signal,
+    system: VO_SYSTEM, messages: history, model: plan.script, apiKey,
+    // lean: two searches at most (each one is a cent, more than a whole lean script)
+    maxTokens: 64000, maxSearches: noSearch ? 0 : plan.lean ? 2 : 6, onStatus, signal, stage: "Script draft",
   });
   if (parsed && parsed.voiceover && Array.isArray(parsed.voiceover.blocks)) {
     const vo = parsed.voiceover;
@@ -1945,7 +2023,7 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
     // The writer rewrites all the narration from the plan; if it fails, the
     // first draft stands.
     try {
-      const written = await writeNarration({ vo, transcript, apiKey, model, onStatus, signal });
+      const written = await writeNarration({ vo, transcript, apiKey, model: plan.writer, onStatus, signal });
       if (written) {
         const byId = {};
         written.forEach((w) => { if (w && w.id && typeof w.text === "string" && wordsIn(w.text) >= 6) byId[w.id] = w.text.trim(); });
@@ -1981,7 +2059,7 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
     // planned. If it fails, the editor can regenerate each section.
     let metaNote = "";
     let metaErr = "";
-    const metaRun = voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal }).catch((e) => {
+    const metaRun = voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal, lean: plan.lean }).catch((e) => {
       if (e && (e.cancelled || e.name === "AbortError")) throw e;
       metaErr = String((e && e.message) || e || "").split("\n")[0].slice(0, 160);
       return null;
@@ -1990,7 +2068,7 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
     // script still stands and the editor sees the blocks without visuals.
     let visualsNote = "";
     try {
-      const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal });
+      const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal, lean: plan.lean });
       if (vis) {
         // Custom animations: designed and checked now, a few at a time, so
         // they're ready when the package opens. One that fails keeps a note
@@ -2003,7 +2081,7 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
         customs.forEach((g) => { g._dur = Math.max(5, Math.min(20, Math.round(wordsIn(g.covers) / 2.5) || 8)); });
         if (customs.length) {
           const { designAll } = await import("./bespoke/designer");
-          await designAll(customs, { transcript, apiKey, model, signal, onStatus: (text) => onStatus && onStatus({ phase: "writing", field: text, labels: [] }) });
+          await designAll(customs, { transcript, apiKey, model, signal, lean: plan.lean, onStatus: (text) => onStatus && onStatus({ phase: "writing", field: text, labels: [] }) });
           customs.forEach((g) => { delete g._dur; });
         }
       }

@@ -17,6 +17,12 @@ const ROLES = [
 ];
 const ROLE = Object.fromEntries(ROLES.map((r) => [r.id, r]));
 const ROLE_TONE = { admin: COLORS.orange, supervisor: COLORS.teal, editor: COLORS.violet, partner: "#7FA2FF", none: COLORS.textFaint };
+// Rough cost of one voice-over package with about a dozen animations.
+const VO_MODE_CHOICES = [
+  { id: "standard", label: "Standard", price: "≈ $5–6", note: "The model above does every step, with an art-director check on each animation." },
+  { id: "mixed", label: "Sonnet script", price: "≈ $0.30", note: "Sonnet 5.5 writes and polishes the script; Haiku 5.5 plans, designs and writes the titles." },
+  { id: "lean", label: "Haiku everything", price: "≈ $0.10", note: "Haiku 5.5 does every step. Cheapest; scripts and animations may be simpler." },
+];
 const MODELS = [
   { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "Best writing and judgement; slower and costs more" },
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "Strong and quicker; the usual choice" },
@@ -466,12 +472,12 @@ function CreatedNote({ info, onDone }) {
 
 function StudioSection({ isAdmin, aiConfig, onSave }) {
   const cfg = aiConfig || {};
-  const start = { anthropicKey: cfg.anthropicKey || "", model: cfg.model || "claude-sonnet-5-5", adOptions: cfg.adOptions || "" };
+  const start = { anthropicKey: cfg.anthropicKey || "", model: cfg.model || "claude-sonnet-5-5", adOptions: cfg.adOptions || "", voMode: cfg.voMode || "standard" };
   const [v, setV] = useState(start);
   const [saved, setSaved] = useState(false);
   const known = MODELS.some((m) => m.id === v.model);
   const [custom, setCustom] = useState(!known);
-  const dirty = v.anthropicKey !== start.anthropicKey || v.model !== start.model || v.adOptions !== start.adOptions;
+  const dirty = v.anthropicKey !== start.anthropicKey || v.model !== start.model || v.adOptions !== start.adOptions || v.voMode !== start.voMode;
 
   if (!isAdmin) {
     return (
@@ -508,6 +514,22 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
             </button>
           </div>
           {custom && <input value={v.model} onChange={(e) => setV({ ...v, model: e.target.value.trim() })} placeholder="e.g. claude-sonnet-5-5" spellCheck={false} style={field} className={`${inputCls} font-mono max-w-md`} />}
+        </div>
+        <div className="flex flex-col gap-2" data-testid="vo-mode">
+          <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Voice-over packages: cost</span>
+          <span style={{ color: COLORS.textMuted }} className="text-xs leading-snug">Which model does each part of a voice-over package. Generate the same task under two settings to compare; each package shows what it cost.</span>
+          <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }} role="radiogroup">
+            {VO_MODE_CHOICES.map((m) => {
+              const on = v.voMode === m.id;
+              return (
+                <button key={m.id} type="button" role="radio" aria-checked={on} onClick={() => setV({ ...v, voMode: m.id })}
+                  style={{ borderColor: on ? COLORS.teal : COLORS.border, backgroundColor: on ? COLORS.tealSoft : COLORS.bg }} className="rounded-xl border px-3 py-2.5 text-left flex flex-col gap-0.5">
+                  <span style={{ color: on ? COLORS.teal : COLORS.textPrimary }} className="text-sm font-semibold">{m.label} <span style={{ color: COLORS.textMuted }} className="font-mono text-xs font-normal">{m.price}</span></span>
+                  <span style={{ color: COLORS.textMuted }} className="text-xs leading-snug">{m.note}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
         <Field label="Ad-suitability options (optional)" hint="Your own self-certification categories, if they differ from YouTube's standard list. One per line.">
           <textarea value={v.adOptions} onChange={(e) => setV({ ...v, adOptions: e.target.value })} rows={4} style={field} className="w-full rounded-xl border px-3.5 py-3 text-sm outline-none leading-relaxed focus:ring-2 focus:ring-[rgba(45,212,196,0.35)]" />
