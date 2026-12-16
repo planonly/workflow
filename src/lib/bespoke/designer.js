@@ -15,7 +15,7 @@ const KIT_DOC = `THE KIT (the only things you may use besides the canvas 2D API 
   kit.hexA("#E3261E", 0.4) → rgba string
   kit.background(ctx) — the house background; call it first in every frame
   kit.glow(ctx, x, y, radius, color, strength 0..1, squash) — a soft pool of light behind the focus
-  kit.text(ctx, str, { x, y, size, weight, color, align, maxWidth, lineHeight, serif, alpha, maxLines, tracking, upper, baseline }) → { width, height, lines } — wraps inside maxWidth; y is the top of the first line by default
+  kit.text(ctx, str, { x, y, size, weight, color, align, maxWidth, lineHeight, serif, alpha, maxLines, tracking, upper, baseline }) → { width, height, lines, size } — wraps inside maxWidth, and sets the text smaller (down to about half size) rather than drop words when it needs more than maxLines, so give it room; y is the top of the first line by default
   kit.fit(ctx, str, maxWidth, size, weight, min, serif) → the largest size that fits one line
   kit.kicker(ctx, str, x, y, { alpha, color, size }) — small red letter-spaced label
   kit.num(value, decimals, { prefix, suffix }) → "12,345.6"
@@ -217,12 +217,15 @@ export async function designCustom(g, { dur = 8, transcript = "", note = "", pre
   // whether one layout fix is needed.
   if (lean) {
     const left = measuredText(run.shots || []);
-    if (!left) return { code, note: "Measured: no overlaps or text off the frame." };
-    onStatus && onStatus(`Fixing the layout of “${g.title || "animation"}”…`);
-    const fix = await ask(DESIGNER_RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nThe app measured these layout problems in the drawn frames. Fix every one, changing nothing else: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}\n\nReturn the corrected function body.`, "Animation: layout fix");
+    // timed to the words: the code has to read the narration's cues, not fixed seconds
+    const untimed = cues.length > 1 && !/kit\.cue\s*\(/.test(code);
+    if (!left && !untimed) return { code, note: "Measured: no overlaps or text off the frame; timed to the narration." };
+    onStatus && onStatus(`Fixing “${g.title || "animation"}”…`);
+    const problems = [left ? `The app measured these layout problems in the drawn frames. Fix every one: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}` : "", untimed ? "It isn't timed to the narration: it never calls kit.cue. Make each element the narration names enter at kit.cue(its words, fallback) - 0.15, in the order they are said, with the times computed once at the top." : ""].filter(Boolean).join("\n\n");
+    const fix = await ask(DESIGNER_RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\n${problems}\n\nChange nothing else. Return the corrected function body.`, untimed && !left ? "Animation: timing fix" : "Animation: layout fix");
     const next = codeOf(fix.text);
-    if (next) { const r2 = await tryRun(next, dur, data); if (!r2.error) { code = next; return { code, note: measuredText(r2.shots) ? "Layout fixed in part; check the text placement." : "Layout fixed: no overlaps left." }; } }
-    return { code, note: "Some text overlaps or runs off the frame; check it before using." };
+    if (next) { const r2 = await tryRun(next, dur, data); if (!r2.error) { code = next; return { code, note: measuredText(r2.shots) ? "Fixed in part; check the text placement." : untimed && !/kit\.cue\s*\(/.test(code) ? "Layout clean, but not timed to the words." : "Fixed: no overlaps left, timed to the narration." }; } }
+    return { code, note: left ? "Some text overlaps or runs off the frame; check it before using." : "Not timed to the words; Redesign if it's out of step." };
   }
 
   // look at it and fix what's wrong, once

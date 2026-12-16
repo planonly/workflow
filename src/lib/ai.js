@@ -1,6 +1,6 @@
 import { VO_SYSTEM } from "./voPrompt";
 import ICONS from "./icons.json";
-import { gapsIn } from "./coverage";
+import { gapsIn, sentencesOf } from "./coverage";
 // Claude client for turning a clip transcript into a publishing package.
 //
 // The API key is held in this browser only — never committed, never synced to
@@ -1580,7 +1580,10 @@ const ICON_LIST = Object.keys(ICONS).join(", ");
 
 const VISUAL_TEXT = `Every sentence of narration has something on screen, and you decide what. Two lists per block cover it between them, in order, with no gaps: "graphics" (animations the app makes itself) and "shots" (footage or photos the editor puts in). Each entry names, in "covers", the exact sentence or sentences of this block's "text" it plays over, copied character for character.
 
-You make the graphics; the editor only fetches footage. Anything that is a map, a location pin, a number, a figure or sentence length, a comparison, a sequence of dates, or a key fact or statement on screen is a graphic in "graphics" — never written as a shot, never left as an instruction like "map graphic of…" or "on-screen text restating…".
+You make the graphics; the editor only fetches footage. Split the narration between them by what each does best:
+  - FOOTAGE AND PHOTOS (shots) for the people, places and moments themselves: who is speaking or being talked about (their photo, their testimony, their arrival), the building, the hearing room, the event, the document's first page, the headline. Real pictures keep a viewer watching; a video made only of diagrams feels like a slideshow. Plan footage for roughly half the narration, and every person the story is about appears on screen in a real photo or clip at least once.
+  - ANIMATIONS (graphics) only where a drawing explains what a picture or the words can't: where places are and how they relate (a map), a figure and its scale, a sequence or timeline, how something works step by step, who is connected to whom and how, a comparison. Never leave one as an instruction like "map graphic of…".
+  - NOT AN ANIMATION: the narration's own words set in boxes or cards; a quote or a claim in a frame; a list of labels; a question in large type with boxes beside it. These add nothing the voice doesn't already say. Those lines get a shot: the person who said it, the place, the document.
 
 SHOTS — footage and photos only:
   { "covers": "", "show": "", "from": "", "find": [ { "q": "", "where": "video" } ], "links": [ { "label": "", "url": "" } ] }
@@ -1615,7 +1618,7 @@ ANIMATIONS (graphics): every one is designed from scratch by a motion designer f
   - MAPS. Whenever the narration names a place (a country, state, city, coast, neighbourhood, street, station, building, site, a point at sea), show it on a map the first time it matters, as a custom animation with "map":
       "map": { "places": [ { "name": "label on screen", "place": "search name, written the way OpenStreetMap names it, with the area (\"Bodega Bay, California\")", "lat": number or null, "lon": number or null } ], "regions": ["US states or countries the story is about, by their common English name"], "streets": true when the streets or the coastline in detail matter (a city, a station, a stretch of coast), false for a whole state or country }
     The app looks up every place, draws the real coastline and borders, and lays an OpenStreetMap base under it when "streets" is true, so the designer works on true geography. Give "lat"/"lon" only when the source or your search states them (a wreck site at sea, a site with no address); otherwise leave them null and let the app look the place up. Put any distance the map should show in "facts", exactly as the source states it; the designer never measures one itself. The brief says what the map is for: where the birds are turning up along the coast, where the wreck lies relative to the shore, the route between two stations.
-  - QUESTION MOMENTS. When the narration asks the video's main question, or one of the questions it will answer, that line gets its own animation, built around the question. The question itself in large type, in the narration's words, with the picture of what is known so far around it and a clear gap where the answer will go. For "Where is the oil coming from?": the California coastline, the beaches where oiled birds are turning up marked with their counts, oil traced back offshore and stopping at a question mark out at sea. It shows only what the viewer knows at that point. It never reveals or hints at the answer. Its "facts" hold the question exactly as narrated plus the known facts it shows.
+  - THE QUESTION MOMENT. At most ONE animation in the whole video is built around a question: the video's main question, the first time it is asked, and only when the question can be drawn as a picture of what is known so far with a gap where the answer will go. For "Where is the oil coming from?": the California coastline, the beaches where oiled birds are turning up marked with their counts, oil traced back offshore and stopping at a question mark out at sea. It never reveals or hints at the answer. If the question can't be drawn that way (it's about trust, motive, a person's judgement), it gets no animation: give that line a shot of the person it's about. Every other question in the narration gets a shot.
   - A post's or a headline's words must appear exactly in the script or the transcript; never write one from memory. A time, a date and a status must also come from them.
   - EVERY ANIMATION IS DATA-RICH. An animation earns its place by showing what the narration does not: the exact figure, date, time, age, name, place, count, charge, amount or distance, laid out so the viewer sees something they could not hear. It never just restates the voice-over in fewer words.
     Every value on screen is specific. Never a vague word where a fact should be:
@@ -1709,13 +1712,14 @@ async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signa
   throw lastErr || new Error("no reply");
 }
 
-// How many animations each voice-over block needs: one per ~15 seconds of
-// narration (read at about 2.5 words a second), never fewer than one.
+// How many animations each voice-over block needs: about one per 25 seconds
+// of narration (read at about 2.5 words a second). A short block can have
+// none: the rest of the narration goes to footage and photos.
 const wordsIn = (t) => String(t || "").split(/\s+/).filter(Boolean).length;
 export function animationTargets(blocks) {
   return blocks.filter((b) => b.type === "vo").map((b) => {
     const seconds = Math.round(wordsIn(b.text) / 2.5);
-    return { id: b.id, seconds, need: Math.max(1, Math.round(seconds / 15)) };
+    return { id: b.id, seconds, need: Math.round(seconds / 25), most: Math.max(1, Math.ceil(seconds / 12)) };
   });
 }
 
@@ -1765,7 +1769,19 @@ function checkVisuals(parsed, targets, blocks = []) {
     const g = ((byId[t.id] || {}).graphics || []).filter((x) => x && x.kind);
     all.push(...g);
     if (g.length < t.need) short.push(`${t.id} (about ${t.seconds}s of narration) needs ${t.need} animation${t.need > 1 ? "s" : ""}; you gave ${g.length}`);
+    if (g.length > t.most) short.push(`${t.id} (about ${t.seconds}s of narration) has ${g.length} animations; at most ${t.most}. Keep the ones that explain something visually and give the other lines shots`);
   });
+  // footage: real pictures for about half the narration
+  let sentences = 0, onShots = 0;
+  blocks.filter((b) => b.type === "vo").forEach((b) => {
+    const n = sentencesOf(b.text).length;
+    sentences += n;
+    onShots += n - gapsIn(b.text, (byId[b.id] || {}).shots || []).length;
+  });
+  if (sentences >= 6 && onShots < sentences * 0.35) short.push(`only ${onShots} of ${sentences} sentences have footage or photos. Give about half the narration shots: the people (their photo, their testimony), the places and the moments themselves. Statements, quotes and questions get shots, not animations`);
+  // one question animation at most
+  const questionCards = all.filter((g) => /\?\s*["”’]?\s*$/.test(String(g.covers || "").trim()) || /\bthe question\b|\bquestion in large type\b/i.test(`${g.title || ""} ${g.brief || ""}`));
+  if (questionCards.length > 1) short.push(`${questionCards.length} animations are built around a question (${questionCards.map((g) => `"${g.title || g.covers}"`).join(", ")}). At most one, for the main question; give the other lines shots`);
   // every animation is custom, with a brief
   const scenes = all.filter((g) => g.kind === "custom" && g.brief).length;
   const needScenes = all.length;
@@ -1811,19 +1827,20 @@ export async function generateVisuals({ voiceover, transcript = "", title = "", 
   if (lean) noSearch = true;
   const blocks = (voiceover.blocks || []);
   const targets = animationTargets(blocks);
+  const tById = Object.fromEntries(targets.map((t) => [t.id, t]));
   const script = blocks.map((b) => b.type === "vo"
-    ? `[${b.id}] VOICE-OVER — ${b.label || ""} (about ${Math.round(wordsIn(b.text) / 2.5)}s, needs at least ${Math.max(1, Math.round(Math.round(wordsIn(b.text) / 2.5) / 15))} animation${Math.round(wordsIn(b.text) / 2.5) >= 23 ? "s" : ""})\n${b.text}`
+    ? `[${b.id}] VOICE-OVER — ${b.label || ""} (about ${tById[b.id].seconds}s; animations: ${tById[b.id].need ? `at least ${tById[b.id].need}, ` : "none required, "}at most ${tById[b.id].most}; the rest footage and photos)\n${b.text}`
     : (() => { const sec = Math.round(wordsIn(b.quote || "") / 2.5); return `[${b.id}] SOURCE CLIP — ${b.speaker || ""} (about ${sec}s${sec > 25 ? `; long: needs ${Math.max(1, Math.round(sec / 15))} half-screen animation${sec >= 23 * 2 ? "s" : ""} beside it` : ""}): "${(b.quote || b.startsWith || "").slice(0, 600)}"`; })()).join("\n\n");
   const total = targets.reduce((a, t) => a + t.need, 0);
   const st = voiceover.story || {};
   const questions = [st.question, ...blocks.filter((b) => b.type === "vo" && b.open).map((b) => `${b.open} (open at the end of ${b.id})`)].filter(Boolean);
   const user = `VIDEO: ${title || voiceover.angle || ""}
-${voiceover.angle ? `ANGLE: ${voiceover.angle}\n` : ""}${questions.length ? `THE QUESTIONS THIS VIDEO ASKS (the first is the main one; where the narration asks one aloud, see QUESTION MOMENTS; never show an answer before the narration gives it${st.payoff ? `: the answer, "${st.payoff}", is revealed only in its payoff block` : ""}):\n${questions.map((q) => `  - ${q}`).join("\n")}\n` : ""}
+${voiceover.angle ? `ANGLE: ${voiceover.angle}\n` : ""}${questions.length ? `THE QUESTIONS THIS VIDEO ASKS (the first is the main one; see THE QUESTION MOMENT: at most one animation is built around a question; never show an answer before the narration gives it${st.payoff ? `: the answer, "${st.payoff}", is revealed only in its payoff block` : ""}):\n${questions.map((q) => `  - ${q}`).join("\n")}\n` : ""}
 THE SCRIPT, IN ORDER (voice-over blocks carry the ids you answer for):
 
 ${script}
 
-HOW MANY: ${total} animations in all — at least the number given for each block. Every one is a custom animation with a brief. Any place the narration names goes on a map (a custom animation with "map") the first time it matters.
+HOW MANY: about ${Math.max(total, 1)} animations in all, within each block's range, each one explaining something visually. Footage and photos for about half the narration, including every person the story is about. Every animation is a custom animation with a brief. A place goes on a map (a custom animation with "map") the first time where it is matters to the story; a place that is only a name (a company's home country, where someone works) doesn't need one.
 
 THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
 ${String(transcript || "").slice(0, 60000)}`;

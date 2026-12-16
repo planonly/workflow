@@ -24,9 +24,14 @@ async function build(m, half) {
   // 1. places: coordinates the source gave, else looked up
   const raw = (m.places || []).filter((p) => p && (p.name || p.place)).slice(0, 12);
   const { locate } = await import("../geocode.js");
+  const { loadAtlas, findFeature, mainland } = await import("../motion.js");
   const places = [];
   for (const p of raw) {
+    // a whole country or US state is placed at the middle of its real outline;
+    // a place search for "China" can land on China, Maine
+    const whole = await wholeRegion(p.place || p.name, { loadAtlas, findFeature, mainland });
     if (finite(p.lat) && finite(p.lon)) places.push({ name: p.name || p.place, lat: +p.lat, lon: +p.lon, found: "given" });
+    else if (whole) places.push({ name: p.name || p.place, lat: whole.c[1], lon: whole.c[0], found: "outline", bounds: whole.b });
     else {
       const r = await locate({ name: p.name, place: p.place || p.name, alt: p.alt || [] });
       if (r && finite(r.lat)) places.push({ name: p.name || p.place, lat: +r.lat, lon: +r.lon, found: r.found });
@@ -36,30 +41,44 @@ async function build(m, half) {
   const located = places.filter((p) => p.lat !== null);
 
   // 2. regions: real outlines from the atlas (US states, else countries)
-  const { loadAtlas, findFeature, mainland } = await import("../motion.js");
   const regions = [];
   for (const name of (m.regions || []).slice(0, 8)) {
     let f = null, d3 = null;
+    // a true match in either atlas first: "United States" is the country, not the US Virgin Islands
+    const exact = (x) => String(x || "").toLowerCase().replace(/^the /, "").trim();
     for (const region of ["us", "world"]) {
       const a = await loadAtlas(region);
       d3 = a.d3;
-      f = findFeature(a.features, name, region);
-      if (f) break;
+      const hit = findFeature(a.features, name, region);
+      if (hit && (exact(hit.properties.name) === exact(name) || region === "world")) { f = hit; break; }
+    }
+    if (!f) {
+      const a = await loadAtlas("us");
+      f = findFeature(a.features, name, "us");
     }
     if (f) regions.push({ name, f, main: mainland(f, d3), d3 });
   }
 
   // 3. the area to show: the places, or the regions when there are no places
   let west, east, south, north;
+  // a whole country shows all of itself, not just its middle
+  const pts = located.flatMap((p) => (p.bounds ? [[p.bounds[0][0], p.bounds[0][1]], [p.bounds[1][0], p.bounds[1][1]], [p.lon, p.lat]] : [[p.lon, p.lat]]));
   if (located.length) {
-    west = Math.min(...located.map((p) => p.lon)); east = Math.max(...located.map((p) => p.lon));
-    south = Math.min(...located.map((p) => p.lat)); north = Math.max(...located.map((p) => p.lat));
+    west = Math.min(...pts.map((p) => p[0])); east = Math.max(...pts.map((p) => p[0]));
+    south = Math.min(...pts.map((p) => p[1])); north = Math.max(...pts.map((p) => p[1]));
   } else if (regions.length) {
     const d3 = regions[0].d3;
     const b = regions.map((r) => d3.geoBounds(r.main));
     west = Math.min(...b.map((x) => x[0][0])); east = Math.max(...b.map((x) => x[1][0]));
     south = Math.min(...b.map((x) => x[0][1])); north = Math.max(...b.map((x) => x[1][1]));
   } else return { places, regions: [], base: null, view: null, credit: "", note: "None of the places could be found on a map." };
+  // across the Pacific (the US and China, say): the short way round, not across Europe
+  const wide = east - west > 180;
+  if (wide) {
+    const lons = pts.map((p) => (p[0] < 0 ? p[0] + 360 : p[0]));
+    if (lons.length) { west = Math.min(...lons); east = Math.max(...lons); }
+    else { const w = west; west = east; east = w + 360; }
+  }
   // never closer than a neighbourhood for streets, a stretch of country otherwise
   const minSpan = m.streets ? 0.03 : 0.6;
   if (east - west < minSpan) { const c = (east + west) / 2; west = c - minSpan / 2; east = c + minSpan / 2; }
@@ -69,6 +88,8 @@ async function build(m, half) {
   const pad = half ? { top: 260, bottom: 220, left: 1100, right: 180 } : { top: 280, bottom: 220, left: 300, right: 300 };
   let base = null, view = null, credit = "";
   try {
+    // street tiles are for a city or a stretch of country; a hemisphere is drawn from the outlines
+    if (wide || east - west > 100) throw new Error("too wide for tiles");
     const { renderStreetMap } = await import("../streetmap.js");
     const r = await renderStreetMap({
       points: located, width: W, height: H, pad, bounds: [[west, south], [east, north]],
@@ -92,7 +113,7 @@ async function build(m, half) {
   };
   return {
     base, view, credit,
-    places: places.map((p) => (p.lat === null ? { ...p, x: null, y: null } : { ...p, ...xy(proj(p.lon, p.lat)) })),
+    places: places.map(({ bounds, ...p }) => (p.lat === null ? { ...p, x: null, y: null } : { ...p, ...xy(proj(p.lon, p.lat)) })),
     regions: regions.map((r) => ({ name: r.name, rings: ringsOf(r.f.geometry) })),
   };
 }
@@ -114,7 +135,9 @@ const xy = ([x, y]) => ({ x: Math.round(x), y: Math.round(y) });
 // lon/lat -> frame pixels for an image whose edges are `view` (Web Mercator)
 export function projector(view) {
   const x0 = view.west, x1 = view.east, y0 = mercY(view.north), y1 = mercY(view.south);
-  return (lon, lat) => [((lon - x0) / (x1 - x0)) * W, ((mercY(lat) - y0) / (y1 - y0)) * H];
+  // a longitude is taken on the turn of the globe the view shows
+  const unwrap = (lon) => { let l = lon; while (l < x0 - 90) l += 360; while (l >= x0 + 270) l -= 360; return l; };
+  return (lon, lat) => [((unwrap(lon) - x0) / (x1 - x0)) * W, ((mercY(lat) - y0) / (y1 - y0)) * H];
 }
 
 // A plain dark land-and-water map from the atlas, when tiles can't be reached.
@@ -124,7 +147,7 @@ async function atlasBase(b, pad) {
     const world = await loadAtlas("world"), us = await loadAtlas("us");
     const d3 = world.d3;
     const box = { type: "Feature", geometry: { type: "MultiPoint", coordinates: [[b.west, b.south], [b.east, b.north]] } };
-    const projection = d3.geoMercator().fitExtent([[pad.left, pad.top], [W - pad.right, H - pad.bottom]], box);
+    const projection = d3.geoMercator().rotate([-(b.west + b.east) / 2, 0]).fitExtent([[pad.left, pad.top], [W - pad.right, H - pad.bottom]], box);
     const c = new OffscreenCanvas(W, H), ctx = c.getContext("2d");
     ctx.fillStyle = "#121826"; ctx.fillRect(0, 0, W, H);
     const path = d3.geoPath(projection, ctx);
@@ -133,7 +156,10 @@ async function atlasBase(b, pad) {
     ctx.setLineDash([4, 3]);
     us.features.forEach((f) => { ctx.beginPath(); path(f); ctx.stroke(); });
     const nw = projection.invert([0, 0]), se = projection.invert([W, H]);
-    return { base: c.transferToImageBitmap(), view: { west: nw[0], north: nw[1], east: se[0], south: se[1] } };
+    // the view's longitudes run continuously west to east, even across the date line
+    let west = nw[0], east = se[0];
+    while (east <= west) east += 360;
+    return { base: c.transferToImageBitmap(), view: { west, north: nw[1], east, south: se[1] } };
   } catch (e) { return null; }
 }
 
@@ -146,4 +172,23 @@ export function describeGeo(geo) {
   return `\n\nMAP (real geography, ready in kit.geo; see MAPS in your instructions):
   The base map fills the frame${geo.credit ? " (OpenStreetMap, no labels)" : " (outline map)"}. Places at their true positions in frame pixels:
 ${pl || "  (none)"}${rg ? `\n  Outlines available with kit.geo.region(ctx, name, …): ${rg}` : ""}`;
+}
+
+// The middle of a country or US state, when a place is one by name.
+async function wholeRegion(name, { loadAtlas, findFeature, mainland }) {
+  const n = String(name || "").trim();
+  if (!n || n.includes(",")) return null;
+  const clean = (x) => String(x || "").toLowerCase().replace(/^the /, "").trim();
+  for (const region of ["us", "world"]) {
+    try {
+      const a = await loadAtlas(region);
+      const f = findFeature(a.features, n, region);
+      // only a true match: "Georgia" the state, never a fuzzy one
+      if (f && (clean(f.properties.name) === clean(n) || region === "world" && ["united states", "usa", "us", "america", "uk", "britain", "russia", "south korea", "north korea"].includes(clean(n)))) {
+        const main = mainland(f, a.d3);
+        return { c: a.d3.geoCentroid(main), b: a.d3.geoBounds(main) };
+      }
+    } catch (e) { /* no atlas: fall back to the place search */ }
+  }
+  return null;
 }

@@ -132,14 +132,20 @@ function makeKit() {
       const { x = 0, y = 0, size = 48, weight = 500, color = C.white, align = "left", maxWidth = 1600, lineHeight = 1.18, serif = false, alpha = 1, maxLines = 6, tracking = 0, upper = false, baseline = "top" } = o;
       let s = String(str == null ? "" : str); if (upper) s = s.toUpperCase();
       ctx.save();
-      ctx.font = serif ? kit.serif(weight, size) : kit.font(weight, size);
       if ("letterSpacing" in ctx) ctx.letterSpacing = `${tracking}px`;
       ctx.fillStyle = color; ctx.globalAlpha *= alpha; ctx.textAlign = align; ctx.textBaseline = baseline;
-      const lines = kit.wrap(ctx, s, maxWidth).slice(0, maxLines);
+      // never drop words: text that needs more than maxLines is set smaller until it fits
+      let sz = size, lines;
+      for (;;) {
+        ctx.font = serif ? kit.serif(weight, sz) : kit.font(weight, sz);
+        lines = kit.wrap(ctx, s, maxWidth);
+        if (lines.length <= maxLines || sz <= Math.max(16, size * 0.55)) break;
+        sz = Math.max(Math.max(16, size * 0.55), sz * 0.92);
+      }
       let width = 0;
-      lines.forEach((l, i) => { ctx.fillText(l, x, y + i * size * lineHeight); width = Math.max(width, ctx.measureText(l).width); });
+      lines.forEach((l, i) => { ctx.fillText(l, x, y + i * sz * lineHeight); width = Math.max(width, ctx.measureText(l).width); });
       ctx.restore();
-      return { width, height: lines.length * size * lineHeight, lines };
+      return { width, height: lines.length * sz * lineHeight, lines, size: sz };
     },
     wrap(ctx, str, maxWidth) {
       const out = []; let line = "";
@@ -361,11 +367,18 @@ function flushText(c, audit) {
     c.save();
     c.setTransform(h.tf);
     for (const k in h.st) { if (h.st[k] !== undefined) { try { c[k] = h.st[k]; } catch (e) { /* not settable here */ } } }
+    // text that would run off the frame is narrowed to fit inside it
+    if (!h.tf.b && !h.tf.c && h.tf.a > 0) {
+      const w = c.measureText(h.text).width * h.tf.a, sx = h.tf.a * h.x + h.tf.e, m = 40;
+      const room = h.st.textAlign === "center" ? 2 * Math.min(sx - m, W - m - sx) : h.st.textAlign === "right" || h.st.textAlign === "end" ? sx - m : W - m - sx;
+      if (w > room && room > 60) h.maxWidth = Math.min(h.maxWidth === undefined ? Infinity : h.maxWidth, room / h.tf.a);
+    }
     if (h.kind === "fill") { if (h.maxWidth === undefined) rawFill(h.text, h.x, h.y); else rawFill(h.text, h.x, h.y, h.maxWidth); }
     else if (h.maxWidth === undefined) rawStroke(h.text, h.x, h.y); else rawStroke(h.text, h.x, h.y, h.maxWidth);
     if (audit && h.kind === "fill" && h.st.globalAlpha > 0.35 && h.text.trim()) {
       const m = c.measureText(h.text);
-      const lx = h.x - m.actualBoundingBoxLeft, rx = h.x + m.actualBoundingBoxRight, ty = h.y - m.actualBoundingBoxAscent, by = h.y + m.actualBoundingBoxDescent;
+      const k = h.maxWidth !== undefined && m.width > h.maxWidth ? h.maxWidth / m.width : 1;
+      const lx = h.x - m.actualBoundingBoxLeft * k, rx = h.x + m.actualBoundingBoxRight * k, ty = h.y - m.actualBoundingBoxAscent, by = h.y + m.actualBoundingBoxDescent;
       const pts = [[lx, ty], [rx, ty], [lx, by], [rx, by]].map(([px, py]) => [h.tf.a * px + h.tf.c * py + h.tf.e, h.tf.b * px + h.tf.d * py + h.tf.f]);
       boxes.push({ text: h.text, x0: Math.min(...pts.map((q) => q[0])), x1: Math.max(...pts.map((q) => q[0])), y0: Math.min(...pts.map((q) => q[1])), y1: Math.max(...pts.map((q) => q[1])) });
     }
