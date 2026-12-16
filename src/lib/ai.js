@@ -1541,10 +1541,10 @@ ANIMATIONS (graphics): every one is designed from scratch by a motion designer f
   - "covers" is the exact sentence or sentences of this block's "text" that the animation plays over, copied character for character. The animation runs for exactly that stretch of the narration.
   - Plan them for the whole video before you write: count them against the voice-over length, and give every place a map the first time it matters. Vary them: no two in a row built on the same idea or layout.
   - THE BRIEF is what the designer builds from. Write it as a designer wants it:
-      · the hero: the one subject, drawn large (the coastline, the ship on the seafloor, the bird, the count of birds as marks, the two oil samples);
-      · the ONE change it goes through that is the point (the slick spreads, the count fills, the two traces slide together and match, the route draws from A to B);
-      · how it builds over the seconds, in order;
-      · what stays gently alive once it has built (a pulse, a ripple, a shimmer);
+      · the subject, drawn (the coastline with the beaches where birds are found, the ship on the seafloor in cross-section, the count of birds as marks, the two oil samples);
+      · the beats it builds through as the narrator speaks, usually two to four, each adding a layer or transforming what's there (the samples appear; their traces draw; the traces slide together; MATCH; the tally of matched samples fills);
+      · the layers of detail that make it rich: the data, annotations, comparisons, scale, the secondary facts from "facts";
+      · what stays gently alive once it has built;
       · what the viewer should come away understanding.
     Not a list of text to put on screen, and not a layout of boxes. Think in explainer moves: how it works (a mechanism step by step), a cutaway or cross-section, a zoom from the big picture down to the one place that matters, scale made visible or compared to something familiar, side-by-side comparison at the same scale, a route or a spread, change over time, a call-out ring around one thing, a grid where one tile breaks the pattern.
   - Even a simple fact gets a picture: a figure is a counter with what it counts drawn beside it; a quote sits with its speaker and the moment it was said; a list of people or organisations is drawn as who they are and how they connect, never as a stack of text; "established versus speculation" is what is known drawn solid and what isn't drawn as an outline or a question mark.
