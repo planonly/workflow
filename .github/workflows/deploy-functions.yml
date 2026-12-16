@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.key.outputs.ready == 'true'
         with:
-          node-version: 20
+          node-version: 22
       - name: Install the functions' packages
         if: steps.key.outputs.ready == 'true'
         run: npm ci || npm install
