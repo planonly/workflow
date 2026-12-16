@@ -4,7 +4,7 @@ import { COLORS, displayNameFor, formatDuration } from "../lib/core";
 import { HomeIcon } from "./Icon";
 import { pickerGroups } from "../lib/taskOrder";
 import VoiceoverPanel from "./VoiceoverPanel";
-import { getKeys, setKeys, generatePackage, generateVoiceover, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, estimateCost, buildActivityReport } from "../lib/ai";
+import { getKeys, setKeys, generatePackage, generateVoiceover, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport } from "../lib/ai";
 
 // "00:14:22 - 00:14:51" -> 29. Returns null if the range can't be parsed.
 function parseTimecodeSeconds(range) {
@@ -882,6 +882,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         task: { ...(taskContext || {}), verifiedPeople, adOptions: keys.adOptions, wantAnchorScript, anchorScriptWordTarget, anchorScriptCustomInstructions, wantInterviewScript, wantReactionScript, reactionScriptWantOutro },
         section,
         video: activeVideo,
+        // a voice-over package: write for the video as it plays, from its script
+        voContext: result && result.kind === "voiceover" ? voContextFor(result.voiceover) : "",
         apiKey: keys.anthropic,
         model: keys.model,
         signal: controller.signal,

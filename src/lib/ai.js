@@ -921,7 +921,7 @@ const SECTION_CONFIGS = {
 // of the two prompts drifting apart, and reuses the exact same streaming
 // and parsing machinery generatePackage uses, so this isn't a second,
 // separately-trusted code path.
-export async function regenerateSection({ transcript, task, section, video, apiKey, model = "claude-sonnet-5", onStatus, signal, editorNote, noSearch = false }) {
+export async function regenerateSection({ transcript, task, section, video, apiKey, model = "claude-sonnet-5", onStatus, signal, editorNote, noSearch = false, voContext = "" }) {
   const config = SECTION_CONFIGS[section];
   if (!config) throw new Error(`Unknown section to regenerate: "${section}".`);
 
@@ -936,7 +936,7 @@ export async function regenerateSection({ transcript, task, section, video, apiK
 
 ---
 
-You already generated a complete package for this transcript. Here is the full package as it currently stands, for context and consistency:
+${voContext ? `${voContext}\n\n---\n\n` : ""}You already generated a complete package for this transcript. Here is the full package as it currently stands, for context and consistency:
 
 ${existingVideoJson}
 
@@ -1599,15 +1599,38 @@ function scriptText(vo) {
   return lines.join("\n\n");
 }
 
+// The one video's metadata, from a reply in any of the shapes it comes back in.
+const videoOf = (p) => {
+  if (!p || typeof p !== "object") return null;
+  const v = Array.isArray(p.videos) && p.videos.length ? p.videos[0] : p.video && typeof p.video === "object" ? p.video : (p.titleDescriptive || p.titleQuote || p.description) ? p : null;
+  return v && (v.titleDescriptive || v.titleQuote || v.description || v.thumbnailTextShort) ? v : null;
+};
+
+// What a regenerate of one section needs to know when the package is a voice-over video.
+export const voContextFor = (vo) => (vo && Array.isArray(vo.blocks) ? `${VO_METADATA_ASK.split("\n\nReturn ONLY")[0]}${vo.story ? `\n\nTHE VIDEO'S QUESTION: ${vo.story.question || ""}\nITS ANGLE: ${vo.angle || ""}` : ""}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}` : "");
+
 async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal }) {
   const base = buildPrompt(transcript, { ...(task || {}), contentFormat: "long", wantShorts: false, wantMultipleVideos: false, wantAnchorScript: false, wantInterviewScript: false, wantReactionScript: false, noWebSearch: !!noSearch });
   const story = vo.story ? `\n\nTHE VIDEO'S QUESTION: ${vo.story.question || ""}\nITS ANGLE: ${vo.angle || ""}` : "";
-  const { parsed } = await streamAndParse({
-    system: SYSTEM_PROMPT,
-    messages: [{ role: "user", content: `${base}\n\n---\n\n${VO_METADATA_ASK}${story}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}` }],
-    model, apiKey, maxTokens: 32000, maxSearches: noSearch ? 0 : 3, signal,
-  });
-  return parsed && Array.isArray(parsed.videos) && parsed.videos.length ? { ...parsed.videos[0], shorts: [] } : null;
+  // up to three tries: this runs while other work is busy, and a busy API refuses calls
+  let lastErr = null;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const { parsed, truncated } = await streamAndParse({
+        system: SYSTEM_PROMPT,
+        messages: [{ role: "user", content: `${base}\n\n---\n\n${VO_METADATA_ASK}${story}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}` }],
+        model, apiKey, maxTokens: 32000, maxSearches: noSearch || i > 0 ? 0 : 3, signal,
+      });
+      const v = videoOf(parsed);
+      if (v) return { ...v, shorts: [] };
+      lastErr = new Error(truncated ? "the reply ran out of room" : "the reply didn't contain them");
+    } catch (e) {
+      if (e && (e.cancelled || e.name === "AbortError")) throw e;
+      lastErr = e;
+    }
+    await new Promise((r) => setTimeout(r, 4000 * (i + 1)));
+  }
+  throw lastErr || new Error("no reply");
 }
 
 // How many animations each voice-over block needs: one per ~15 seconds of
@@ -1939,8 +1962,10 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
     // Metadata from the finished script, written while the visuals are
     // planned. If it fails, the editor can regenerate each section.
     let metaNote = "";
+    let metaErr = "";
     const metaRun = voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal }).catch((e) => {
       if (e && (e.cancelled || e.name === "AbortError")) throw e;
+      metaErr = String((e && e.message) || e || "").split("\n")[0].slice(0, 160);
       return null;
     });
     // Second step: shots and animations for every sentence. If it fails, the
@@ -1974,7 +1999,7 @@ export async function generateVoiceover({ history = [], apiKey, model = "claude-
     }
     onStatus && onStatus({ phase: "writing", field: "Writing the title, thumbnail and description…", labels: [] });
     const meta = await metaRun;
-    if (!meta) metaNote = "The titles, thumbnail and description couldn't be written this time. Regenerate those sections from the package.";
+    if (!meta) metaNote = `The titles, thumbnail and description couldn't be written this time${metaErr ? ` (${metaErr})` : ""}. Press Regenerate on each of those sections below.`;
     const videos = [meta || {}];
     return { ...parsed, kind: "voiceover", voiceover: vo, videos, notUsed: [], raw: text, searchCount, cacheInfo, truncated, stats, visualsNote, metaNote };
   }
