@@ -135,7 +135,7 @@ function Drawer({ open, onClose, label, keepMounted, children, wide }) {
   );
 }
 
-export default function TasksScreen({ loading = false, user, profiles, channels, tasks, runs, isSupervisor, onCreate, onUpdateStatus, onUpdateTask, onDelete, onBack,
+export default function TasksScreen({ loading = false, user, profiles, channels, tasks, skippedTasks = [], runs, isSupervisor, onCreate, onUpdateStatus, onUpdateTask, onDelete, onBack,
   workflows, progress, clipPackages, liveActivity, attendance, targets, teamEditors, downloads }) {
   const todayDk = useTodayKey();
   const [panel, setPanel] = useState(null); // null | "new" | "script" | { edit: id }
@@ -183,6 +183,8 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
     return Object.keys(by).sort((a, b) => nameOf(a).localeCompare(nameOf(b))).map((u) => ({ uid: u, tasks: orderGroup(by[u]) }));
   }, [filtered, statusFilter, profiles]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const skipTask = (id) => onUpdateTask(id, { skippedAt: new Date().toISOString(), skippedByUid: user.uid });
+  const restoreTask = (id) => onUpdateTask(id, { skippedAt: null, skippedByUid: null });
   const applyMove = (taskId, targetUid, index) => planMove(tasks, taskId, targetUid, index).forEach((w) => onUpdateTask(w.id, w.fields));
   // several tasks to the end of one queue, in order: each move is planned on
   // the result of the one before, then the changes are written once
@@ -253,6 +255,9 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
     onEdit: () => setPanel({ edit: t.id }),
     onDuplicate: () => duplicate(t),
     onDelete: () => { if (window.confirm("Delete this task?")) { onDelete(t.id); setOpenId(null); } },
+    // a supervisor drops it (kept as skipped, restorable); an editor puts it at the end of their queue for now
+    onSkip: isSupervisor ? () => { skipTask(t.id); setOpenId(null); } : null,
+    onSkipForNow: t.assignedToUid === user.uid && t.status !== "done" ? () => { applyMove(t.id, user.uid, null); setOpenId(null); } : null,
     downloads,
   });
   const rowFor = (t, opts = {}) => {
@@ -519,8 +524,9 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
       {isSupervisor && filtersEl}
       {isSupervisor && (
         <WaitingForEditor tasks={tasks} teamMembers={teamMembers} channels={channels}
-          onAssign={(id, u) => applyMove(id, u, null)} onAssignMany={applyMoveMany} onDelete={(id) => { if (window.confirm("Delete this task?")) onDelete(id); }} />
+          onAssign={(id, u) => applyMove(id, u, null)} onAssignMany={applyMoveMany} onSkip={skipTask} onDelete={(id) => { if (window.confirm("Delete this task?")) onDelete(id); }} />
       )}
+      {isSupervisor && <SkippedTasks tasks={skippedTasks} profiles={profiles} onRestore={restoreTask} />}
       {!isSupervisor ? editorEl : view === "board" ? boardEl : queueEl}
 
       <Drawer open={!!boardOpenTask} onClose={() => setOpenId(null)} label="Task" wide>
@@ -559,7 +565,32 @@ const agoText = (iso) => {
   const s = Math.max(0, (Date.now() - Date.parse(iso || 0)) / 1000);
   return s < 3600 ? `${Math.max(1, Math.round(s / 60))} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`;
 };
-function WaitingForEditor({ tasks, teamMembers, channels, onAssign, onAssignMany, onDelete }) {
+// Tasks someone chose not to do. Kept, so the YouTube watcher never makes them
+// again, and restorable; out of every list and count otherwise.
+function SkippedTasks({ tasks, profiles, onRestore }) {
+  const [open, setOpen] = useState(false);
+  if (!tasks || !tasks.length) return null;
+  return (
+    <section style={{ borderColor: COLORS.border }} className="border-b px-4 sm:px-6 py-2.5 flex flex-col gap-2" data-testid="skipped-tasks">
+      <button type="button" onClick={() => setOpen(!open)} style={{ color: COLORS.textMuted }} className="self-start text-[13px] font-semibold min-h-[36px]">
+        {open ? "▾" : "▸"} Skipped · {tasks.length}
+      </button>
+      {open && tasks.slice(0, 50).map((t) => (
+        <div key={t.id} style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-xl border p-2.5 flex items-center gap-3 flex-wrap" data-testid={`skipped-${t.id}`}>
+          <div className="flex-1 min-w-[200px]">
+            <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold leading-snug">{t.title}</span>
+            <p style={{ color: COLORS.textFaint }} className="text-xs mt-0.5">
+              {[t.autoSource && t.autoSource.channelName, `skipped ${agoText(t.skippedAt)}`, t.skippedByUid && profiles[t.skippedByUid] && `by ${profiles[t.skippedByUid].displayName || profiles[t.skippedByUid].name || ""}`].filter(Boolean).join(" · ")}
+            </p>
+          </div>
+          <button type="button" onClick={() => onRestore(t.id)} style={{ borderColor: COLORS.border, color: COLORS.textPrimary }} className="min-h-[36px] px-3 rounded-lg border text-[13px] font-semibold">Restore</button>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function WaitingForEditor({ tasks, teamMembers, channels, onAssign, onAssignMany, onSkip, onDelete }) {
   const [allTo, setAllTo] = useState("");
   const waiting = (tasks || []).filter((t) => !t.assignedToUid && t.status !== "done").sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   if (!waiting.length) return null;
@@ -594,6 +625,7 @@ function WaitingForEditor({ tasks, teamMembers, channels, onAssign, onAssignMany
                 <option value="">Assign to…</option>
                 {teamMembers.map((m) => <option key={m.uid} value={m.uid}>{m.name}</option>)}
               </select>
+              <button type="button" onClick={() => onSkip(t.id)} data-testid={`skip-${t.id}`} style={{ borderColor: COLORS.border, color: COLORS.textMuted }} className="min-h-[38px] px-3 rounded-lg border text-[13px] font-semibold">Skip</button>
               <button type="button" onClick={() => onDelete(t.id)} aria-label={`Delete ${t.title}`} style={{ color: COLORS.textFaint }} className="px-2 min-h-[38px] text-lg leading-none hover:opacity-80">×</button>
             </div>
           );
@@ -717,7 +749,7 @@ function DownloadStatus({ open, last, onFinish, onCancel }) {
 }
 
 function TaskDetail({ task, act, due, rank, profiles, channels, teamMembers, workflows, progress, user, isSupervisor, isMine, hero, standalone, downloads,
-  onUpdateStatus, onReassign, onEdit, onDuplicate, onDelete }) {
+  onUpdateStatus, onReassign, onEdit, onDuplicate, onDelete, onSkip, onSkipForNow }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [justDone, setJustDone] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(null);
@@ -985,6 +1017,8 @@ function TaskDetail({ task, act, due, rank, profiles, channels, teamMembers, wor
         <span className="flex-1" />
         {isSupervisor && <button onClick={onDuplicate} style={{ borderColor: "transparent", color: COLORS.textMuted }} className={ghost} data-testid={`dup-${task.id}`}>Duplicate</button>}
         {isSupervisor && <button onClick={onEdit} style={{ borderColor: COLORS.border, color: COLORS.textPrimary }} className={ghost} data-testid={`edit-${task.id}`}><Settings size={13} /> Edit</button>}
+        {onSkipForNow && !isSupervisor && <button onClick={onSkipForNow} style={{ borderColor: COLORS.border, color: COLORS.textMuted }} className={ghost} data-testid={`skipnow-${task.id}`} title="Move it to the end of your list">Skip for now</button>}
+        {isSupervisor && onSkip && !done && <button onClick={onSkip} style={{ borderColor: COLORS.border, color: COLORS.textMuted }} className={ghost} data-testid={`skip-${task.id}`} title="Take it off every list; restore it from Skipped">Skip</button>}
         {isSupervisor && <button onClick={onDelete} style={{ borderColor: "transparent", color: "#F08A8A" }} className={ghost}>Delete</button>}
       </div>
       {lightboxEl}

@@ -37,7 +37,11 @@ function WorkflowController({ user }) {
   const [profiles, setProfiles] = useState({});
   const [channels, setChannels] = useState([]);
   const [attendance, setAttendance] = useState({});
-  const [tasks, setTasks] = useState([]);
+  const [allTasks, setTasks] = useState([]);
+  // A skipped task is kept (so the YouTube watcher never makes it again, and it
+  // can be restored) but it is out of every list, count and queue.
+  const tasks = useMemo(() => allTasks.filter((t) => !t.skippedAt), [allTasks]);
+  const skippedTasks = useMemo(() => allTasks.filter((t) => t.skippedAt).sort((a, b) => String(b.skippedAt).localeCompare(String(a.skippedAt))), [allTasks]);
   // Daily targets for editors: { [editorUid]: {long, shorts, tasks}, _default: {...} }.
   // One small document, one listener — progress itself is never stored, it's
   // counted from runs and tasks, so there's nothing here to drift out of date.
@@ -2103,6 +2107,7 @@ function WorkflowController({ user }) {
           profiles={profiles}
           channels={scopedChannels}
           tasks={tasks}
+          skippedTasks={isSupervisor ? skippedTasks : []}
           runs={runs}
           isSupervisor={isSupervisor}
           onCreate={createTask}
