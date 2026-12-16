@@ -47,6 +47,15 @@ function WorkflowController({ user }) {
   // everything it contains, so a key in the code is a key on the open web.
   // Behind Firestore auth it stays with the team.
   const [aiConfig, setAiConfig] = useState({ anthropicKey: "", model: "claude-sonnet-5", adOptions: "" });
+  // Whether the first copy of each has arrived from the database. Until then
+  // nothing is known, so nothing should say "no access" or "no key".
+  const [profilesSynced, setProfilesSynced] = useState(false);
+  const [aiConfigSynced, setAiConfigSynced] = useState(false);
+  // if the database never answers (offline), stop waiting after a while
+  useEffect(() => {
+    const t = setTimeout(() => { setProfilesSynced(true); setAiConfigSynced(true); }, 8000);
+    return () => clearTimeout(t);
+  }, []);
   // Every package the studio has ever generated — this is the history/yield
   // data. Kept lightweight: the model's narration text isn't stored, only the
   // structured result, so a busy day of generations doesn't bloat Firestore.
@@ -252,7 +261,8 @@ function WorkflowController({ user }) {
       }, () => {}),
       aiConfigRef().onSnapshot((snap) => {
         if (snap.exists) setAiConfig((c) => ({ ...c, ...snap.data() }));
-      }, () => {}),
+        setAiConfigSynced(true);
+      }, () => setAiConfigSynced(true)),
       targetsRef().onSnapshot((snap) => {
         setTargets(snap.exists ? snap.data() : {});
       }, () => {}),
@@ -290,7 +300,8 @@ function WorkflowController({ user }) {
         const p = {};
         snap.docs.forEach((d) => { p[d.id] = d.data(); });
         setProfiles(p);
-      }, () => {}),
+        setProfilesSynced(true);
+      }, () => setProfilesSynced(true)),
     ];
     return () => unsubs.forEach((u) => u());
   }, [loaded]);
@@ -2000,6 +2011,14 @@ function WorkflowController({ user }) {
 
   // An account with no role shouldn't just silently lose half the interface —
   // that's impossible for the person, or the admin, to diagnose. Say it plainly.
+  // Still waiting for the account's role: a quiet loading screen, not "no access".
+  if (myRole === "none" && !profilesSynced) {
+    return (
+      <div style={{ backgroundColor: COLORS.bg }} className="min-h-screen w-full flex items-center justify-center px-6" data-testid="loading-account">
+        <p style={{ color: COLORS.textMuted }} className="text-sm">Loading your account…</p>
+      </div>
+    );
+  }
   if (myRole === "none") {
     return (
       <div style={{ backgroundColor: COLORS.bg }} className="min-h-screen w-full flex items-center justify-center px-6">
@@ -2118,7 +2137,7 @@ function WorkflowController({ user }) {
       ) : mode === "studio" ? (
         <StudioScreen
           tasks={isSupervisor ? tasks : tasks.filter((t) => t.assignedToUid === user.uid)}
-          channels={scopedChannels} workflows={scopedWorkflows} aiConfig={aiConfig}
+          channels={scopedChannels} workflows={scopedWorkflows} aiConfig={aiConfig} aiConfigReady={aiConfigSynced}
           clipPackages={clipPackages} onSavePackage={saveClipPackage} onSaveTranscript={saveTranscript}
           onFetchTranscript={fetchTranscript} onFetchTaskPackages={fetchPackagesForTask} isSupervisor={isSupervisor} onBack={goHome}
           profiles={profiles} onCreateShortsTask={createShortsTask} onCreateScriptTask={createScriptTask}

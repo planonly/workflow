@@ -297,7 +297,7 @@ const errorText = (e, isSupervisor) => {
   return isSupervisor && e && e.detail ? `${base}\n\nAdmin detail: ${e.detail}` : base;
 };
 
-export default function StudioScreen({ tasks, channels, workflows, aiConfig, clipPackages, onSavePackage, onSaveTranscript, onFetchTranscript, onFetchTaskPackages, isSupervisor, onBack, profiles, onCreateShortsTask, onCreateScriptTask, layoutPref, onSetLayoutPref, onSetVideoDone, onStudioBeat, onUpdatePackage, onUploadVoAudio, onUploadAsset }) {
+export default function StudioScreen({ tasks, channels, workflows, aiConfig, aiConfigReady = true, clipPackages, onSavePackage, onSaveTranscript, onFetchTranscript, onFetchTaskPackages, isSupervisor, onBack, profiles, onCreateShortsTask, onCreateScriptTask, layoutPref, onSetLayoutPref, onSetVideoDone, onStudioBeat, onUpdatePackage, onUploadVoAudio, onUploadAsset }) {
   // Two layouts over the same logic: "classic" is the original two-column
   // screen; "workspace" puts the videos in a list down the left. Everything
   // underneath — generating, saving, history, regenerating — is shared, so a
@@ -437,6 +437,8 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
     adOptions: (aiConfig && aiConfig.adOptions) || local.adOptions,
   };
   const missingKey = !keys.anthropic;
+  // only say there's no key once the team settings have actually loaded
+  const showMissingKey = missingKey && aiConfigReady;
 
   const taskContext = useMemo(() => {
     const t = (tasks || []).find((x) => x.id === taskId);
@@ -1334,7 +1336,7 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
                 <VoiceoverPanel result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""}
                   packageId={viewedPkg ? viewedPkg.id : savedPkgId}
                   serverPkg={(clipPackages || []).find((p) => p.id === (viewedPkg ? viewedPkg.id : savedPkgId)) || viewedPkg || null}
-                  aiConfig={aiConfig} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
+                  aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
                   onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript, apiKey: keys.anthropic, model: keys.model })) : null} />
               )}
               {!ws && (
@@ -2083,7 +2085,7 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
         )}
       </header>
 
-      {missingKey && (
+      {showMissingKey && (
         <p style={{ color: COLORS.orange, borderBottom: `1px solid ${WS.line}` }} className="text-sm px-5 py-2.5">No API key set — ask your admin to add one in Profile.</p>
       )}
 
@@ -2512,7 +2514,7 @@ export default function StudioScreen({ tasks, channels, workflows, aiConfig, cli
         Link the task, drop in the transcript. Speakers and clip type are read from the transcript itself.
       </p>
 
-      {missingKey && (
+      {showMissingKey && (
         <div className="cs-glass rounded-xl px-4 py-3 mb-5" style={{ borderColor: "rgba(242,120,75,0.4)" }}>
           <p style={{ color: COLORS.orange }} className="text-sm">No API key set — ask your admin to add one in Profile.</p>
         </div>

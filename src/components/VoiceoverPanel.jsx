@@ -37,7 +37,7 @@ function Label({ children, color }) {
 }
 const ghost = "min-h-[40px] px-3 rounded-lg border text-[13px] font-semibold hover:brightness-125 transition-all disabled:opacity-40";
 
-export default function VoiceoverPanel({ result, transcript, packageId, serverPkg, aiConfig, isSupervisor, onUpdatePackage, onUploadAudio, onUploadAsset, onDesign, title }) {
+export default function VoiceoverPanel({ result, transcript, packageId, serverPkg, aiConfig, aiConfigReady = true, isSupervisor, onUpdatePackage, onUploadAudio, onUploadAsset, onDesign, title }) {
   // Screenshots and photos editors add to 3D animations: shown at once from
   // this browser, then saved with the package so everyone sees them.
   const [localAssets, setLocalAssets] = useState({});
@@ -213,7 +213,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
           {vo.retention && vo.retention.verdict && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed"><span className="font-bold">Retention check:</span> {vo.retention.verdict}{vo.retention.rewrote && vo.retention.rewrote.length ? ` · ${vo.retention.rewrote.length} block${vo.retention.rewrote.length > 1 ? "s" : ""} rewritten to hold viewers` : ""}</span>}
         </div>
       )}
-      {!ready && <p style={{ color: COLORS.orange }} className="text-xs" data-testid="vo-not-ready">{isSupervisor ? "Add the ElevenLabs key and pick a voice in Profile → Voice-over audio to make audio." : "Voice-over audio isn't set up yet. Tell an admin."}</p>}
+      {!ready && aiConfigReady && <p style={{ color: COLORS.orange }} className="text-xs" data-testid="vo-not-ready">{isSupervisor ? "Add the ElevenLabs key and pick a voice in Profile → Voice-over audio to make audio." : "Voice-over audio isn't set up yet. Tell an admin."}</p>}
       {!packageId && <p style={{ color: COLORS.orange }} className="text-xs">This package isn't saved yet, so audio you make now stays on this device only. Download it before you leave.</p>}
       {result.visualsNote && <p style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid="vo-visuals-note">{result.visualsNote}</p>}
       {!items.some((i) => i.type === "open") && <p style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid="vo-no-open">No cold open from the source was picked. Ask for one with the refine box, or generate again.</p>}

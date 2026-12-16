@@ -61,9 +61,17 @@ Otherwise reply with: VERDICT: FIX, a short list of what is wrong, then ONE fenc
 
 ${KIT_DOC}`;
 
+// The code from a reply: the fenced block, or what follows an opening fence
+// that was never closed (a reply cut off at its length limit), or the whole
+// reply when it is plainly bare code.
 const codeOf = (text) => {
-  const m = String(text || "").match(/```(?:js|javascript)?\s*\n([\s\S]*?)```/);
-  return m ? m[1].trim() : null;
+  const t = String(text || "");
+  const closed = t.match(/```[ \t]*(?:js|javascript|jsx)?[ \t]*\r?\n([\s\S]*?)```/i);
+  if (closed && /draw/.test(closed[1])) return closed[1].trim();
+  const open = t.match(/```[ \t]*(?:js|javascript|jsx)?[ \t]*\r?\n([\s\S]*)$/i);
+  if (open && /draw/.test(open[1])) return open[1].trim();
+  if (/return\s*\{[\s\S]*draw/.test(t) && !/```/.test(t)) return t.trim();
+  return null;
 };
 
 const describe = (g, dur) => [
@@ -84,12 +92,18 @@ async function tryRun(code, dur) {
 
 // Design one custom animation. Returns { code, note } or throws.
 export async function designCustom(g, { dur = 8, transcript = "", note = "", previous = "", apiKey, model, signal, onStatus } = {}) {
-  const ask = (system, content, maxTokens = 12000) => streamAndParse({ system, messages: [{ role: "user", content }], model, apiKey, maxTokens, maxSearches: 0, signal });
+  const ask = (system, content, maxTokens = 20000) => streamAndParse({ system, messages: [{ role: "user", content }], model, apiKey, maxTokens, maxSearches: 0, signal });
   const context = `${describe(g, dur)}${transcript ? `\n\nFROM THE SOURCE (context only; facts come from FACTS):\n${String(transcript).slice(0, 6000)}` : ""}`;
   onStatus && onStatus(`Designing “${g.title || "animation"}”…`);
   const first = await ask(DESIGNER_RULES, `${context}${previous ? `\n\nTHE LAST VERSION (make a new one${note ? "" : " with a different idea"}):\n\`\`\`js\n${previous}\n\`\`\`` : ""}${note ? `\n\nTHE EDITOR'S NOTE FOR THIS VERSION: ${note}` : ""}`);
   let code = codeOf(first.text);
-  if (!code) throw new Error("The designer didn't return any code.");
+  if (!code) {
+    // once more, asking plainly for the code and nothing else, and shorter
+    onStatus && onStatus(`Asking again for “${g.title || "animation"}”…`);
+    const again = await ask(DESIGNER_RULES, `${context}\n\nReply with ONLY the code: one fenced \`\`\`js block holding the function body, ending with "return { seconds, draw };". No explanation. Keep it under 200 lines.`);
+    code = codeOf(again.text);
+  }
+  if (!code) throw new Error("The designer didn't return usable code twice. Try Design it again.");
 
   // make it run: up to two fixes for errors
   let run = await tryRun(code, dur);
@@ -109,7 +123,7 @@ export async function designCustom(g, { dur = 8, transcript = "", note = "", pre
   const review = await streamAndParse({
     system: REVIEW_RULES,
     messages: [{ role: "user", content: [{ type: "text", text: `${describe(g, dur)}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nStills at ${times.map((t) => `${t.toFixed(1)} s`).join(", ")} follow.` }, ...images] }],
-    model, apiKey, maxTokens: 12000, maxSearches: 0, signal,
+    model, apiKey, maxTokens: 20000, maxSearches: 0, signal,
   });
   const verdict = /VERDICT:\s*OK/i.test(review.text) ? "ok" : "fix";
   let notes = "";
