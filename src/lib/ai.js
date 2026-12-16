@@ -1887,7 +1887,12 @@ export function narrationFlaws(vo) {
       if (/\?\s*$/.test(x) && ss[k + 1] && /\b(the answer|it turns out|turns out|the source (is|was)|the culprit)\b/i.test(ss[k + 1]))
         out.push({ id: b.id, line: `${x} ${ss[k + 1]}`, why: "asks a question and answers it in the next sentence — hold the answer for the payoff" });
     });
-    if (b === firstVo && ss.length && !/\?\s*["”’]?$/.test(ss[ss.length - 1]) && !ss.some((x) => /\?\s*["”’]?$/.test(x)))
+    // an open question can be asked ("Where is it coming from?") or stated ("nobody could say where it was coming from")
+    const opensQuestion = (x) => /\?\s*["”’]?$/.test(x)
+      || /\b(nobody|no one|no-one)\b[^.]*\b(knew|knows|could|can|has|had|was able)\b/i.test(x)
+      || /\b(the question|the mystery|a mystery|unanswered|unclear|unknown|still (don'?t|do not) know|not yet (known|clear|confirmed)|yet to be (determined|confirmed|explained)|remains to be seen|no explanation)\b/i.test(x)
+      || /\b(nobody|no one)\b/i.test(x) && /\b(where|why|how|what|who|when)\b/i.test(x);
+    if (b === firstVo && ss.length && !ss.some(opensQuestion))
       out.push({ id: b.id, line: ss[ss.length - 1], why: "the first narration never opens the video's question" });
     if (b === firstVo && /\b(the answer is|the answer:|it turns out)\b/i.test(b.text))
       out.push({ id: b.id, line: ss.find((x) => /\b(the answer|it turns out)\b/i.test(x)) || "", why: "gives away the video's answer in the first narration" });
