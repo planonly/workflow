@@ -254,9 +254,11 @@ export async function designAll(graphics, opts) {
   let done = 0;
   const worker = async () => {
     while (queue.length) {
+      // its own number in the list, so four running at once read 1, 2, 3, 4 of 8
+      const n = graphics.length - queue.length + 1;
       const g = queue.shift();
       try {
-        const r = await designCustom(g, { ...opts, dur: g._dur || 8, onStatus: (s) => opts.onStatus && opts.onStatus(`${s} (${done + 1} of ${graphics.length})`) });
+        const r = await designCustom(g, { ...opts, dur: g._dur || 8, onStatus: (s) => opts.onStatus && opts.onStatus(`${s} (${n} of ${graphics.length}${done ? ` · ${done} done` : ""})`) });
         g.code = r.code; g.designNote = r.note; delete g.designError;
       } catch (e) {
         if (opts.signal && opts.signal.aborted) throw e;
