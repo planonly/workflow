@@ -45,11 +45,83 @@ async function nextOrder(uid) {
   return max + 1;
 }
 
+// A TEST RUN (asked for from Settings): for each chosen channel, the latest
+// regular video becomes a task now, marked as a test, whether or not the
+// watcher is switched on. A video that already has a task isn't made twice.
+async function testRun(cfgRef, cfg) {
+  const req = cfg.testRequest;
+  const key = encodeURIComponent(cfg.apiKey);
+  const now = new Date().toISOString();
+  const all = Array.isArray(cfg.channels) ? cfg.channels : [];
+  const chosen = all.filter((c) => (Array.isArray(req.channelIds) && req.channelIds.length ? req.channelIds.includes(c.id) : c.on !== false));
+  const patch = {};
+  const items = [];
+  for (const c0 of chosen) {
+    let ch = c0;
+    const label = () => ch.name || ch.handle || ch.input;
+    try {
+      if (!ch.channelId) { const r = await resolveChannel(ch, key); patch[ch.id] = { ...(patch[ch.id] || {}), ...r }; ch = { ...ch, ...r }; }
+      const fr = await fetch(W.FEED(ch.channelId));
+      if (!fr.ok) throw new Error(`YouTube's feed answered ${fr.status}`);
+      const entries = W.parseFeed(await fr.text());
+      if (!entries.length) { items.push({ channel: label(), result: "no videos" }); continue; }
+      const j = await getJson(`${W.API}/videos?part=snippet,contentDetails,liveStreamingDetails&id=${entries.map((e) => e.videoId).join(",")}&key=${key}`);
+      const det = {};
+      (j.items || []).forEach((v) => { det[v.id] = v; });
+      let picked = null;
+      for (const e of entries) {
+        const d = det[e.videoId];
+        if (!d) continue;
+        const secs = W.isoSeconds(d.contentDetails && d.contentDetails.duration);
+        const short = secs > 0 && secs <= 180 ? await isShort(e.videoId) : false;
+        if (W.classify(d, { isShort: short }) === "task") { picked = { video: e, d }; break; }
+      }
+      if (!picked) { items.push({ channel: label(), result: "no regular video among its latest uploads" }); continue; }
+      const seenRef = db.collection("ytSeen").doc(picked.video.videoId);
+      const seen = await seenRef.get();
+      if (seen.exists && seen.get("result") === "task") { items.push({ channel: label(), title: picked.d.snippet.title, result: "already a task" }); continue; }
+      const assignee = cfg.overrideUid || ch.assignToUid || null;
+      const taskRef = db.collection("tasks").doc();
+      const task = W.taskFor({ video: picked.video, details: picked.d, ch, cfg, order: await nextOrder(assignee), now, newId: taskRef.id });
+      task.autoSource.test = true;
+      task.autoSource.testRunId = req.id;
+      task.description = `Test run: the latest video from ${task.autoSource.channelName} on YouTube.`;
+      await db.runTransaction(async (tx) => {
+        tx.set(taskRef, task);
+        tx.set(seenRef, { channelId: ch.channelId, at: now, result: "task", taskId: taskRef.id, test: true });
+      });
+      // the channel's other current videos count as already there, so the watcher doesn't then add them
+      if (!ch.primedAt) {
+        const b = db.batch();
+        entries.forEach((e) => { if (e.videoId !== picked.video.videoId) b.set(db.collection("ytSeen").doc(e.videoId), { channelId: ch.channelId, at: now, result: "already there" }, { merge: true }); });
+        await b.commit();
+        patch[ch.id] = { ...(patch[ch.id] || {}), primedAt: now };
+      }
+      items.push({ channel: label(), title: task.title, result: "task", taskId: taskRef.id });
+    } catch (e) {
+      items.push({ channel: label(), result: "error", error: String(e.message || e).slice(0, 200) });
+    }
+  }
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(cfgRef);
+    const cur = (s.exists && s.data()) || {};
+    const channels = (cur.channels || []).map((c) => (patch[c.id] ? { ...c, ...patch[c.id] } : c));
+    tx.set(cfgRef, { channels, testResult: { id: req.id, at: now, items } }, { merge: true });
+  });
+  return items;
+}
+
 async function run() {
   const cfgRef = db.collection("meta").doc("youtubeWatch");
-  const snap = await cfgRef.get();
+  let snap = await cfgRef.get();
   if (!snap.exists) return { skipped: "not set up" };
-  const cfg = snap.data() || {};
+  let cfg = snap.data() || {};
+  // a test run waiting to be done goes first, whether the watcher is on or off
+  if (cfg.apiKey && cfg.testRequest && cfg.testRequest.id && (!cfg.testResult || cfg.testResult.id !== cfg.testRequest.id)) {
+    await testRun(cfgRef, cfg);
+    snap = await cfgRef.get();
+    cfg = snap.data() || {};
+  }
   if (!cfg.enabled) return { skipped: "switched off" };
   if (!cfg.apiKey) return { skipped: "no API key" };
   const key = encodeURIComponent(cfg.apiKey);

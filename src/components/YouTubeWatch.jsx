@@ -80,6 +80,10 @@ export default function YouTubeWatch({ profiles, channels, Card, Field, Secret, 
     await save({ channels: [...list, ...made] }, made.length > 1 ? `Added ${made.length} channels` : "Added");
     setAdding(""); setBusy("");
   };
+  // a test run: the watcher picks it up at its next check (within a minute), on or off
+  const testPending = !!(cfg.testRequest && cfg.testRequest.id && (!cfg.testResult || cfg.testResult.id !== cfg.testRequest.id));
+  const testRun = (channelIds) => save({ testRequest: { id: cid(), at: now(), channelIds: channelIds || null } }, "Test run asked for");
+  const lastTest = cfg.testResult && cfg.testRequest && cfg.testResult.id === cfg.testRequest.id ? cfg.testResult : null;
   // a channel is checked by the watcher within a minute of a run; older than 5 min means it isn't running
   const running = cfg.lastRunAt && Date.now() - Date.parse(cfg.lastRunAt) < 5 * 60 * 1000;
   const key = keyDraft == null ? cfg.apiKey || "" : keyDraft;
@@ -90,11 +94,30 @@ export default function YouTubeWatch({ profiles, channels, Card, Field, Secret, 
         sub="Checked every minute. Each new regular video on these channels (not Shorts or livestreams) becomes a task, with its link and thumbnail. Videos already up when a channel is added are skipped."
         right={<StatusLine ok={!!cfg.enabled && running} okText={`Watching · checked ${ago(cfg.lastRunAt)}`} noText={!cfg.enabled ? "Switched off" : cfg.lastRunAt ? `Not running · last check ${ago(cfg.lastRunAt)}` : "Waiting for the watcher to start"} compact />}>
         {cfg.lastRunError && <p style={{ color: COLORS.danger }} className="text-[13px]">The last check failed: {cfg.lastRunError}</p>}
+        {testPending && <p style={{ color: COLORS.violet }} className="text-[13px]" data-testid="yt-test-pending">Test run asked for. The watcher does it at its next check, within about a minute. Tasks it makes are labelled "Test run".</p>}
+        {lastTest && !testPending && (
+          <div style={{ borderColor: COLORS.border, backgroundColor: COLORS.bg }} className="rounded-xl border px-4 py-3 flex flex-col gap-1.5" data-testid="yt-test-result">
+            <span style={{ color: COLORS.violet }} className="text-[13px] font-bold">
+              Test run {ago(lastTest.at)} · {lastTest.items.filter((i) => i.result === "task").length} task{lastTest.items.filter((i) => i.result === "task").length === 1 ? "" : "s"} made, labelled "Test run"
+            </span>
+            {lastTest.items.map((i, k) => (
+              <span key={k} style={{ color: i.result === "error" ? COLORS.danger : i.result === "task" ? COLORS.textPrimary : COLORS.textMuted }} className="text-xs leading-relaxed">
+                <b>{i.channel}</b>: {i.result === "task" ? `made a task: ${i.title}` : i.result === "already a task" ? `its latest video is already a task (${i.title})` : i.result === "error" ? i.error : i.result}
+              </span>
+            ))}
+          </div>
+        )}
         <div className="flex items-center gap-3 flex-wrap">
-          <button type="button" role="switch" aria-checked={!!cfg.enabled} onClick={() => save({ enabled: !cfg.enabled }, cfg.enabled ? "Switched off" : "Switched on")} data-testid="yt-enabled"
+          <button type="button" role="switch" aria-checked={!!cfg.enabled} data-testid="yt-enabled"
+            // switching on after a break starts fresh: videos posted while it was off don't all arrive at once
+            onClick={() => save(cfg.enabled ? { enabled: false } : { enabled: true, channels: list.map((c) => ({ ...c, primedAt: null })) }, cfg.enabled ? "Switched off" : "Switched on: new uploads from now")}
             disabled={!cfg.enabled && !cfg.apiKey}
             style={{ backgroundColor: cfg.enabled ? COLORS.teal : COLORS.bg, borderColor: cfg.enabled ? COLORS.teal : COLORS.border, color: cfg.enabled ? "#0B0A0D" : COLORS.textPrimary }}
             className="rounded-xl border px-4 min-h-[44px] text-sm font-bold disabled:opacity-40">{cfg.enabled ? "On: making tasks" : "Off: switch on"}</button>
+          <button type="button" onClick={() => testRun(null)} disabled={!cfg.apiKey || !list.length || testPending} data-testid="yt-test-all"
+            style={{ borderColor: COLORS.violet, color: COLORS.violet }} className="rounded-xl border px-4 min-h-[44px] text-sm font-bold disabled:opacity-40">
+            {testPending ? "Test run in progress…" : "Test run: latest video from each channel"}
+          </button>
           {!cfg.apiKey && <span style={{ color: COLORS.textMuted }} className="text-[13px]">Add the YouTube API key first.</span>}
           {msg && <span style={{ color: COLORS.teal }} className="text-[13px] font-semibold">{msg}</span>}
         </div>
@@ -163,6 +186,8 @@ export default function YouTubeWatch({ profiles, channels, Card, Field, Secret, 
                       {(channels || []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                     </select>
                   )}
+                  <button type="button" onClick={() => testRun([c.id])} disabled={!cfg.apiKey || testPending} title="Make a task from this channel's latest video now"
+                    style={{ color: COLORS.violet }} className="text-[13px] font-semibold px-1 disabled:opacity-40" data-testid={`yt-test-${c.id}`}>Test</button>
                   <label style={{ color: COLORS.textMuted }} className="flex items-center gap-1.5 text-[13px] px-1">
                     <input type="checkbox" checked={c.on !== false} onChange={(e) => setChannel(c.id, { on: e.target.checked, ...(e.target.checked ? { primedAt: null } : {}) })} /> Watch
                   </label>

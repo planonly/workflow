@@ -52,7 +52,7 @@ global.fetch = async (url, init) => {
 };
 const { _run } = require("./index.js");
 const assert = (c, m) => { if (!c) { console.error("FAIL", m); process.exitCode = 1; } else console.log("ok  ", m); };
-(async () => {
+global.__first = (async () => {
   store["meta/youtubeWatch"] = { enabled: true, apiKey: "k", overrideUid: "", defaultOurChannelId: "fp",
     channels: [{ id: "c1", input: "https://www.youtube.com/@NBCNews/videos", assignToUid: "sam", outputType: "voiceover", on: true },
                { id: "c2", input: "https://www.youtube.com/@FoxNews/videos", assignToUid: "", on: true },
@@ -92,4 +92,31 @@ const assert = (c, m) => { if (!c) { console.error("FAIL", m); process.exitCode 
   store["meta/youtubeWatch"].enabled = false;
   r = await _run();
   assert(r.skipped === "switched off", "switched off does nothing");
+})();
+
+// ---- the test run ----
+(async () => {
+  await global.__first;
+  store["meta/youtubeWatch"].enabled = false;
+  // a fresh channel nobody has checked yet, and NBC whose latest regular video is already a task
+  feedVideos.UCcbs = ["cbsShort", "cbsNew", "cbsOld"];
+  Object.assign(vids, {
+    cbsShort: { id: "cbsShort", snippet: { title: "short", liveBroadcastContent: "none" }, contentDetails: { duration: "PT30S" } },
+    cbsNew: { id: "cbsNew", snippet: { title: "CBS latest", liveBroadcastContent: "none" }, contentDetails: { duration: "PT4M" } },
+    cbsOld: { id: "cbsOld", snippet: { title: "CBS older", liveBroadcastContent: "none" }, contentDetails: { duration: "PT4M" } },
+  });
+  global.fetch = ((orig) => async (url, init) => (String(url).includes("/shorts/cbsShort") ? { ok: true, status: 200 } : orig(url, init)))(global.fetch);
+  store["meta/youtubeWatch"].channels.push({ id: "c4", channelId: "UCcbs", name: "CBS News", on: true });
+  store["meta/youtubeWatch"].testRequest = { id: "test1", channelIds: ["c1", "c4"] };
+  const r = await _run();
+  const res = store["meta/youtubeWatch"].testResult;
+  assert(r.skipped === "switched off" && res && res.id === "test1", "test run done while switched off");
+  const cbs = res.items.find((i) => i.channel === "CBS News"), nbc = res.items.find((i) => i.channel === "NBC News");
+  assert(cbs.result === "task" && cbs.title === "CBS latest", "test run picks the latest regular video, past a Short");
+  const t = store[`tasks/${cbs.taskId}`];
+  assert(t && t.autoSource.test === true && t.assignedToUid === "joe" && t.description.startsWith("Test run"), "test task marked as a test");
+  assert(nbc.result === "already a task", "a video that already has a task isn't made twice");
+  assert(store["ytSeen/cbsOld"] && store["meta/youtubeWatch"].channels.find((c) => c.id === "c4").primedAt, "the channel's other videos are counted as already there");
+  const r2 = await _run();
+  assert(Object.values(store).filter((d) => d.autoSource && d.autoSource.test).length === 1, "the same test isn't run twice");
 })();

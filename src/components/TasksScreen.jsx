@@ -96,6 +96,7 @@ function chipsFor(task, act, due) {
   const lv = act.live;
   if (lv) out.push({ key: "live", tone: lv.paused ? "orange" : "teal", text: `${lv.paused ? "Paused" : "Being edited"} · step ${lv.stepIndex} of ${lv.stepCount}` });
   if (task.taskType === "record") out.push({ key: "script", tone: "violet", text: task.recordingLink ? "Script · recorded" : "Script" });
+  if (task.autoSource) out.push({ key: "yt", tone: task.autoSource.test ? "violet" : "orange", text: task.autoSource.test ? "Test run" : "From YouTube" });
   if (task.outputType === "voiceover") out.push({ key: "vo", tone: "teal", text: "Voice-over video" });
   if (act.pkg && !lv && task.status !== "done") out.push({ key: "pkg", tone: "violet", text: "Package ready" });
   if (act.posted > 0) out.push({ key: "posted", tone: "grey", text: `${act.posted} posted` });
@@ -586,7 +587,7 @@ function WaitingForEditor({ tasks, teamMembers, channels, onAssign, onAssignMany
               <div className="flex-1 min-w-[200px]">
                 <a href={link || undefined} target="_blank" rel="noreferrer" style={{ color: COLORS.textPrimary }} className="text-sm font-semibold leading-snug hover:underline">{t.title}</a>
                 <p style={{ color: COLORS.textMuted }} className="text-xs mt-0.5">
-                  {[t.autoSource && t.autoSource.channelName, t.autoSource && t.autoSource.seconds ? `${Math.round(t.autoSource.seconds / 60)} min` : null, t.outputType === "voiceover" ? "Voice-over video" : null, ch && ch.name, agoText(t.createdAt)].filter(Boolean).join(" · ")}
+                  {[t.autoSource && (t.autoSource.test ? "Test run" : "From YouTube"), t.autoSource && t.autoSource.channelName, t.autoSource && t.autoSource.seconds ? `${Math.round(t.autoSource.seconds / 60)} min` : null, t.outputType === "voiceover" ? "Voice-over video" : null, ch && ch.name, agoText(t.createdAt)].filter(Boolean).join(" · ")}
                 </p>
               </div>
               <select value="" onChange={(e) => e.target.value && onAssign(t.id, e.target.value)} aria-label={`Assign ${t.title}`} style={sel} className="min-h-[38px] rounded-lg border px-2.5 text-[13px] font-semibold">
