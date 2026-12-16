@@ -234,6 +234,65 @@ function makeKit() {
 
 let draw = null, canvas = null, ctx = null;
 
+// TEXT ALWAYS ON TOP. While a frame draws, every fillText/strokeText (except
+// faint background type) is held
+// back with the state it was drawn in, then drawn after everything else, so a
+// shape drawn later can never cover a word. Text drawn inside a clip (a wipe
+// reveal) is drawn at once, because the clip can't be carried over. With
+// audit on, each held word is measured and overlaps are reported.
+let deferring = false, held = [];
+const clipStack = [false];
+let rawFill = null, rawStroke = null;
+function hookText(c) {
+  rawFill = c.fillText.bind(c); rawStroke = c.strokeText.bind(c);
+  const sv = c.save.bind(c), rs = c.restore.bind(c), cl = c.clip.bind(c);
+  c.save = () => { clipStack.push(clipStack[clipStack.length - 1]); sv(); };
+  c.restore = () => { if (clipStack.length > 1) clipStack.pop(); rs(); };
+  c.clip = (...a) => { clipStack[clipStack.length - 1] = true; cl(...a); };
+  const hold = (kind) => (text, x, y, maxWidth) => {
+    const raw = kind === "fill" ? rawFill : rawStroke;
+    // faint text (under 30% opacity) is background texture: it stays where it was drawn
+    if (!deferring || clipStack[clipStack.length - 1] || c.globalAlpha < 0.3) { if (maxWidth === undefined) raw(text, x, y); else raw(text, x, y, maxWidth); return; }
+    held.push({
+      kind, text: String(text), x, y, maxWidth, tf: c.getTransform(),
+      st: { font: c.font, fillStyle: c.fillStyle, strokeStyle: c.strokeStyle, lineWidth: c.lineWidth, lineJoin: c.lineJoin, textAlign: c.textAlign, textBaseline: c.textBaseline, globalAlpha: c.globalAlpha, globalCompositeOperation: c.globalCompositeOperation, shadowColor: c.shadowColor, shadowBlur: c.shadowBlur, letterSpacing: c.letterSpacing },
+    });
+  };
+  c.fillText = hold("fill"); c.strokeText = hold("stroke");
+}
+function flushText(c, audit) {
+  const boxes = [];
+  for (const h of held) {
+    c.save();
+    c.setTransform(h.tf);
+    for (const k in h.st) { if (h.st[k] !== undefined) { try { c[k] = h.st[k]; } catch (e) { /* not settable here */ } } }
+    if (h.kind === "fill") { if (h.maxWidth === undefined) rawFill(h.text, h.x, h.y); else rawFill(h.text, h.x, h.y, h.maxWidth); }
+    else if (h.maxWidth === undefined) rawStroke(h.text, h.x, h.y); else rawStroke(h.text, h.x, h.y, h.maxWidth);
+    if (audit && h.kind === "fill" && h.st.globalAlpha > 0.35 && h.text.trim()) {
+      const m = c.measureText(h.text);
+      const lx = h.x - m.actualBoundingBoxLeft, rx = h.x + m.actualBoundingBoxRight, ty = h.y - m.actualBoundingBoxAscent, by = h.y + m.actualBoundingBoxDescent;
+      const pts = [[lx, ty], [rx, ty], [lx, by], [rx, by]].map(([px, py]) => [h.tf.a * px + h.tf.c * py + h.tf.e, h.tf.b * px + h.tf.d * py + h.tf.f]);
+      boxes.push({ text: h.text, x0: Math.min(...pts.map((q) => q[0])), x1: Math.max(...pts.map((q) => q[0])), y0: Math.min(...pts.map((q) => q[1])), y1: Math.max(...pts.map((q) => q[1])) });
+    }
+    c.restore();
+  }
+  held = [];
+  if (!audit) return [];
+  const issues = [];
+  const cut = (s) => (s.length > 40 ? `${s.slice(0, 40)}…` : s);
+  boxes.forEach((b) => {
+    if (b.x0 < 24 || b.x1 > W - 24 || b.y0 < 12 || b.y1 > H - 12) issues.push(`"${cut(b.text)}" runs off the frame (x ${Math.round(b.x0)}–${Math.round(b.x1)}, y ${Math.round(b.y0)}–${Math.round(b.y1)})`);
+  });
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const a = boxes[i], b = boxes[j];
+    const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), oy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+    if (ox <= 2 || oy <= 2 || a.text === b.text) continue;
+    const small = Math.min((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0)) || 1;
+    if ((ox * oy) / small > 0.08) issues.push(`"${cut(a.text)}" overlaps "${cut(b.text)}"`);
+  }
+  return issues.slice(0, 12);
+}
+
 self.onmessage = async (e) => {
   const m = e.data || {};
   try {
@@ -245,6 +304,7 @@ self.onmessage = async (e) => {
       icons = m.icons || {};
       canvas = new OffscreenCanvas(W, H);
       ctx = canvas.getContext("2d");
+      hookText(ctx);
       const kit = makeKit();
       // eslint-disable-next-line no-new-func
       const factory = new Function("kit", "data", `"use strict";\n${m.code}`);
@@ -258,10 +318,16 @@ self.onmessage = async (e) => {
       ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = C.bg1; ctx.fillRect(0, 0, W, H);
       ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-      draw(ctx, Number(m.t) || 0, Number(m.dur) || 6);
+      deferring = true; held = []; clipStack.length = 1; clipStack[0] = false;
+      try { draw(ctx, Number(m.t) || 0, Number(m.dur) || 6); }
+      finally { deferring = false; }
+      ctx.restore();
+      // the held text, on top of everything, in the order it was drawn
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const issues = flushText(ctx, !!m.audit);
       ctx.restore();
       const bmp = canvas.transferToImageBitmap();
-      self.postMessage({ type: "frame", id: m.id, bmp, missing: [...missingIcons] }, [bmp]);
+      self.postMessage({ type: "frame", id: m.id, bmp, missing: [...missingIcons], issues }, [bmp]);
     }
   } catch (err) {
     self.postMessage({ type: "error", id: m.id, error: String((err && (err.stack || err.message)) || err).slice(0, 1200) });

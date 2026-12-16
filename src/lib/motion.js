@@ -1253,41 +1253,143 @@ function drawLineChart(ctx, el, lt, box) {
   });
 }
 
+// Who connects to whom. A chain of up to four (A → B → C) runs left to right;
+// anything else is a hub with the rest around it. Every label is measured
+// and placed where it collides with no disc, label or link pill.
 function drawNetwork(ctx, el, lt, box) {
   const nodes = (el.nodes || []).filter((n) => n && n.id != null).slice(0, 9);
   if (!nodes.length) return;
   const links = (el.links || []).filter((l) => l && nodes.some((n) => n.id === l.from) && nodes.some((n) => n.id === l.to)).slice(0, 14);
   const degree = (id) => links.filter((l) => l.from === id || l.to === id).length;
-  const hub = el.center != null ? nodes.find((n) => n.id === el.center) : nodes.slice().sort((a, b) => degree(b.id) - degree(a.id))[0];
+  const hub = el.center != null ? nodes.find((n) => n.id === el.center) || nodes[0] : nodes.slice().sort((a, b) => degree(b.id) - degree(a.id))[0];
   const others = nodes.filter((n) => n !== hub);
   const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
-  const r = Math.min(box.w, box.h) * 0.06 + 18;
-  const rx = box.w / 2 - r - 90, ry = box.h / 2 - r - 50;
+  const r = Math.max(30, Math.min(64, Math.min(box.w, box.h) * 0.07));
   const pos = {};
-  pos[hub.id] = [cx, cy];
-  others.forEach((n, i) => { const a = -Math.PI / 2 + (Math.PI * 2 * i) / others.length; pos[n.id] = [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]; });
-  const order = [hub, ...others];
+  // a chain: every node has at most two links and they join end to end
+  const chain = (() => {
+    if (nodes.length > 4 || nodes.length < 2 || links.length !== nodes.length - 1 || nodes.some((n) => degree(n.id) > 2)) return null;
+    const start = nodes.find((n) => degree(n.id) === 1);
+    if (!start) return null;
+    const seq = [start], used = new Set([start.id]);
+    while (seq.length < nodes.length) {
+      const cur = seq[seq.length - 1].id;
+      const l = links.find((k) => (k.from === cur && !used.has(k.to)) || (k.to === cur && !used.has(k.from)));
+      if (!l) return null;
+      const nx = nodes.find((n) => n.id === (l.from === cur ? l.to : l.from));
+      seq.push(nx); used.add(nx.id);
+    }
+    // keep the link direction reading left to right where it can
+    const first = links.find((k) => k.from === seq[0].id || k.to === seq[0].id);
+    return first && first.to === seq[0].id ? seq.reverse() : seq;
+  })();
+  let order;
+  if (chain) {
+    const gap = box.w / chain.length;
+    chain.forEach((n, i) => { pos[n.id] = [box.x + gap * (i + 0.5), cy - 30]; });
+    order = chain;
+  } else {
+    pos[hub.id] = [cx, cy];
+    const rx = Math.max(r * 3, box.w / 2 - r - 140), ry = Math.max(r * 2.5, box.h / 2 - r - 70);
+    // start on the left so two or three outer nodes sit beside the hub, not on top of it
+    const a0 = others.length <= 3 ? Math.PI : -Math.PI / 2;
+    others.forEach((n, i) => { const a = a0 + (Math.PI * 2 * i) / others.length; pos[n.id] = [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]; });
+    order = [hub, ...others];
+  }
+  const rOf = (n) => (n === hub && !chain ? r * 1.25 : r);
   const appear = (id) => 0.2 + order.findIndex((n) => n.id === id) * 0.3;
-  links.forEach((l) => {
+  // obstacles: every disc, every link line, then each label and pill as it's placed
+  const rects = order.map((n) => { const [x, y] = pos[n.id], rr = rOf(n) + 8; return { x: x - rr, y: y - rr, w: rr * 2, h: rr * 2 }; });
+  const segs = links.map((l) => [pos[l.from], pos[l.to]]);
+  const ov = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  const segHits = (q, [p0, p1]) => {
+    // sample the line; count how much of it runs through the rectangle
+    let n = 0;
+    for (let k = 1; k < 24; k++) { const u = k / 24, x = p0[0] + (p1[0] - p0[0]) * u, y = p0[1] + (p1[1] - p0[1]) * u; if (x > q.x - 4 && x < q.x + q.w + 4 && y > q.y - 4 && y < q.y + q.h + 4) n++; }
+    return n;
+  };
+  const cost = (q, skipSeg = -1) => {
+    let c = 0;
+    if (q.x < box.x - 40) c += (box.x - 40 - q.x) * 50; if (q.x + q.w > box.x + box.w + 40) c += (q.x + q.w - box.x - box.w - 40) * 50;
+    if (q.y < box.y - 20) c += (box.y - 20 - q.y) * 50; if (q.y + q.h > box.y + box.h + 30) c += (q.y + q.h - box.y - box.h - 30) * 50;
+    if (q.x < 60 || q.x + q.w > W - 60 || q.y < 40 || q.y + q.h > H - 40) c += 1e6;
+    rects.forEach((o) => { c += ov(q, o) * 4; });
+    segs.forEach((sg, i) => { if (i !== skipSeg) c += segHits(q, sg) * 400; });
+    return c;
+  };
+  const wrapTo = (str, f, maxW, maxLines) => {
+    ctx.save(); ctx.font = f;
+    const words = String(str || "").split(/\s+/).filter(Boolean), lines = [];
+    let line = "";
+    words.forEach((w) => { const nx = line ? `${line} ${w}` : w; if (ctx.measureText(nx).width > maxW && line) { lines.push(line); line = w; } else line = nx; });
+    if (line) lines.push(line);
+    const out = lines.slice(0, maxLines);
+    if (lines.length > maxLines) out[maxLines - 1] = `${out[maxLines - 1].replace(/[,;:.]?$/, "")}…`;
+    const width = Math.max(0, ...out.map((l) => ctx.measureText(l).width));
+    ctx.restore();
+    return { lines: out, width };
+  };
+  const maxLabelW = chain ? Math.max(200, box.w / chain.length - 28) : Math.max(220, Math.min(340, box.w * 0.3));
+  const labelAt = {};
+  // biggest labels first, so they get the best spots
+  order.slice().sort((p, q) => String(q.label || "").length + String(q.role || "").length - String(p.label || "").length - String(p.role || "").length).forEach((n) => {
+    const [x, y] = pos[n.id], rr = rOf(n);
+    const big = n === hub && !chain ? 32 : 28;
+    const name = wrapTo(n.label, font(600, big), maxLabelW, 3);
+    const role = n.role ? wrapTo(n.role, font(400, 22), maxLabelW, 2) : { lines: [], width: 0 };
+    const lw = Math.max(name.width, role.width);
+    const lh = name.lines.length * (big + 6) + (role.lines.length ? 6 + role.lines.length * 28 : 0);
+    const spots = [
+      { x: x - lw / 2, y: y + rr + 12, align: "center" },
+      { x: x - lw / 2, y: y - rr - 12 - lh, align: "center" },
+      { x: x + rr + 16, y: y - lh / 2, align: "left" },
+      { x: x - rr - 16 - lw, y: y - lh / 2, align: "right" },
+    ];
+    let best = spots[0], bc = Infinity;
+    spots.forEach((sp, i) => { const c = cost({ x: sp.x, y: sp.y, w: lw, h: lh }) + i * 5; if (c < bc) { bc = c; best = sp; } });
+    labelAt[n.id] = { ...best, w: lw, h: lh, big, name: name.lines, role: role.lines };
+    rects.push({ x: best.x - 8, y: best.y - 6, w: lw + 16, h: lh + 12 });
+  });
+  const pillAt = links.map((l, i) => {
+    if (!l.label) return null;
+    const a = pos[l.from], b = pos[l.to];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, px = -(b[1] - a[1]) / len, py = (b[0] - a[0]) / len;
+    ctx.save(); ctx.font = font(600, 22); const w = ctx.measureText(l.label).width + 26; ctx.restore();
+    const h = 38, spots = [];
+    [0.5, 0.38, 0.62].forEach((u) => [0, 34, -34, 60, -60].forEach((o) => spots.push([a[0] + (b[0] - a[0]) * u + px * o, a[1] + (b[1] - a[1]) * u + py * o])));
+    let best = spots[0], bc = Infinity;
+    spots.forEach(([x, y], k) => { const c = cost({ x: x - w / 2, y: y - h / 2, w, h }, i) + k * 3; if (c < bc) { bc = c; best = [x, y]; } });
+    rects.push({ x: best[0] - w / 2 - 4, y: best[1] - h / 2 - 4, w: w + 8, h: h + 8 });
+    return best;
+  });
+  links.forEach((l, i) => {
     const a = pos[l.from], b = pos[l.to];
     const st = Math.max(appear(l.from), appear(l.to)) + 0.2;
     const p = easeInOut(step(lt, st, 0.6));
     if (p <= 0) return;
+    // the line runs disc edge to disc edge, so it never crosses a name
+    const ra = rOf(nodes.find((n) => n.id === l.from)), rb = rOf(nodes.find((n) => n.id === l.to));
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len;
+    const sx = a[0] + ux * ra, sy = a[1] + uy * ra, ex = b[0] - ux * rb, ey = b[1] - uy * rb;
     ctx.save();
     ctx.strokeStyle = l.color ? toneOf(l.color) : "rgba(255,255,255,0.45)"; ctx.lineWidth = 3; if (l.dashed) ctx.setLineDash([10, 10]);
-    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(a[0] + (b[0] - a[0]) * p, a[1] + (b[1] - a[1]) * p); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + (ex - sx) * p, sy + (ey - sy) * p); ctx.stroke();
+    if (p >= 1 && l.arrow !== false) { const hs = 14; ctx.fillStyle = ctx.strokeStyle; ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - ux * hs - uy * hs * 0.6, ey - uy * hs + ux * hs * 0.6); ctx.lineTo(ex - ux * hs + uy * hs * 0.6, ey - uy * hs - ux * hs * 0.6); ctx.closePath(); ctx.fill(); }
     ctx.restore();
-    if (l.label && p > 0.9) { ctx.save(); ctx.globalAlpha *= easeOut(step(lt, st + 0.5, 0.4)); pill(ctx, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, l.label, { size: 22 }); ctx.restore(); }
+    if (pillAt[i] && p > 0.9) { ctx.save(); ctx.globalAlpha *= easeOut(step(lt, st + 0.5, 0.4)); pill(ctx, pillAt[i][0], pillAt[i][1], l.label, { size: 22 }); ctx.restore(); }
   });
   order.forEach((n) => {
     const p = easeOut(step(lt, appear(n.id), 0.5));
     if (p <= 0) return;
-    const [x, y] = pos[n.id], rr = n === hub ? r * 1.3 : r;
-    nodeDisc(ctx, x, y, rr, n.label, n.color || (n === hub ? "red" : "blue"), p);
-    ctx.save(); ctx.globalAlpha *= p;
-    ctx.font = font(600, n === hub ? 32 : 28); ctx.fillStyle = T.text; ctx.textAlign = "center"; ctx.textBaseline = "top";
-    ctx.fillText(n.label || "", x, y + rr + 12);
-    if (n.role) { ctx.font = font(400, 22); ctx.fillStyle = T.soft; ctx.fillText(n.role, x, y + rr + 50); }
+    const [x, y] = pos[n.id], rr = rOf(n), L = labelAt[n.id];
+    nodeDisc(ctx, x, y, rr, n.label, n.color || (n === hub && !chain ? "red" : "blue"), p);
+    ctx.save(); ctx.globalAlpha *= p; ctx.textBaseline = "top";
+    const tx = L.align === "center" ? L.x + L.w / 2 : L.align === "right" ? L.x + L.w : L.x;
+    ctx.textAlign = L.align;
+    let ly = L.y;
+    ctx.font = font(600, L.big); ctx.fillStyle = T.text;
+    L.name.forEach((ln) => { ctx.fillText(ln, tx, ly); ly += L.big + 6; });
+    if (L.role.length) { ly += 6; ctx.font = font(400, 22); ctx.fillStyle = T.soft; L.role.forEach((ln) => { ctx.fillText(ln, tx, ly); ly += 28; }); }
     ctx.restore();
   });
 }
@@ -2223,8 +2325,9 @@ export function drawFrame(ctx, spec, t, dur, prep) {
   ctx.restore();
 }
 
-// Every exported animation holds its finished frame this long after the last
-// move, so it never cuts out on the final keyframe.
+// Every exported animation runs this long past its last move: the finished
+// picture stays while its ambient motion carries on, so it never cuts out on
+// the final keyframe.
 export const HOLD = 2;
 export const graphicSeconds = (g) => Math.max(4, Math.min(20, Math.round((g && g.seconds) || 6)));
 
@@ -2278,7 +2381,8 @@ export async function renderVideo(spec, seconds, { onProgress, signal, assets } 
   const prep = await prepare(spec, assets);
   await brandReady();
   if (document.fonts && document.fonts.ready) await document.fonts.ready;
-  const at = (t) => Math.min(t, seconds - 0.01);
+  // past the end the elements stay put and the ambient motion (glows, pulses) carries on
+  const at = (t) => t;
   const total = seconds + HOLD;
   const made = await encodeVideo(total, (c, t) => drawFrame(c, spec, at(t), seconds, prep), { onProgress, signal });
   if (made) return made;

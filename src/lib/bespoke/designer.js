@@ -39,7 +39,8 @@ FACTS
 
 HOW TO WRITE IT
   - Write the BODY of a function that receives (kit, data). Prepare everything once at the top (geometry, positions, random values via kit.rand), then return { seconds, draw }, where draw(ctx, t, dur) draws the whole frame for time t (seconds) from scratch. The frame must depend only on t — no state carried between calls, no Math.random, no Date.
-  - Timing: every element is in place by about 70% of seconds. The rest is the payoff: the finished picture stays up and readable, with only slow, quiet life (a gentle drift, a soft pulse on the key figure). Nothing new enters in the last 30%, and nothing exits or fades out at the end. The export adds a 2-second hold on the final frame after that.
+  - Timing: every element is in place by about 70% of seconds. From then on the finished picture stays up and readable and KEEPS MOVING in a gentle loop: the focus pulses or glows softly, a slick or a line shimmers, particles drift, markers ripple outward, the light breathes. Write this ambient motion as a function of t (Math.sin(t * …), (t * speed) % 1) so it never stops and never jumps. draw is called for t beyond seconds too (the export runs 2 seconds past it, so the editor can hold the shot); at those times everything stays in its final place while the loop keeps going. Nothing new enters in the last 30%, nothing exits or fades out, and nothing breaks or snaps when t passes seconds.
+  - Text is drawn on top of everything automatically, whatever order you draw in, so don't plan shapes to cover text. Keep every piece of text clear of other text, and of the shapes it sits beside, by giving it its own space.
   - Start every frame with kit.background(ctx) and end with kit.finish(ctx, t, { source }). Use ctx.save()/ctx.restore() around transforms and alpha.
   - Only the canvas 2D API and the kit. No DOM, no network, no images except kit icons, no async, no ctx.filter, no shadowBlur over large areas. It must draw a frame in under about 25 ms: keep it to a few thousand shapes per frame at most.
   - Plain modern JavaScript, under about 250 lines, readable.
@@ -55,7 +56,7 @@ Look hard at the stills and check:
   - Readability: anything under about 26 px at full size, low contrast, too many words.
   - Design: does it actually show the brief's idea as a picture, or is it a slide of text? Is there one clear focus, a strong composition, depth and light, purposeful colour? Is the end frame complete and balanced?
   - Facts: every name, number, date and place exactly as in the FACTS; nothing invented.
-  - Motion (from the stills over time): does it build in the first few seconds and then hold with some life?
+  - Motion (from the stills over time and the code): does it build in the first few seconds, and does the finished picture keep a gentle ambient loop going (a pulse, a shimmer, a drift) rather than freezing?
 
 If it is good enough to air, reply with exactly: VERDICT: OK
 Otherwise reply with: VERDICT: FIX, a short list of what is wrong, then ONE fenced code block (\`\`\`js … \`\`\`) with the complete corrected function body. Fix the real problems; keep what works.
@@ -84,11 +85,19 @@ const describe = (g, dur) => [
   g.half ? "LAYOUT: half screen. The source clip plays in the left half of the frame (x 0–960, y 270–810), so draw everything in the right half only (x 1010–1800), on the house background." : "",
 ].filter(Boolean).join("\n\n");
 
-const at = (dur) => [Math.min(1.2, dur * 0.2), Math.min(3.2, dur * 0.5), Math.max(0.5, dur - 0.4)];
+// stills: early, mid-build, the finished frame, and one inside the hold after it
+const at = (dur) => [Math.min(1.2, dur * 0.2), Math.min(3.2, dur * 0.5), Math.max(0.5, dur - 0.4), dur + 1.5];
 
 async function tryRun(code, dur) {
   try { return { shots: await stills(code, {}, dur, at(dur)) }; }
   catch (e) { return { error: (e && e.message) || String(e) }; }
+}
+
+// The layout problems the sandbox measured in the stills, as lines for a prompt.
+function measuredText(shots) {
+  const lines = [];
+  (shots || []).forEach((s) => (s.issues || []).forEach((i) => lines.push(`  - at ${s.t.toFixed(1)} s: ${i}`)));
+  return lines.slice(0, 16).join("\n");
 }
 
 // Design one custom animation. Returns { code, note } or throws.
@@ -121,19 +130,28 @@ export async function designCustom(g, { dur = 8, transcript = "", note = "", pre
   onStatus && onStatus(`Checking “${g.title || "animation"}”…`);
   const times = at(dur);
   const images = run.shots.map((s) => [{ type: "text", text: `Still at ${s.t.toFixed(1)} s:` }, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: s.url.split(",")[1] } }]).flat();
+  const measured = measuredText(run.shots);
   const review = await streamAndParse({
     system: REVIEW_RULES,
-    messages: [{ role: "user", content: [{ type: "text", text: `${describe(g, dur)}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nStills at ${times.map((t) => `${t.toFixed(1)} s`).join(", ")} follow.` }, ...images] }],
+    messages: [{ role: "user", content: [{ type: "text", text: `${describe(g, dur)}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nStills at ${times.map((t) => `${t.toFixed(1)} s`).join(", ")} follow.${measured ? `\n\nMEASURED BY THE APP (exact, from the drawn text; each one must be fixed, so the verdict cannot be OK while any remain):\n${measured}` : ""}` }, ...images] }],
     model, apiKey, maxTokens: 20000, maxSearches: 0, signal,
   });
-  const verdict = /VERDICT:\s*OK/i.test(review.text) ? "ok" : "fix";
+  const verdict = /VERDICT:\s*OK/i.test(review.text) && !measured ? "ok" : "fix";
   let notes = "";
   if (verdict === "fix") {
     const fixed = codeOf(review.text);
     notes = String(review.text || "").split("```")[0].replace(/VERDICT:\s*FIX/i, "").trim().slice(0, 600);
     if (fixed) {
       const again = await tryRun(fixed, dur);
-      if (!again.error) code = fixed;
+      if (!again.error) { code = fixed; run = again; }
+    }
+    // text the app still measures as overlapping or off the frame: one more, narrower fix
+    const left = measuredText(run.shots || []);
+    if (left) {
+      onStatus && onStatus(`Fixing the layout of “${g.title || "animation"}”…`);
+      const fix = await ask(DESIGNER_RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nThe app measured these layout problems in the drawn frames. Fix every one, changing nothing else: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}\n\nReturn the corrected function body.`);
+      const next = codeOf(fix.text);
+      if (next) { const r2 = await tryRun(next, dur); if (!r2.error) code = next; }
     }
   }
   return { code, note: verdict === "ok" ? "Checked: good to air." : `Checked and fixed: ${notes}` };

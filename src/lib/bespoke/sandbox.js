@@ -105,6 +105,8 @@ export async function createRunner(code, data = {}, { timeout = 8000 } = {}) {
     seconds: ready.seconds,
     // one frame as an ImageBitmap
     async frame(t, dur) { const r = await ask({ type: "frame", t, dur }, timeout); if (r.missing && r.missing.length) missing = r.missing; return r.bmp; },
+    // a frame plus the layout problems measured in it
+    async audit(t, dur) { const r = await ask({ type: "frame", t, dur, audit: true }, timeout); if (r.missing && r.missing.length) missing = r.missing; return { bmp: r.bmp, issues: r.issues || [] }; },
     // icon names the code asked for that don't exist
     get missing() { return missing; },
     dispose,
@@ -119,9 +121,9 @@ export async function stills(code, data, dur, times, { width = 960 } = {}) {
     const x = c.getContext("2d");
     const out = [];
     for (const t of times) {
-      const bmp = await r.frame(t, dur);
+      const { bmp, issues } = await r.audit(t, dur);
       x.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
-      out.push({ t, url: c.toDataURL("image/jpeg", 0.82) });
+      out.push({ t, url: c.toDataURL("image/jpeg", 0.82), issues });
     }
     return out;
   } finally { r.dispose(); }

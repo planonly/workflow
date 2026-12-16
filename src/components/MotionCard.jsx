@@ -62,7 +62,7 @@ function StockCard({ g }) {
     const tick = () => {
       const t = (performance.now() - t0) / 1000;
       if (t >= dur + motion.HOLD) { setPlaying(false); return; }
-      draw(Math.min(t, dur - 0.01)); raf = requestAnimationFrame(tick);
+      draw(t); raf = requestAnimationFrame(tick);
     };
     tick();
     return () => cancelAnimationFrame(raf);
@@ -91,7 +91,7 @@ function StockCard({ g }) {
   return (
     <div style={{ backgroundColor: COLORS.bg, borderColor: GFX.border }} className="rounded-xl border p-3 flex flex-wrap gap-3" data-testid={`gfx-${g.id}`}>
       <button type="button" onClick={() => setPlaying((p) => !p)} aria-label={playing ? "Stop the preview" : "Play the preview"}
-        style={{ flex: "0 0 auto" }} className="relative rounded-lg overflow-hidden w-full sm:w-[320px] aspect-video bg-black" data-testid={`gfx-preview-${g.id}`}>
+        style={{ flex: "0 0 auto" }} className="relative self-start rounded-lg overflow-hidden w-full sm:w-[320px] aspect-video bg-black" data-testid={`gfx-preview-${g.id}`}>
         <canvas ref={canvasRef} width={640} height={360} className="w-full h-full block" />
         {!playing && (
           <span style={{ backgroundColor: "rgba(0,0,0,0.55)", color: "#fff" }} className="absolute left-2 bottom-2 rounded-full px-2.5 py-1 text-xs font-bold">▶ Preview</span>

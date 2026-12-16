@@ -20,7 +20,7 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
   const [ask, setAsk] = useState("");
   const [ready, setReady] = useState(false);
   const dur = Math.max(4, Math.min(20, Math.round(g.seconds || 8)));
-  const HOLD = 2; // the finished frame stays up this long after the last move
+  const HOLD = 2; // the finished picture stays up this long after the last move, still gently moving
 
   useEffect(() => { const c = (saved && saved.code) || g.code || ""; if (c && c !== code) { setCode(c); setNote((saved && saved.note) || g.designNote || ""); } }, [saved, g]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -54,7 +54,7 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
       while (!stop) {
         const t = (performance.now() - t0) / 1000;
         if (t >= dur + HOLD) break;
-        try { await paint(Math.min(t, dur - 0.05)); } catch (e) { break; }
+        try { await paint(t); } catch (e) { break; }
       }
       if (!stop) { setPlaying(false); paint(dur - 0.05).catch(() => {}); }
     })();
@@ -71,7 +71,7 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
       const [{ encodeVideo }, { createRunner }] = await Promise.all([import("../lib/motion"), import("../lib/bespoke/sandbox")]);
       const r = await createRunner(code, {}, { timeout: 15000 });
       try {
-        const made = await encodeVideo(dur + HOLD, async (ctx, t) => { const b = await r.frame(Math.min(t, dur - 0.02), dur); ctx.drawImage(b, 0, 0); b.close(); }, { onProgress: setProgress, signal: ac.signal });
+        const made = await encodeVideo(dur + HOLD, async (ctx, t) => { const b = await r.frame(t, dur); ctx.drawImage(b, 0, 0); b.close(); }, { onProgress: setProgress, signal: ac.signal });
         if (!made) throw new Error("This browser can't make MP4 files. Use Chrome or Edge on a computer.");
         const url = URL.createObjectURL(made.blob);
         const a = document.createElement("a");
@@ -101,7 +101,7 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
   return (
     <div style={{ backgroundColor: COLORS.bg, borderColor: GFX.border }} className="rounded-xl border p-3 flex flex-wrap gap-3" data-testid={`gfx-${g.id}`}>
       <button type="button" onClick={() => ready && setPlaying((p) => !p)} aria-label={playing ? "Stop the preview" : "Play the preview"}
-        style={{ flex: "0 0 auto" }} className="relative rounded-lg overflow-hidden w-full sm:w-[320px] aspect-video bg-black" data-testid={`gfx-preview-${g.id}`}>
+        style={{ flex: "0 0 auto" }} className="relative self-start rounded-lg overflow-hidden w-full sm:w-[320px] aspect-video bg-black" data-testid={`gfx-preview-${g.id}`}>
         <canvas ref={canvasRef} width={640} height={360} className="w-full h-full block" />
         {!playing && ready && <span style={{ backgroundColor: "rgba(0,0,0,0.55)", color: "#fff" }} className="absolute left-2 bottom-2 rounded-full px-2.5 py-1 text-xs font-bold">▶ Preview</span>}
         {!code && !designing && <span style={{ color: COLORS.textMuted }} className="absolute inset-0 flex items-center justify-center text-xs px-4 text-center">Not designed yet</span>}
