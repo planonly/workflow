@@ -61,7 +61,7 @@ async function toParts(content) {
 
 // Google Gemini: streamGenerateContent over server-sent events, with Google
 // Search grounding when searching is on.
-export async function streamGemini({ system, messages, model, maxTokens, maxSearches, onStatus, signal, mark }) {
+export async function streamGemini({ system, messages, model, maxTokens, maxSearches, onStatus, signal, mark, preview }) {
   if (!keys.gemini) throw keyError("gemini");
   const contents = [];
   for (const m of messages || []) contents.push({ role: m.role === "assistant" ? "model" : "user", parts: await toParts(m.content) });
@@ -75,7 +75,8 @@ export async function streamGemini({ system, messages, model, maxTokens, maxSear
         contents,
         ...(maxSearches > 0 ? { tools: [{ google_search: {} }] } : {}),
         // Gemini's Flash and Pro models stop at 65,536 output tokens
-        generationConfig: { maxOutputTokens: Math.min(maxTokens || 8192, 65536) },
+        // includeThoughts: Gemini sends a summary of its reasoning, shown live
+        generationConfig: { maxOutputTokens: Math.min(maxTokens || 8192, 65536), thinkingConfig: { includeThoughts: true } },
       }),
       signal,
     });
@@ -125,11 +126,16 @@ export async function streamGemini({ system, messages, model, maxTokens, maxSear
         (gm.groundingChunks || []).forEach((c) => { const t = c.web && (c.web.title || c.web.uri); if (t) domains.add(String(t).replace(/^www\./, "")); });
       }
       for (const p of (cand.content && cand.content.parts) || []) {
-        if (p.thought) { if (!thinking) { thinking = true; mark("thinking"); onStatus && onStatus({ phase: "thinking" }); } continue; }
+        if (p.thought) {
+          if (!thinking) { thinking = true; mark("thinking"); onStatus && onStatus({ phase: "thinking" }); }
+          if (p.text) onStatus && onStatus({ phase: "thought", text: p.text });
+          continue;
+        }
         if (typeof p.text === "string" && p.text) {
           if (thinking) { thinking = false; mark("thinking_end", {}); }
           textParts.push(p.text);
-          onStatus && onStatus({ phase: "writing", chars: textParts.join("").length });
+          const joined = textParts.join("");
+          onStatus && onStatus({ phase: "writing", chars: joined.length, preview: preview ? preview(joined) : null });
         }
       }
     }

@@ -1210,7 +1210,7 @@ export async function streamAndParse({ system, messages, model, apiKey, maxToken
     const startedAt = Date.now();
     const log = [{ t: 0, type: "sent" }];
     const mark = (type, extra) => { const e = { t: Date.now() - startedAt, type, ...(extra || {}) }; log.push(e); return e; };
-    const r = await streamGemini({ system, messages, model, maxTokens, maxSearches, onStatus, signal, mark });
+    const r = await streamGemini({ system, messages, model, maxTokens, maxSearches, onStatus, signal, mark, preview: livePreview });
     const parsed = extractJson(r.text);
     mark("done");
     const stats = { durationMs: Date.now() - startedAt, model: model || "", stopReason: r.stopReason || "", usage: r.usage, log: compactLog(log) };
@@ -1344,10 +1344,12 @@ export async function streamAndParse({ system, messages, model, apiKey, maxToken
           const field = detectCurrentField(joined);
           if (field !== lastFieldLabel) { lastFieldLabel = field; mark("writing", { label: field || "Starting to write" }); }
           scanLabels(joined);
-          if (onStatus) onStatus({ phase: "writing", chars: joined.length, field, labels: segmentLabels.slice() });
+          if (onStatus) onStatus({ phase: "writing", chars: joined.length, field, labels: segmentLabels.slice(), preview: livePreview(joined) });
         } else if (evt.delta.type === "thinking_delta") {
           thinkingChars += (evt.delta.thinking || "").length;
           if (onStatus && !thinkingAnnounced) { thinkingAnnounced = true; onStatus({ phase: "thinking" }); }
+          // the model's own words about what it's working on, for the live view
+          if (onStatus && evt.delta.thinking) onStatus({ phase: "thought", text: evt.delta.thinking });
         } else if (evt.delta.type === "input_json_delta") {
           currentToolJson += evt.delta.partial_json || "";
           if (!announcedCurrentQuery) {
@@ -1407,6 +1409,24 @@ export async function streamAndParse({ system, messages, model, apiKey, maxToken
   };
   meters.forEach((m) => m.calls.push({ stage, model: model || "", usage: stats.usage, ms: stats.durationMs }));
   return { parsed, text, truncated, searchCount, cacheInfo, stats };
+}
+
+// The readable part of what a model is writing right now. Its reply is JSON,
+// so this finds the last text field it has started and returns that field's
+// words so far: the narration line, the angle, an animation brief.
+const PREVIEW_FIELDS = { text: "Narration", angle: "The angle", question: "The question", insight: "The insight", promise: "The promise", brief: "Animation", title: "Title", finding: "Research", quote: "Clip", label: "Beat", show: "Footage", learns: "The viewer learns", description: "Description", verdict: "Verdict", thumbnailText: "Thumbnail", ask: "Research question", happened: "What happened" };
+const PREVIEW_RE = new RegExp(`"(${Object.keys(PREVIEW_FIELDS).join("|")})"\\s*:\\s*"`, "g");
+export function livePreview(joined) {
+  const tail = String(joined || "").slice(-6000);
+  PREVIEW_RE.lastIndex = 0;
+  let m, last = null;
+  while ((m = PREVIEW_RE.exec(tail))) last = m;
+  if (!last) return null;
+  let rest = tail.slice(last.index + last[0].length);
+  const end = rest.search(/(?<!\\)"/);
+  if (end >= 0) rest = rest.slice(0, end);
+  const value = rest.replace(/\\n/g, " ").replace(/\\"/g, '"').replace(/\\\\/g, "\\").trim();
+  return value ? { field: PREVIEW_FIELDS[last[1]], value: value.length > 260 ? `…${value.slice(-260)}` : value } : null;
 }
 
 // Consecutive "idle" marks and back-to-back duplicates carry no information;
@@ -2169,6 +2189,9 @@ async function stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, t
 
 async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSearch = false, transcript = "", title = "", task = null }) {
   const model = plan.think;
+  // the stages of the run, for the live progress view
+  const stage = (key, state) => onStatus && onStatus({ phase: "stage", key, state });
+  stage("script", "active");
   const { parsed, text, truncated, searchCount, cacheInfo, stats } = plan.steps
     ? await stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, transcript })
     : await streamAndParse({
@@ -2190,6 +2213,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     // The writer rewrites all the narration from the plan; if it fails, the
     // first draft stands.
     try {
+      stage("script", "done"); stage("writer", "active");
       const written = await writeNarration({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, extra: plan.steps ? STEP_WRITE_EXAMPLE : "" });
       if (written) {
         const byId = {};
@@ -2207,6 +2231,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         vo.blocks = vo.blocks.map((b) => (b.type === "vo" && byId[b.id] && wordsIn(byId[b.id]) >= 8 ? (rewrote.add(b.id), { ...b, text: byId[b.id], reviewed: true }) : b));
       };
       // the review rewrites narration, analysis included: the script's model, not the cheap one
+      stage("writer", "done"); stage("review", "active");
       const first = narrationFlaws(vo);
       // step by step: the free checks decide; one targeted rewrite only where they find problems
       const rev = plan.steps && !first.length ? null : await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, mustFix: first });
@@ -2230,7 +2255,9 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     // planned. If it fails, the editor can regenerate each section.
     let metaNote = "";
     let metaErr = "";
-    const metaRun = voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal, lean: plan.lean }).catch((e) => {
+    stage("writer", "done"); stage("review", "done");
+    stage("meta", "active");
+    const metaRun = voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal, lean: plan.lean }).then((m) => { stage("meta", m ? "done" : "failed"); return m; }, (e) => { stage("meta", "failed"); throw e; }).catch((e) => {
       if (e && (e.cancelled || e.name === "AbortError")) throw e;
       metaErr = String((e && e.message) || e || "").split("\n")[0].slice(0, 160);
       return null;
@@ -2239,6 +2266,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     // script still stands and the editor sees the blocks without visuals.
     let visualsNote = "";
     try {
+      stage("visuals", "active");
       const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal, lean: plan.lean });
       if (vis) {
         // Custom animations: designed and checked now, a few at a time, so
@@ -2252,7 +2280,12 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         customs.forEach((g) => { g._dur = Math.max(5, Math.min(20, Math.round(wordsIn(g.covers) / 2.5) || 8)); });
         if (customs.length) {
           const { designAll } = await import("./bespoke/designer");
-          await designAll(customs, { transcript, apiKey, model: plan.design, signal, lean: plan.lean, outlet: (task && task.event && task.event.organization) || "", onStatus: (text) => onStatus && onStatus({ phase: "writing", field: text, labels: [] }) });
+          stage("visuals", "done"); stage("animations", "active");
+          onStatus && onStatus({ phase: "anims", list: customs.map((g) => ({ title: g.title || "Animation" })) });
+          await designAll(customs, { transcript, apiKey, model: plan.design, signal, lean: plan.lean, outlet: (task && task.event && task.event.organization) || "",
+            onStatus: (text) => onStatus && onStatus({ phase: "writing", field: text, labels: [] }),
+            onAnim: (i, state, note) => onStatus && onStatus({ phase: "anim", i, state, note }) });
+          stage("animations", "done");
           customs.forEach((g) => { delete g._dur; });
         }
       }
@@ -2265,6 +2298,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
       visualsNote = "The animations and shots couldn't be planned this time. Ask for them in the refine box, or generate again.";
     }
     onStatus && onStatus({ phase: "writing", field: "Writing the title, thumbnail and description…", labels: [] });
+    stage("visuals", "done"); stage("animations", "done");
     const meta = await metaRun;
     if (!meta) metaNote = `The titles, thumbnail and description couldn't be written this time${metaErr ? ` (${metaErr})` : ""}. Press Regenerate on each of those sections below.`;
     const videos = [meta || {}];

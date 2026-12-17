@@ -5,6 +5,7 @@ import { HomeIcon } from "./Icon";
 import { pickerGroups } from "../lib/taskOrder";
 import VoiceoverPanel from "./VoiceoverPanel";
 import { setProviderKeys } from "../lib/providers";
+import VoProgress from "./VoProgress";
 import { getKeys, setKeys, generatePackage, generateVoiceover, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport, voPlanFor } from "../lib/ai";
 
 // "00:14:22 - 00:14:51" -> 29. Returns null if the range can't be parsed.
@@ -371,6 +372,15 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const [liveSteps, setLiveSteps] = useState([]);
   const [liveLabels, setLiveLabels] = useState([]);
   const runStartRef = useRef(0);
+  // The live view of a voice-over run: its stages, each animation, and what
+  // the model is thinking and writing right now (throttled to a few paints a second).
+  const [voStages, setVoStages] = useState({});
+  const [voAnims, setVoAnims] = useState([]);
+  const [voThought, setVoThought] = useState("");
+  const [voPreview, setVoPreview] = useState(null);
+  const [voSearches, setVoSearches] = useState([]);
+  const thoughtRef = useRef("");
+  const paintRef = useRef({ thought: 0, preview: 0 });
   const pushStep = (text, detail) => setLiveSteps((steps) => {
     const last = steps[steps.length - 1];
     if (last && last.text === text) return steps;
@@ -623,6 +633,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     runStartRef.current = Date.now();
     setShowHome(false);
     setLiveSteps([{ t: 0, text: "Started", detail: "" }]); setLiveLabels([]); setSavedPkgId(null);
+    setVoStages({}); setVoAnims([]); setVoThought(""); setVoPreview(null); setVoSearches([]); thoughtRef.current = "";
     lastStatusAtRef.current = Date.now();
     lastQueryRef.current = null;
     sourcesCheckedRef.current = 0;
@@ -639,6 +650,23 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         task: voRun ? { ...(taskContext || {}), verifiedPeople, adOptions: keys.adOptions } : undefined,
         onStatus: (s) => {
           lastStatusAtRef.current = Date.now();
+          const nowMs = Date.now() - runStartRef.current;
+          if (voRun && s.phase === "stage") {
+            setVoStages((prev) => (prev[s.key] && prev[s.key].state === s.state ? prev : { ...prev, [s.key]: { ...(prev[s.key] || {}), state: s.state, ...(s.state === "active" && !(prev[s.key] && prev[s.key].t0 != null) ? { t0: nowMs } : {}), ...(s.state !== "active" ? { t1: nowMs } : {}) } }));
+            // a new stage: its own thoughts and writing, not the last one's
+            if (s.state === "active" && s.key !== "meta") { thoughtRef.current = ""; setVoThought(""); setVoPreview(null); }
+            return;
+          }
+          if (voRun && s.phase === "anims") { setVoAnims(s.list.map((a) => ({ ...a, state: "waiting" }))); return; }
+          if (voRun && s.phase === "anim") { setVoAnims((prev) => prev.map((a, i) => (i === s.i ? { ...a, state: s.state, note: s.note || a.note } : a))); return; }
+          if (s.phase === "thought") {
+            thoughtRef.current = (thoughtRef.current + s.text).slice(-2000);
+            if (Date.now() - paintRef.current.thought > 250) { paintRef.current.thought = Date.now(); setVoThought(thoughtRef.current); }
+            return;
+          }
+          if (voRun && s.phase === "writing" && s.preview && Date.now() - paintRef.current.preview > 150) { paintRef.current.preview = Date.now(); setVoPreview(s.preview); }
+          if (voRun && s.phase === "searching" && s.query) setVoSearches((prev) => (prev.some((q) => q.query === s.query) ? prev : [...prev, { query: s.query, sources: "" }]));
+          if (voRun && s.phase === "search_results") setVoSearches((prev) => { const out = prev.slice(); const last = out[out.length - 1]; if (last && !last.sources) out[out.length - 1] = { ...last, sources: (s.domains || []).slice(0, 4).join(", ") || `${s.count} results` }; return out; });
           if (s.phase === "searching") {
             if (s.query) lastQueryRef.current = s.query;
             lastPhaseRef.current = "search";
@@ -2293,7 +2321,13 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         {/* the selected video, or what is happening right now */}
         <main ref={wsMainRef} className="cs-ws-main flex flex-col gap-4 px-6 pb-8" data-testid="ws-main">
           {(busy || (!atHome && result && result.parseFailed)) && <div style={{ height: 4 }} />}
-          {busy && (
+          {busy && voBusy && (
+            <div data-testid="ws-busy">
+              <VoProgress stages={voStages} anims={voAnims} thought={voThought} preview={voPreview} searches={voSearches} steps={liveSteps} elapsedMs={elapsedSeconds * 1000}
+                now={voAnims.length && voStages.animations && voStages.animations.state === "active" ? `Drawing the animations · ${voAnims.filter((a) => ["done", "warn"].includes(a.state)).length} of ${voAnims.length} ready` : currentStatus && currentStatus.icon !== "think" ? currentStatus.text : null} />
+            </div>
+          )}
+          {busy && !voBusy && (
             <div className="flex flex-col gap-5" data-testid="ws-busy">
               <div className="flex flex-col gap-2.5">
                 <span style={{ color: COLORS.teal }} className="text-xs font-semibold">Now</span>

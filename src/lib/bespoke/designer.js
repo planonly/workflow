@@ -299,12 +299,21 @@ export async function designAll(graphics, opts) {
       // its own number in the list, so four running at once read 1, 2, 3, 4 of 8
       const n = graphics.length - queue.length + 1;
       const g = queue.shift();
+      const anim = (state, note) => opts.onAnim && opts.onAnim(n - 1, state, note);
+      anim("designing");
       try {
-        const r = await designCustom(g, { ...opts, dur: g._dur || 8, onStatus: (s) => opts.onStatus && opts.onStatus(`${s} (${n} of ${graphics.length}${done ? ` · ${done} done` : ""})`) });
+        const r = await designCustom(g, { ...opts, dur: g._dur || 8, onStatus: (s) => {
+          if (/^(Fixing|Asking again)/.test(s)) anim("fixing", s);
+          else if (/^Checking/.test(s)) anim("checking", s);
+          else if (/^Drawing the map/.test(s)) anim("map", s);
+          opts.onStatus && opts.onStatus(`${s} (${n} of ${graphics.length}${done ? ` · ${done} done` : ""})`);
+        } });
         g.code = r.code; g.designNote = r.note; delete g.designError;
+        anim(/check (the|it)|not timed|in part|before using/i.test(r.note || "") ? "warn" : "done", r.note);
       } catch (e) {
         if (opts.signal && opts.signal.aborted) throw e;
         g.designError = (e && e.message) || "Couldn't design this animation.";
+        anim("failed", g.designError);
       }
       done += 1;
     }

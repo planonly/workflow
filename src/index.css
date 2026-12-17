@@ -53,3 +53,9 @@ button:not(:disabled):active, a[role="button"]:active, .clickable:active {
 @media (prefers-reduced-motion: reduce) {
   .step-forward, .step-backward, .pop-in, .segment-current, .rec-dot { animation: none !important; }
 }
+
+/* live progress: a soft pulse on what's working now, a blinking caret on live writing */
+@keyframes cs-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+.cs-pulse { animation: cs-pulse 1.4s ease-in-out infinite; }
+@keyframes cs-caret { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+.cs-caret { animation: cs-caret 1s step-end infinite; margin-left: 2px; }
