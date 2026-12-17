@@ -501,10 +501,31 @@ function CreatedNote({ info, onDone }) {
 function StudioSection({ isAdmin, aiConfig, onSave }) {
   const cfg = aiConfig || {};
   const start = { anthropicKey: cfg.anthropicKey || "", model: cfg.model || "claude-sonnet-5-5", adOptions: cfg.adOptions || "", voMode: !cfg.voMode || cfg.voMode === "standard" ? "mixed" : cfg.voMode, geminiKey: cfg.geminiKey || "" };
-  const [v, setV] = useState(start);
+  const [v, setV0] = useState(start);
   const [saved, setSaved] = useState(false);
   const known = MODELS.some((m) => m.id === v.model);
   const [custom, setCustom] = useState(!known);
+  // The team settings can arrive after this screen opens. Until someone edits
+  // the form, it follows them, so it never shows empty keys over saved ones.
+  const [touched, setTouched] = useState(false);
+  const setV = (next) => { setTouched(true); setV0(next); };
+  const startSig = JSON.stringify(start);
+  useEffect(() => { if (!touched) setV0(start); }, [startSig]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [geminiTest, setGeminiTest] = useState(null); // null | "testing" | { ok, text }
+  const testGemini = async () => {
+    setGeminiTest("testing");
+    try {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": v.geminiKey } });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setGeminiTest({ ok: false, text: `Google refused it: ${(j.error && j.error.message) || `HTTP ${r.status}`}` }); return; }
+      const names = (j.models || []).map((m) => String(m.name || "").replace(/^models\//, ""));
+      const want = ["gemini-3.8-flash", "gemini-4-argon"];
+      const missing = want.filter((w) => !names.includes(w));
+      setGeminiTest({ ok: !missing.length, text: missing.length ? `The key works, but this account can't use ${missing.join(" or ")} yet.` : "Connected: the key works and both Gemini models are available." });
+    } catch (e) {
+      setGeminiTest({ ok: false, text: `Couldn't reach Google: ${(e && e.message) || "unknown error"}` });
+    }
+  };
   const dirty = v.anthropicKey !== start.anthropicKey || v.model !== start.model || v.adOptions !== start.adOptions || v.voMode !== start.voMode || v.geminiKey !== start.geminiKey;
 
   if (!isAdmin) {
@@ -514,7 +535,7 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
       </Card>
     );
   }
-  const save = () => { onSave(v); setSaved(true); setTimeout(() => setSaved(false), 2500); };
+  const save = () => { onSave(v); setTouched(false); setSaved(true); setTimeout(() => setSaved(false), 2500); };
   return (
     <>
       <Card title="Clip Studio" sub="Set once here and it works for the whole team. Stored in the app's database behind sign-in, never in the code."
@@ -530,13 +551,18 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
             hint="Other companies' models, so you can compare them with Claude on the same task. Each needs its own API key below."
             choices={VO_MODE_CHOICES.filter((m) => m.test).map((m) => ({ ...m, note: m.needs === "gemini" && !v.geminiKey ? `${m.note} · add a Gemini key first` : m.note }))} value={v.voMode} onPick={(id) => setV({ ...v, voMode: id })} />
           <Field label="Google Gemini API key" hint="From aistudio.google.com → Get API key. Give it a budget in Google Cloud billing. The first 5,000 Google searches a month are free.">
-            <Secret value={v.geminiKey} onChange={(e) => setV({ ...v, geminiKey: e.target.value.trim() })} placeholder="AIza…" testid="gemini-key" />
+            <Secret value={v.geminiKey} onChange={(e) => { setGeminiTest(null); setV({ ...v, geminiKey: e.target.value.trim() }); }} placeholder="AIza…" testid="gemini-key" />
           </Field>
+          <div className="flex items-center gap-3 flex-wrap -mt-1" data-testid="gemini-status">
+            <StatusLine ok={!!start.geminiKey && v.geminiKey === start.geminiKey} okText="Key saved" noText={v.geminiKey && v.geminiKey !== start.geminiKey ? "Not saved yet: press Save for everyone below" : "No key yet"} compact />
+            {v.geminiKey && <button type="button" onClick={testGemini} disabled={geminiTest === "testing"} style={quietBtn} className="rounded-lg border px-3 min-h-[34px] text-xs font-semibold disabled:opacity-50" data-testid="gemini-test">{geminiTest === "testing" ? "Testing…" : "Test the key"}</button>}
+            {geminiTest && geminiTest !== "testing" && <span style={{ color: geminiTest.ok ? COLORS.teal : COLORS.orange }} className="text-xs leading-snug">{geminiTest.text}</span>}
+          </div>
         </div>
         <Field label="Ad-suitability options (optional)" hint="Your own self-certification categories, if they differ from YouTube's standard list. One per line.">
           <textarea value={v.adOptions} onChange={(e) => setV({ ...v, adOptions: e.target.value })} rows={4} style={field} className="w-full rounded-xl border px-3.5 py-3 text-sm outline-none leading-relaxed focus:ring-2 focus:ring-[rgba(45,212,196,0.35)]" />
         </Field>
-        <SaveBar dirty={dirty} saved={saved} canSave={!!v.anthropicKey} onSave={save} onReset={() => { setV(start); setCustom(!MODELS.some((m) => m.id === start.model)); }} />
+        <SaveBar dirty={dirty} saved={saved} canSave={!!v.anthropicKey} onSave={save} onReset={() => { setV0(start); setTouched(false); setCustom(!MODELS.some((m) => m.id === start.model)); }} />
       </Card>
     </>
   );
