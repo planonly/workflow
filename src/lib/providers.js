@@ -24,7 +24,8 @@ function keyError(provider) {
 function httpError(provider, status, detail) {
   const d = detail || "";
   let msg;
-  if (status === 400 && /key/i.test(d)) msg = `The ${PROVIDER_NAMES[provider]} key was refused — please tell an admin.`;
+  if (/credit|prepay|billing|balance|payment/i.test(d)) msg = `${PROVIDER_NAMES[provider]} has no credit left on this account. An admin needs to add funds (for Gemini: aistudio.google.com → Billing). Nothing is wrong with your task.`;
+  else if (status === 400 && /key/i.test(d)) msg = `The ${PROVIDER_NAMES[provider]} key was refused — please tell an admin.`;
   else if (status === 401 || status === 403) msg = `${PROVIDER_NAMES[provider]} refused the request — please tell an admin.`;
   else if (status === 429) msg = `${PROVIDER_NAMES[provider]} is busy or out of quota — wait a moment and try again.`;
   else if (status >= 500) msg = `${PROVIDER_NAMES[provider]} is temporarily down — try again in a few minutes.`;
