@@ -1867,7 +1867,7 @@ function toCustom(g) {
 }
 
 // The second step: plan shots and animations for the finished script.
-export async function generateVisuals({ voiceover, transcript = "", title = "", noSearch = false, apiKey, model, onStatus, signal, lean = false }) {
+export async function generateVisuals({ voiceover, transcript = "", title = "", noSearch = false, apiKey, model, onStatus, signal, lean = false, free = false }) {
   // lean: no searching here; the script step already searched, and every search is a cent
   if (lean) noSearch = true;
   const blocks = (voiceover.blocks || []);
@@ -1889,7 +1889,9 @@ HOW MANY: ${total} animations in all — at least the number given for each bloc
 
 THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
 ${String(transcript || "").slice(0, 60000)}`;
-  const messages = [{ role: "user", content: user }];
+  // the animator decides the look: briefs say what to get across, never how it looks
+  const freeNote = free ? `\n\nTHE ANIMATOR DESIGNS EVERYTHING THIS TIME: write each animation's "brief" as the idea only: what the viewer must understand by the end, the facts it shows, and which words of the narration each fact belongs to. Don't describe layout, shapes, colours, style, icons, beats or motion: the animator decides all of that. "map" is still given when geography matters.` : "";
+  const messages = [{ role: "user", content: user + freeNote }];
   const status = (s) => onStatus && onStatus(s.phase === "writing" ? { ...s, field: "Designing the animations and shots…", labels: [] } : s);
   let { parsed, text } = await streamAndParse({ system: VISUALS_RULES, messages, model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 5, onStatus: status, signal, stage: "Planning animations and shots" });
   let check = checkVisuals(parsed, targets, blocks);
@@ -2080,8 +2082,8 @@ async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal
   return parsed && Array.isArray(parsed.map) ? parsed : null;
 }
 
-export async function generateVoiceover({ mode = "standard", ...opts }) {
-  const plan = voPlanFor(mode, opts.model || "claude-sonnet-5");
+export async function generateVoiceover({ mode = "standard", designFree = false, ...opts }) {
+  const plan = { ...voPlanFor(mode, opts.model || "claude-sonnet-5"), free: !!designFree };
   const meter = startMeter();
   let out;
   try { out = await voiceoverRun({ ...opts, plan }); }
@@ -2267,7 +2269,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     let visualsNote = "";
     try {
       stage("visuals", "active");
-      const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal, lean: plan.lean });
+      const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal, lean: plan.lean, free: plan.free });
       if (vis) {
         // Custom animations: designed and checked now, a few at a time, so
         // they're ready when the package opens. One that fails keeps a note
@@ -2282,7 +2284,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
           const { designAll } = await import("./bespoke/designer");
           stage("visuals", "done"); stage("animations", "active");
           onStatus && onStatus({ phase: "anims", list: customs.map((g) => ({ title: g.title || "Animation" })) });
-          await designAll(customs, { transcript, apiKey, model: plan.design, signal, lean: plan.lean, outlet: (task && task.event && task.event.organization) || "",
+          await designAll(customs, { transcript, apiKey, model: plan.design, signal, lean: plan.lean, free: plan.free, outlet: (task && task.event && task.event.organization) || "",
             onStatus: (text) => onStatus && onStatus({ phase: "writing", field: text, labels: [] }),
             onAnim: (i, state, note) => onStatus && onStatus({ phase: "anim", i, state, note }) });
           stage("animations", "done");

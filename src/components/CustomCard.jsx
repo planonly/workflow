@@ -80,16 +80,26 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
       const [{ encodeVideo }, { createRunner }] = await Promise.all([import("../lib/motion"), import("../lib/bespoke/sandbox")]);
       const r = await createRunner(code, await mapData(g), { timeout: 15000 });
       try {
-        const made = await encodeVideo(dur + HOLD, async (ctx, t) => { const b = await r.frame(t, dur); ctx.drawImage(b, 0, 0); b.close(); }, { onProgress: setProgress, signal: ac.signal });
+        // a frame that fails to draw repeats the last good one, so one bad moment
+        // doesn't lose the whole video; the card says so afterwards
+        let bad = 0, firstBad = "";
+        const made = await encodeVideo(dur + HOLD, async (ctx, t) => {
+          try { const b = await r.frame(t, dur); ctx.drawImage(b, 0, 0); b.close(); }
+          catch (e) {
+            if (/took too long|Stopped|didn't start/.test((e && e.message) || "")) throw e;
+            bad += 1; if (!firstBad) firstBad = `${t.toFixed(1)} s`;
+          }
+        }, { onProgress: setProgress, signal: ac.signal });
         if (!made) throw new Error("This browser can't make MP4 files. Use Chrome or Edge on a computer.");
         const url = URL.createObjectURL(made.blob);
         const a = document.createElement("a");
         a.href = url; a.download = `${fileName(g)}.mp4`;
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 4000);
+        if (bad) setErr(`Downloaded, but ${bad} frame${bad === 1 ? "" : "s"} (from ${firstBad}) failed to draw and repeat the frame before. Redesign this one to fix it.`);
       } finally { r.dispose(); }
     } catch (e) {
-      if (!e.cancelled) setErr(e.message && /browser|MP4/.test(e.message) ? e.message : "Couldn't make the video. Try again, or use Chrome on a computer.");
+      if (!e.cancelled) setErr(e.message && /browser|MP4/.test(e.message) ? e.message : `Couldn't make the video${e && e.message ? ` (${String(e.message).split("\n")[0].slice(0, 120)})` : ""}. Try again, or Redesign this one.`);
     }
     setProgress(null);
   };

@@ -448,6 +448,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     model: voPlanFor((aiConfig && aiConfig.voMode) || "mixed").think,
     adOptions: (aiConfig && aiConfig.adOptions) || local.adOptions,
     voMode: (aiConfig && aiConfig.voMode) || "standard",
+    designFree: !!(aiConfig && aiConfig.designFree),
   };
   // keys for other providers being tested
   setProviderKeys({ gemini: (aiConfig && aiConfig.geminiKey) || "" });
@@ -644,7 +645,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     try {
       const next = [...prior, { role: "user", content: message }];
       const out = await (voRun ? generateVoiceover : generatePackage)({
-        history: next, apiKey: keys.anthropic, model: keys.model, mode: keys.voMode,
+        history: next, apiKey: keys.anthropic, model: keys.model, mode: keys.voMode, designFree: keys.designFree,
         signal: controller.signal, wantReactionScript: voRun ? false : wantReactionScript, noSearch,
         transcript, title: selectedTask ? selectedTask.title : "",
         task: voRun ? { ...(taskContext || {}), verifiedPeople, adOptions: keys.adOptions } : undefined,
@@ -1379,7 +1380,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   packageId={viewedPkg ? viewedPkg.id : savedPkgId}
                   serverPkg={(clipPackages || []).find((p) => p.id === (viewedPkg ? viewedPkg.id : savedPkgId)) || viewedPkg || null}
                   aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
-                  onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript, outlet: (selectedTask && selectedTask.event && selectedTask.event.organization) || "", apiKey: keys.anthropic, ...(() => { const p = voPlanFor(keys.voMode); return { model: p.design, lean: p.lean }; })() })) : null} />
+                  onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript, outlet: (selectedTask && selectedTask.event && selectedTask.event.organization) || "", apiKey: keys.anthropic, ...(() => { const p = voPlanFor(keys.voMode); return { model: p.design, lean: p.lean, free: keys.designFree }; })() })) : null} />
               )}
               {!ws && (
                 <div className="cs-glass rounded-lg px-3 py-2 cs-rise" style={{ borderColor: "rgba(242,120,75,0.4)" }}>

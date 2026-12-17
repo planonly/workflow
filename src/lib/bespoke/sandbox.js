@@ -114,9 +114,17 @@ export async function createRunner(code, data = {}, { timeout = 8000 } = {}) {
 }
 
 // A few stills from an animation, as small JPEG data URLs, for review.
-export async function stills(code, data, dur, times, { width = 960 } = {}) {
+export async function stills(code, data, dur, times, { width = 960, sweep = 0 } = {}) {
   const r = await createRunner(code, data);
   try {
+    // every fifth of a second through the whole animation and its hold: a
+    // frame that throws anywhere would break the MP4 download later
+    if (sweep > 0) {
+      for (let t = 0; t <= sweep + 1e-6; t += 0.2) {
+        try { const b = await r.frame(t, dur); b.close(); }
+        catch (e) { throw new Error(`At ${t.toFixed(1)} s: ${(e && e.message) || e}`); }
+      }
+    }
     const c = document.createElement("canvas"); c.width = width; c.height = Math.round((width * 9) / 16);
     const x = c.getContext("2d");
     const out = [];

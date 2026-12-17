@@ -500,7 +500,7 @@ function CreatedNote({ info, onDone }) {
 
 function StudioSection({ isAdmin, aiConfig, onSave }) {
   const cfg = aiConfig || {};
-  const start = { anthropicKey: cfg.anthropicKey || "", model: cfg.model || "claude-sonnet-5-5", adOptions: cfg.adOptions || "", voMode: !cfg.voMode || cfg.voMode === "standard" ? "mixed" : cfg.voMode, geminiKey: cfg.geminiKey || "" };
+  const start = { anthropicKey: cfg.anthropicKey || "", model: cfg.model || "claude-sonnet-5-5", adOptions: cfg.adOptions || "", voMode: !cfg.voMode || cfg.voMode === "standard" ? "mixed" : cfg.voMode, geminiKey: cfg.geminiKey || "", designFree: !!cfg.designFree };
   const [v, setV0] = useState(start);
   const [saved, setSaved] = useState(false);
   const known = MODELS.some((m) => m.id === v.model);
@@ -526,7 +526,7 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
       setGeminiTest({ ok: false, text: `Couldn't reach Google: ${(e && e.message) || "unknown error"}` });
     }
   };
-  const dirty = v.anthropicKey !== start.anthropicKey || v.model !== start.model || v.adOptions !== start.adOptions || v.voMode !== start.voMode || v.geminiKey !== start.geminiKey;
+  const dirty = v.anthropicKey !== start.anthropicKey || v.model !== start.model || v.adOptions !== start.adOptions || v.voMode !== start.voMode || v.geminiKey !== start.geminiKey || v.designFree !== start.designFree;
 
   if (!isAdmin) {
     return (
@@ -546,6 +546,10 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
         <ChoiceGroup title="Models" testid="vo-mode"
           hint="The first model does all the thinking, for voice-over videos and clip packages alike: research, scripts, titles, thumbnails and descriptions, and what each animation and shot should show. The second only draws the animations from those plans. Prices are for one voice-over video, roughly; each package shows what it really cost."
           choices={VO_MODE_CHOICES.filter((m) => !m.test)} value={v.voMode} onPick={(id) => setV({ ...v, voMode: id })} />
+        <ChoiceGroup title="Animation style" testid="design-free"
+          hint="Whether the animator follows the Founding Press look (dark background, red, white and blue, Figtree, house motion), or decides the whole look itself for each animation. Facts, maps, timing to the narration, the source line and the quill stay either way."
+          choices={[{ id: "house", label: "House style", note: "Every animation follows the Founding Press look" }, { id: "free", label: "Animator decides", note: "No style or design direction: the animator picks the look each time" }]}
+          value={v.designFree ? "free" : "house"} onPick={(id) => setV({ ...v, designFree: id === "free" })} />
         <div style={{ borderColor: COLORS.border }} className="rounded-xl border px-3.5 py-3 flex flex-col gap-3" data-testid="other-providers">
           <ChoiceGroup title="Testing other providers" testid="vo-mode-test"
             hint="Other companies' models, so you can compare them with Claude on the same task. Each needs its own API key below."

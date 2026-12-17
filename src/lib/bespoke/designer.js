@@ -115,6 +115,34 @@ ${KIT_DOC}
 
 Reply with ONE fenced code block (\`\`\`js … \`\`\`) holding the function body, ending with "return { seconds: N, draw };" — and nothing else.`;
 
+// The animator decides: no house look, no style or motion direction. Only
+// what keeps it correct and usable stays: the facts, real geography, timing
+// to the narration, and the technical rules of the canvas.
+const section = (name) => { const i = DESIGNER_RULES.indexOf(`\n${name}\n`); if (i < 0) return ""; const j = DESIGNER_RULES.indexOf("\n\n", i + name.length + 2); return DESIGNER_RULES.slice(i + 1, j < 0 ? undefined : j); };
+const FREE_RULES = `You are a motion designer. You design ONE animation for a moment in a YouTube explainer video about the news, and you build it as JavaScript that draws each frame on a 1920x1080 canvas.
+
+THE LOOK IS YOURS
+  You decide everything about how it looks and moves: the concept, the visual style, the colours, the background, the type sizes, the composition and the motion. There is no house style to follow. Make whatever best explains this moment and is best to watch.
+
+${section("TIMED TO THE NARRATION")}
+
+${section("MAPS")}
+
+${section("FACTS")}
+
+HOW TO WRITE IT
+  - Write the BODY of a function that receives (kit, data). Prepare everything once at the top, then return { seconds, draw }, where draw(ctx, t, dur) draws the whole frame for time t (seconds) from scratch. Use kit.rand for anything random (never Math.random), so every frame is the same each time it's drawn.
+  - Every element is in place by about 70% of seconds; after that the picture stays up and readable. It must keep drawing correctly for times past seconds too (the video holds the last moment for two seconds).
+  - Text is drawn on top of everything automatically. Keep every piece of text clear of other text and inside the frame (use maxWidth).
+  - Keep the bottom-left corner (around y 1000) free for the source line and the bottom-right for the channel's mark. Paint your own background, or use kit.background(ctx). End every frame with kit.finish(ctx, t, { source }).
+  - Only the canvas 2D API and the kit. No DOM, no network, no images except kit icons, no async, no ctx.filter. It must draw a frame in under about 25 ms.
+  - Plain modern JavaScript, up to about 400 lines.
+
+${KIT_DOC}
+
+Reply with ONE fenced code block (\`\`\`js … \`\`\`) holding the function body, ending with "return { seconds: N, draw };" — and nothing else.`;
+
+
 const REVIEW_RULES = `You are the art director checking an animation before it goes into a Founding Press video. You get the brief, the facts, the code, and stills from the animation at the times given.
 
 Look hard at the stills (and the small copy of the finished frame) and check, in this order:
@@ -185,7 +213,8 @@ const describeCues = (cues) => (cues && cues.length
 const at = (dur) => [0.3, Math.min(1.2, dur * 0.2), Math.min(3.2, dur * 0.5), Math.max(0.5, dur - 0.4), dur + 1.5];
 
 async function tryRun(code, dur, data = {}) {
-  try { return { shots: await stills(code, data, dur, at(dur)) }; }
+  // the whole timeline is drawn once too (cheap, local), so an error at any moment is caught and fixed here
+  try { return { shots: await stills(code, data, dur, at(dur), { sweep: dur + 2 }) }; }
   catch (e) { return { error: (e && e.message) || String(e) }; }
 }
 
@@ -207,7 +236,8 @@ function measuredText(shots) {
 }
 
 // Design one custom animation. Returns { code, note } or throws.
-export async function designCustom(g0, { dur = 8, transcript = "", note = "", previous = "", apiKey, model, signal, onStatus, lean = false, outlet = "" } = {}) {
+export async function designCustom(g0, { dur = 8, transcript = "", note = "", previous = "", apiKey, model, signal, onStatus, lean = false, outlet = "", free = false } = {}) {
+  const RULES = free ? FREE_RULES : DESIGNER_RULES;
   const g = { ...g0, _outlet: outlet };
   const ask = (system, content, stage = "Animation: design", maxTokens = 20000) => streamAndParse({ system, messages: [{ role: "user", content }], model, apiKey, maxTokens, maxSearches: 0, signal, stage });
   // real geography first, so the design is built on it
@@ -218,12 +248,12 @@ export async function designCustom(g0, { dur = 8, transcript = "", note = "", pr
   const data = { ...(geo ? { geo } : {}), cues };
   const context = `${describe(g, dur)}${describeCues(cues)}${describeGeo(geo)}${transcript ? `\n\nFROM THE SOURCE (context only; facts come from FACTS):\n${String(transcript).slice(0, 6000)}` : ""}`;
   onStatus && onStatus(`Designing “${g.title || "animation"}”…`);
-  const first = await ask(DESIGNER_RULES, `${context}${previous ? `\n\nTHE LAST VERSION (make a new one${note ? "" : " with a different idea"}):\n\`\`\`js\n${previous}\n\`\`\`` : ""}${note ? `\n\nTHE EDITOR'S NOTE FOR THIS VERSION: ${note}` : ""}`);
+  const first = await ask(RULES, `${context}${previous ? `\n\nTHE LAST VERSION (make a new one${note ? "" : " with a different idea"}):\n\`\`\`js\n${previous}\n\`\`\`` : ""}${note ? `\n\nTHE EDITOR'S NOTE FOR THIS VERSION: ${note}` : ""}`);
   let code = codeOf(first.text);
   if (!code) {
     // once more, asking plainly for the code and nothing else, and shorter
     onStatus && onStatus(`Asking again for “${g.title || "animation"}”…`);
-    const again = await ask(DESIGNER_RULES, `${context}\n\nReply with ONLY the code: one fenced \`\`\`js block holding the function body, ending with "return { seconds, draw };". No explanation. Keep it under 200 lines.`, "Animation: asking again");
+    const again = await ask(RULES, `${context}\n\nReply with ONLY the code: one fenced \`\`\`js block holding the function body, ending with "return { seconds, draw };". No explanation. Keep it under 200 lines.`, "Animation: asking again");
     code = codeOf(again.text);
   }
   if (!code) throw new Error("The designer didn't return usable code twice. Try Design it again.");
@@ -232,7 +262,7 @@ export async function designCustom(g0, { dur = 8, transcript = "", note = "", pr
   let run = await tryRun(code, dur, data);
   for (let i = 0; i < 2 && run.error; i++) {
     onStatus && onStatus(`Fixing an error in “${g.title || "animation"}”…`);
-    const fix = await ask(DESIGNER_RULES, `${context}\n\nThis code fails when it runs:\n\`\`\`js\n${code}\n\`\`\`\n\nTHE ERROR:\n${run.error}\n\nReturn the corrected function body.`, "Animation: fixing an error");
+    const fix = await ask(RULES, `${context}\n\nThis code fails when it runs:\n\`\`\`js\n${code}\n\`\`\`\n\nTHE ERROR:\n${run.error}\n\nReturn the corrected function body.`, "Animation: fixing an error");
     const next = codeOf(fix.text);
     if (!next) break;
     code = next; run = await tryRun(code, dur, data);
@@ -248,7 +278,7 @@ export async function designCustom(g0, { dur = 8, transcript = "", note = "", pr
     if (!left && !untimed) return { code, note: "Measured: no overlaps or text off the frame; timed to the narration." };
     onStatus && onStatus(`Fixing “${g.title || "animation"}”…`);
     const problems = [left ? `The app measured these layout problems in the drawn frames. Fix every one: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}` : "", untimed ? "It isn't timed to the narration: it never calls kit.cue. Make each element the narration names enter at kit.cue(its words, fallback) - 0.15, in the order they are said, with the times computed once at the top." : ""].filter(Boolean).join("\n\n");
-    const fix = await ask(DESIGNER_RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\n${problems}\n\nChange nothing else. Return the corrected function body.`, untimed && !left ? "Animation: timing fix" : "Animation: layout fix");
+    const fix = await ask(RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\n${problems}\n\nChange nothing else. Return the corrected function body.`, untimed && !left ? "Animation: timing fix" : "Animation: layout fix");
     const next = codeOf(fix.text);
     if (next) { const r2 = await tryRun(next, dur, data); if (!r2.error) { code = next; return { code, note: measuredText(r2.shots) ? "Fixed in part; check the text placement." : untimed && !/kit\.cue\s*\(/.test(code) ? "Layout clean, but not timed to the words." : "Fixed: no overlaps left, timed to the narration." }; } }
     return { code, note: left ? "Some text overlaps or runs off the frame; check it before using." : "Not timed to the words; Redesign if it's out of step." };
@@ -282,7 +312,7 @@ export async function designCustom(g0, { dur = 8, transcript = "", note = "", pr
     const left = measuredText(run.shots || []);
     if (left) {
       onStatus && onStatus(`Fixing the layout of “${g.title || "animation"}”…`);
-      const fix = await ask(DESIGNER_RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nThe app measured these layout problems in the drawn frames. Fix every one, changing nothing else: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}\n\nReturn the corrected function body.`, "Animation: layout fix");
+      const fix = await ask(RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\nThe app measured these layout problems in the drawn frames. Fix every one, changing nothing else: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}\n\nReturn the corrected function body.`, "Animation: layout fix");
       const next = codeOf(fix.text);
       if (next) { const r2 = await tryRun(next, dur, data); if (!r2.error) code = next; }
     }
