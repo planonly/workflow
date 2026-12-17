@@ -6,6 +6,8 @@ import { pickerGroups } from "../lib/taskOrder";
 import VoiceoverPanel from "./VoiceoverPanel";
 import { setProviderKeys } from "../lib/providers";
 import VoProgress from "./VoProgress";
+import { parseSources, composeSources, nameFromFile } from "../lib/sources";
+import { lookUpVideo, youTubeId } from "../lib/linkInfo";
 import { getKeys, setKeys, generatePackage, generateVoiceover, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport, voPlanFor } from "../lib/ai";
 
 // "00:14:22 - 00:14:51" -> 29. Returns null if the range can't be parsed.
@@ -530,12 +532,41 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     shorts: taskPackages.reduce((s, p) => s + ((p.shorts || []).length), 0),
   }), [taskPackages]);
 
-  const loadFile = async (file) => {
+  // Every transcript file is added with where it's from: the outlet, a name,
+  // and the video's link if there is one. Several sources live in one text,
+  // each under its own header (see lib/sources.js).
+  const [pendingSource, setPendingSource] = useState(null); // { mode, fileName, text, outlet, name, link }
+  const taskOutlet = (taskContext && taskContext.event && taskContext.event.organization) || "";
+  const taskLink = (taskContext && taskContext.links && taskContext.links[0] && taskContext.links[0].url) || "";
+  const loadFile = async (file, mode = "replace") => {
     if (!file) return;
-    const text = await file.text();
-    setTranscript(cleanTranscript(text));
-    setFileName(file.name);
+    const text = cleanTranscript(await file.text());
+    const first = mode === "replace" || !transcript.trim();
+    setPendingSource({
+      mode: first ? "replace" : "add", fileName: file.name, text,
+      outlet: first ? taskOutlet : "",
+      name: first ? ((taskContext && taskContext.title) || nameFromFile(file.name)) : nameFromFile(file.name),
+      link: first ? taskLink : "",
+    });
+  };
+  const sourcesNow = useMemo(() => parseSources(transcript), [transcript]);
+  const confirmSource = ({ outlet, name, link }) => {
+    const p = pendingSource; if (!p) return;
+    let list = [];
+    if (p.mode === "add" && transcript.trim()) {
+      list = sourcesNow.length ? sourcesNow.slice()
+        : [{ outlet: taskOutlet || "Source A", name: (taskContext && taskContext.title) || nameFromFile(fileName) || "Transcript", link: taskLink, text: transcript }];
+    }
+    list.push({ outlet, name, link, text: p.text });
+    setTranscript(composeSources(list));
+    setFileName(list.map((x) => x.name).join(" + "));
     setTranscriptTaskId(taskId || "");
+    setPendingSource(null);
+  };
+  const removeSource = (i) => {
+    const list = sourcesNow.filter((_, k) => k !== i);
+    setTranscript(list.length ? composeSources(list) : "");
+    setFileName(list.map((x) => x.name).join(" + "));
   };
 
   const [currentStatus, setCurrentStatus] = useState(null); // { icon, text }
@@ -2009,6 +2040,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     wantAnchorScript ? "Anchor" : null, wantInterviewScript ? "Interview" : null, wantReactionScript ? "Reaction" : null,
   ].filter(Boolean).join(" · ");
   const WS = { bg: "#0A0B0E", bar: "#121419", rail: "#0E1014", card: "#161920", line: "#262B34", text: "#F4F5F7", soft: "#C9CED8", muted: "#9BA2B0" };
+  const sourceDialogEl = pendingSource ? <SourceDialog initial={pendingSource} adding={pendingSource.mode === "add"} onCancel={() => setPendingSource(null)} onConfirm={confirmSource} /> : null;
   const wsBtn = { minHeight: 44, padding: "0 14px", background: WS.card, color: WS.text, borderWidth: 1, borderStyle: "solid", borderColor: WS.line, borderRadius: 10, fontSize: 13, fontWeight: 600 };
   const wsLabel = { fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: WS.muted };
   const clockOf = (ms) => { const sec = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`; };
@@ -2097,6 +2129,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
       `}</style>
 
       {/* bar 1: everything needed to start a run */}
+      {sourceDialogEl}
       <header className="flex flex-wrap items-center gap-3 px-5 py-3" style={{ background: WS.bar, borderBottom: `1px solid ${WS.line}` }}>
         <button onClick={onBack} aria-label="Home" style={{ ...wsBtn, width: 44, padding: 0 }} className="flex items-center justify-center"><HomeIcon size={18} color="#fff" /></button>
         <button onClick={() => setShowHome(true)} disabled={busy} data-testid="ws-home-link" title="Studio home"
@@ -2391,6 +2424,38 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   )}
                 </div>
 
+                {sourcesNow.length > 0 ? (
+                  <div style={{ ...wsCard }} className="flex flex-col gap-2.5 p-4" data-testid="ws-step-transcript"
+                    onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
+                    onDrop={(e) => { e.preventDefault(); setDragOver(false); loadFile(e.dataTransfer.files && e.dataTransfer.files[0], "add"); }}>
+                    <div className="flex items-center gap-2.5">{stepNum(2, true)}<span style={wsLabel}>{sourcesNow.length === 1 ? "Source" : `Sources · ${sourcesNow.length}`}</span></div>
+                    {sourcesNow.map((src, i) => (
+                      <div key={i} className="flex items-start gap-2" data-testid="ws-source">
+                        <span style={{ width: 22, height: 22, borderRadius: 6, background: COLORS.violetSoft, color: COLORS.violet, fontSize: 11, fontWeight: 800, flex: "none" }} className="flex items-center justify-center mt-0.5">{src.id}</span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-[14px] font-semibold leading-snug">{src.outlet}{src.name ? <span style={{ color: WS.soft, fontWeight: 500 }}> · {src.name}</span> : null}</span>
+                          <span style={{ color: WS.muted }} className="block text-xs">{src.text.split(/\s+/).filter(Boolean).length.toLocaleString("en-US")} words{hasTimecodes(src.text) ? " · timecodes found" : " · no timecodes"}{src.link ? <> · <a href={src.link} target="_blank" rel="noreferrer" className="underline underline-offset-2">video</a></> : " · no link"}</span>
+                        </span>
+                        <button type="button" onClick={() => removeSource(i)} disabled={busy} aria-label={`Remove ${src.outlet}`} style={{ color: WS.muted }} className="text-lg leading-none px-1">×</button>
+                      </div>
+                    ))}
+                    {transcriptMismatch && (
+                      <p style={{ color: COLORS.orange }} className="text-xs leading-relaxed" data-testid="ws-transcript-mismatch">
+                        This transcript was loaded while a different task was selected. Replace it if it belongs to that one.
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2 mt-1">
+                      <label style={{ ...wsBtn, minHeight: 34, fontSize: 12, color: COLORS.teal }} className="flex items-center cursor-pointer" data-testid="ws-add-source">
+                        <input type="file" accept=".txt,.srt,.vtt,text/plain" className="hidden" disabled={busy} onChange={(e) => { loadFile(e.target.files && e.target.files[0], "add"); e.target.value = ""; }} />
+                        + Add another source
+                      </label>
+                      <label style={{ ...wsBtn, minHeight: 34, fontSize: 12 }} className="flex items-center cursor-pointer">
+                        <input type="file" accept=".txt,.srt,.vtt,text/plain" className="hidden" disabled={busy} onChange={(e) => { loadFile(e.target.files && e.target.files[0], "replace"); e.target.value = ""; }} />
+                        Replace all
+                      </label>
+                    </div>
+                  </div>
+                ) : (
                 <label style={{ ...wsCard, borderStyle: "dashed", borderColor: dragOver ? COLORS.teal : transcript ? WS.line : "#3A4250", background: dragOver ? COLORS.tealSoft : WS.bar, cursor: "pointer" }}
                   className="flex flex-col gap-2.5 p-4" data-testid="ws-step-transcript"
                   onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
@@ -2415,6 +2480,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                     </>
                   )}
                 </label>
+                )}
 
                 <div style={wsCard} className="flex flex-col gap-2.5 p-4" data-testid="ws-step-generate">
                   <div className="flex items-center gap-2.5">{stepNum(3, false)}<span style={wsLabel}>Generate</span></div>
@@ -2608,6 +2674,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
           </div>
 
           <div className="cs-glass rounded-2xl p-5">
+            {sourceDialogEl}
             <Label>Transcript</Label>
             <label
               style={{ background: "rgba(255,255,255,0.08)", borderColor: transcript ? COLORS.teal : "rgba(255,255,255,0.22)" }}
@@ -3044,6 +3111,59 @@ function ShortCard({ short, index, transcript, selectable, selected, onToggleSel
           })()}
         </div>
       )}
+    </div>
+  );
+}
+
+
+// Where a transcript is from: asked every time a file is added. A YouTube
+// link fills in the outlet and name; without a link they're typed.
+function SourceDialog({ initial, adding, onCancel, onConfirm }) {
+  const [outlet, setOutlet] = useState(initial.outlet || "");
+  const [name, setName] = useState(initial.name || "");
+  const [link, setLink] = useState(initial.link || "");
+  const [looking, setLooking] = useState(false);
+  useEffect(() => {
+    if (!youTubeId(link)) return undefined;
+    let live = true; setLooking(true);
+    const t = setTimeout(async () => {
+      const info = await lookUpVideo(link).catch(() => null);
+      if (!live) return;
+      setLooking(false);
+      if (info) { setOutlet((o) => o.trim() || info.outlet); setName((n) => (n.trim() && n !== initial.name ? n : info.title)); }
+    }, 400);
+    return () => { live = false; clearTimeout(t); };
+  }, [link]); // eslint-disable-line react-hooks/exhaustive-deps
+  const field = { background: "#0F1217", border: "1px solid #2A303B", color: "#E8EAED", borderRadius: 10 };
+  const ok = outlet.trim().length > 0;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.6)" }} onClick={onCancel} data-testid="source-dialog">
+      <div onClick={(e) => e.stopPropagation()} style={{ background: "#14171D", border: "1px solid #262B35", borderRadius: 16, width: "min(560px, 100%)", color: "#E8EAED" }} className="p-5 flex flex-col gap-3.5">
+        <div>
+          <h2 className="text-lg font-bold">{adding ? "Add a source: where is it from?" : "Where is this transcript from?"}</h2>
+          <p style={{ color: "#8A92A0" }} className="text-xs mt-1 break-all">{initial.fileName} · {String(initial.text || "").split(/\s+/).filter(Boolean).length.toLocaleString("en-US")} words{hasTimecodes(initial.text) ? " · timecodes found" : ""}</p>
+        </div>
+        <label className="flex flex-col gap-1">
+          <span className="text-[13px] font-semibold">Outlet</span>
+          <input autoFocus value={outlet} onChange={(e) => setOutlet(e.target.value)} placeholder="e.g. CNN" style={field} className="px-3 min-h-[42px] text-sm outline-none" data-testid="source-outlet" />
+          <span style={{ color: "#8A92A0" }} className="text-xs">Who aired it. The narration and the animations credit this name.</span>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-[13px] font-semibold">Name</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Capitol Hill reaction segment" style={field} className="px-3 min-h-[42px] text-sm outline-none" data-testid="source-name" />
+          <span style={{ color: "#8A92A0" }} className="text-xs">So you can tell which video each clip comes from.</span>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-[13px] font-semibold">Link to the video (optional)</span>
+          <input value={link} onChange={(e) => setLink(e.target.value.trim())} placeholder="https://www.youtube.com/watch?v=…" style={field} className="px-3 min-h-[42px] text-sm outline-none" data-testid="source-link" />
+          <span style={{ color: "#8A92A0" }} className="text-xs">{looking ? "Looking up the video…" : "A YouTube link fills in the outlet and name."}</span>
+        </label>
+        <div className="flex gap-2 justify-end mt-1">
+          <button type="button" onClick={onCancel} style={{ color: "#B4BAC5" }} className="px-4 min-h-[42px] text-sm font-semibold">Cancel</button>
+          <button type="button" disabled={!ok} onClick={() => onConfirm({ outlet: outlet.trim(), name: name.trim(), link: /^https?:\/\//.test(link) ? link : "" })}
+            style={{ background: COLORS.teal, color: "#04211D", opacity: ok ? 1 : 0.4 }} className="px-5 min-h-[42px] rounded-xl text-sm font-bold" data-testid="source-confirm">{adding ? "Add source" : "Use this transcript"}</button>
+        </div>
+      </div>
     </div>
   );
 }

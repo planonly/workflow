@@ -78,6 +78,7 @@ Clips are evidence and emotion: the newsmaker who said it, the witness who saw i
   - Clips, with the cold open, stay under a third of the running time. The channel's narration is at least fifty-five to sixty percent: YouTube treats videos that are mostly someone else's footage as reused content.
   - Every voice-over video has clips. Never two clips back to back unless they are one continuous exchange.
   - When a clip is the outlet's own anchor or reporter, the narration before it names them and their outlet once ("CNN's Manu Raju asked the speaker how he'd vote").
+  - Several sources: when the transcript holds more than one source, each begins with a line "=== SOURCE A · outlet · name ===". Choose clips from any of them, whichever proves the beat best, and give each clip its "source" letter. The narration credits each outlet once, where its footage first appears. All clips together, from every source, still stay under a third of the running time. Timecodes belong to their own source.
   - Who is speaking: transcript speaker labels come from automatic transcription and are routinely wrong. Check every label against what is said: who was just introduced, who is thanked by name, who asks and who answers, what people say about themselves. When the words and the label disagree, the words win. If you can't tell who is speaking in a stretch, don't use it, and say so in "caution".
 
 7. WRITE THE NARRATION
@@ -143,7 +144,7 @@ Return ONLY this JSON object. Begin your reply with { and end it with }. No code
     "coldOpen": { "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: why this opens the video" },
     "blocks": [
       { "type": "vo", "label": "its beat in the arc, a few words", "learns": "the one new thing the viewer finds out here", "open": "the question they still carry when it ends (empty only for the last block)", "keeps": "what holds the viewer through it, a few words", "pictures": [ "an animation these words are written to carry: what is drawn, and the idea it makes clear" ], "text": "the narration, exactly as it should be read" },
-      { "type": "clip", "label": "a few words naming this clip", "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: what it proves or makes the viewer feel" }
+      { "type": "clip", "label": "a few words naming this clip", "source": "the source letter when there are several, else empty", "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: what it proves or makes the viewer feel" }
     ],
     "otherClips": [ { "what": "what it is and why it helps", "search": "where or how to find it" } ]
   }

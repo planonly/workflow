@@ -160,7 +160,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
     if (packageId && onUpdatePackage) onUpdatePackage(packageId, { [`voEdits.${it.id}`]: text });
   };
   const copyScript = async () => {
-    const out = items.map((it) => (it.type === "vo" ? `${nameOf(it).toUpperCase()}\n${it.text}` : `[${nameOf(it).toUpperCase()}${it.speaker ? " — " + it.speaker : ""}: "${it.startsWith || ""}" … "${it.endsWith || ""}"]`)).join("\n\n");
+    const out = items.map((it) => (it.type === "vo" ? `${nameOf(it).toUpperCase()}\n${it.text}` : `[${nameOf(it).toUpperCase()}${it.sourceName ? " · " + it.sourceName : ""}${it.speaker ? " — " + it.speaker : ""}: "${it.startsWith || ""}" … "${it.endsWith || ""}"]`)).join("\n\n");
     try { await navigator.clipboard.writeText(out); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch (e) { /* clipboard blocked */ }
   };
 
@@ -170,7 +170,8 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
       <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">
         Cut in at <b style={{ color: COLORS.textPrimary }}>"{it.startsWith}"</b> · out at <b style={{ color: COLORS.textPrimary }}>"{it.endsWith}"</b>
       </span>
-      {it.sourceIn != null && <span style={{ color: COLORS.textMuted, fontVariantNumeric: "tabular-nums" }} className="text-xs">In the source: around {srcClock(it.sourceIn)} to {srcClock(it.sourceOut)}</span>}
+      {it.sourceName && <span style={{ color: COLORS.violet }} className="text-xs font-semibold" data-testid={`vo-source-${it.id}`}>From: {it.sourceLink ? <a href={it.sourceLink} target="_blank" rel="noreferrer" className="underline underline-offset-2">{it.sourceName}</a> : it.sourceName}</span>}
+      {it.sourceIn != null && <span style={{ color: COLORS.textMuted, fontVariantNumeric: "tabular-nums" }} className="text-xs">In {it.sourceName ? "that video" : "the source"}: around {srcClock(it.sourceIn)} to {srcClock(it.sourceOut)}</span>}
       {!it.found && <span style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid={`vo-notfound-${it.id}`}>These words weren't found exactly in the transcript. Check them before cutting.</span>}
     </div>
   );
@@ -325,7 +326,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               <Chip kind={kind}>{nameOf(it)} · {clock(it.at)}</Chip>
               <span style={{ color: COLORS.textMuted }} className="text-[13px]">
-                {kind === "vo" ? `${words(it.text)} words · ${it.estimated ? "about " : ""}${len(it.seconds)}${it.estimated ? " (estimated until the audio exists)" : ""}` : `${it.speaker ? it.speaker + " · " : ""}about ${len(it.seconds)}`}
+                {kind === "vo" ? `${words(it.text)} words · ${it.estimated ? "about " : ""}${len(it.seconds)}${it.estimated ? " (estimated until the audio exists)" : ""}` : `${it.sourceName ? it.sourceName + " · " : ""}${it.speaker ? it.speaker + " · " : ""}about ${len(it.seconds)}`}
                 {it.edited ? " · script edited" : ""}
               </span>
               {it.label && kind !== "open" && <span style={{ color: COLORS.textMuted }} className="text-[13px]">· {it.label}</span>}
@@ -496,7 +497,7 @@ function Tracks({ plan, selectedId, onSelect }) {
       title: sh.show, short: sh.from ? "Source" : "Photo", sub: sh.from ? `From the source · ${sh.from.replace(/^source\s*/i, "")}` : (sh.searches && sh.searches[0]) ? `Find: ${sh.searches[0].q}` : "",
       style: { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px solid ${TONE.vis.border}` }, testid: `tl-vis-${sh.id}` }))],
     ["V1", "Source video", items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
-      title: it.speaker || nameOf(it), short: it.type === "open" ? "Open" : `Clip ${it.number}`,
+      title: `${it.speaker || nameOf(it)}${it.source ? ` · ${it.source}` : ""}`, short: it.type === "open" ? "Open" : `Clip ${it.number}`,
       sub: `${it.type === "open" ? "Cold open" : `Clip ${it.number}`} · ${len(it.seconds)}${it.sourceIn != null ? ` · from ${srcClock(it.sourceIn)}` : ""}${it.found === false ? " · not found" : ""}`,
       style: { backgroundColor: TONE[it.type].solid, color: TONE[it.type].ink }, testid: `tl-v1-${it.id}` }))],
     ["A1", "Voice-over", items.filter((it) => it.type === "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,

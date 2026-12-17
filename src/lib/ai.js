@@ -2,6 +2,7 @@ import { VO_SYSTEM } from "./voPrompt";
 import ICONS from "./icons.json";
 import { gapsIn } from "./coverage";
 import { snapClip } from "./clipSnap";
+import { sourceOf, parseSources, sourceLabel } from "./sources";
 import { providerOf, streamGemini } from "./providers";
 // Claude client for turning a clip transcript into a publishing package.
 //
@@ -2227,6 +2228,10 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     // a clip starts where a thought starts, with the question it answers
     vo.blocks = vo.blocks.map((b) => (b.type === "clip" ? snapClip(b, transcript) : b));
     if (vo.coldOpen) vo.coldOpen = snapClip(vo.coldOpen, transcript, { withQuestion: false, maxWords: 25 });
+    // which source video each clip is really from: found by its words, whatever the model said
+    const tagSource = (c) => { const src = sourceOf(transcript, c.startsWith || c.quote); return src && parseSources(transcript).length > 1 ? { ...c, source: src.id, sourceName: sourceLabel(src), sourceLink: src.link || "" } : c; };
+    vo.blocks = vo.blocks.map((b) => (b.type === "clip" ? tagSource(b) : b));
+    if (vo.coldOpen) vo.coldOpen = tagSource(vo.coldOpen);
     // The retention review: rewrite the stretches a viewer would leave on,
     // before anything is designed over them. If it fails, the script stands.
     // The writer rewrites all the narration from the plan; if it fails, the
@@ -2307,7 +2312,8 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
           const { designAll } = await import("./bespoke/designer");
           stage("visuals", "done"); stage("animations", "active");
           onStatus && onStatus({ phase: "anims", list: customs.map((g) => ({ title: g.title || "Animation" })) });
-          await designAll(customs, { transcript, apiKey, model: plan.design, signal, lean: plan.lean, free: plan.free, outlet: (task && task.event && task.event.organization) || "",
+          await designAll(customs, { transcript, apiKey, model: plan.design, signal, lean: plan.lean, free: plan.free, // several sources: each fact keeps its own outlet's name rather than the task's
+            outlet: parseSources(transcript).length > 1 ? "" : (task && task.event && task.event.organization) || "",
             onStatus: (text) => onStatus && onStatus({ phase: "writing", field: text, labels: [] }),
             onAnim: (i, state, note) => onStatus && onStatus({ phase: "anim", i, state, note }) });
           stage("animations", "done");
