@@ -19,9 +19,10 @@ const ROLE = Object.fromEntries(ROLES.map((r) => [r.id, r]));
 const ROLE_TONE = { admin: COLORS.orange, supervisor: COLORS.teal, editor: COLORS.violet, partner: "#7FA2FF", none: COLORS.textFaint };
 // Rough cost of one voice-over package with about a dozen animations.
 const VO_MODE_CHOICES = [
+  { id: "opus", label: "Opus script", price: "≈ $1.50", note: "Opus 5.5 researches and writes the script: the deepest analysis. Haiku 5.5 does the animations and the rest." },
+  { id: "mixed", label: "Sonnet script", price: "≈ $0.80", note: "Sonnet 5.5 researches and writes the script; Haiku 5.5 does the animations and the rest." },
+  { id: "lean", label: "Haiku everything", price: "≈ $0.30", note: "Haiku 5.5 does every step. Cheapest; the analysis will be thinner." },
   { id: "standard", label: "Standard", price: "≈ $5–6", note: "The model above does every step, with an art-director check on each animation." },
-  { id: "mixed", label: "Sonnet script", price: "≈ $0.30", note: "Sonnet 5.5 writes and polishes the script; Haiku 5.5 plans, designs and writes the titles." },
-  { id: "lean", label: "Haiku everything", price: "≈ $0.10", note: "Haiku 5.5 does every step. Cheapest; scripts and animations may be simpler." },
 ];
 const MODELS = [
   { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "Best writing and judgement; slower and costs more" },

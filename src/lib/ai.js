@@ -1,6 +1,7 @@
 import { VO_SYSTEM } from "./voPrompt";
 import ICONS from "./icons.json";
 import { gapsIn } from "./coverage";
+import { snapClip } from "./clipSnap";
 // Claude client for turning a clip transcript into a publishing package.
 //
 // The API key is held in this browser only — never committed, never synced to
@@ -1180,12 +1181,15 @@ export const VO_MODES = {
   standard: { label: "Standard", note: "The chosen model for everything, with the full art-director check on each animation." },
   mixed: { label: "Sonnet script, Haiku the rest", note: "Sonnet 5.5 writes and polishes the script; Haiku 5.5 plans, designs and writes the metadata." },
   lean: { label: "Haiku for everything", note: "Haiku 5.5 does every step. Cheapest by far; the scripts and animations may be simpler." },
+  opus: { label: "Opus script, Haiku the rest", note: "Opus 5.5 researches, writes and reviews the script; Haiku 5.5 plans, designs and writes the metadata." },
 };
+const OPUS = "claude-opus-5-5";
 const HAIKU = "claude-haiku-5-5";
 const SONNET = "claude-sonnet-5-5";
 export function voPlanFor(mode, model) {
   if (mode === "lean") return { mode, script: HAIKU, writer: HAIKU, rest: HAIKU, lean: true };
   if (mode === "mixed") return { mode, script: SONNET, writer: SONNET, rest: HAIKU, lean: true };
+  if (mode === "opus") return { mode, script: OPUS, writer: OPUS, rest: HAIKU, lean: true };
   return { mode: "standard", script: model, writer: model, rest: model, lean: false };
 }
 
@@ -1890,6 +1894,7 @@ Find every place a viewer would click away, and fix the narration there:
   - a block that ends flat, with nothing leaning into what comes next
   - a question opened and never answered; a payoff that never comes; an ending that recaps instead of landing
   - more than a minute without a new development, detail or question to pull the viewer forward
+  - a stretch that only retells the source broadcast, with no context, reasoning or meaning a viewer couldn't get from the broadcast itself
 
 And these, which are never acceptable — fix every one you find:
   - a block that re-introduces the speaker of the clip just played ("That was Dr. …, … on …") — the nameplate names them; cut it and go straight to what the clip means
@@ -1899,9 +1904,11 @@ And these, which are never acceptable — fix every one you find:
   - sentences with no stakes ("rescuers are working to save the birds")
   - a first narration block that doesn't end on the video's open question
   - speculation or an unconfirmed theory placed before the strongest established fact of that stretch, or flagged as unconfirmed twice
+  - questions used as transitions: a question to the viewer as the last line of block after block, or more than three in the whole video
+  - narration about the broadcast instead of the story ("anchors on air called it…", "the panel noted…"), or a bare surname for someone the viewer hasn't met
 If the request lists LINES THAT MUST BE FIXED, every one of them must be gone from your rewrites.
 
-Rewrite only the narration that has these problems, and only as much as it needs. Keep every fact exactly as the script and transcript state it — no new facts, figures, names or claims, no invented suspense, no teasing anything the video doesn't deliver, no taking sides, every claim still attributed. Keep the plain spoken style for a text-to-speech voice: short sentences, words in full, numbers as a newsreader says them, no stage directions. Rewrite a block as much as it needs — a weak opening block may need a full rewrite. Leave clips exactly as they are; if a clip drags, say so in its note.
+Rewrite only the narration that has these problems, and only as much as it needs. Keep every fact exactly as the script, the transcript and the RESEARCH list state it — no new facts, figures, names or claims, no invented suspense, no teasing anything the video doesn't deliver, every claim still attributed. Never cut context, research or analysis to make a block shorter: depth is why the viewer stays. Interpretation stays labelled; contested questions keep each side's strongest case. Keep the plain spoken style for a text-to-speech voice: short sentences, words in full, numbers as a newsreader says them, no stage directions. Rewrite a block as much as it needs — a weak opening block may need a full rewrite. Leave clips exactly as they are; if a clip drags, say so in its note.
 
 Return ONLY JSON:
 { "verdict": "one or two sentences: how well this holds a viewer now, and the biggest risk left",
@@ -1925,11 +1932,14 @@ A bulletin puts the whole story in its first lines. A video keeps the viewer by 
   - Attribution only where it's needed — disputed claims, allegations, estimates, opinions, one side's account — short and after the fact ("…, police say"). Credit the original outlet once where its reporting first carries the story. Never open a sentence with "NBC News reports that".
   - Every sentence earns its place: a new fact, a sharper stake, a question opened or sharpened, or a setup for a clip. Cut the obvious ("rescuers are working to save the birds"), the recaps and the signposts ("Here's what we know", "Let's look at", "Now,").
   - Strong before weak: the strongest established fact in a stretch (the turn, the number that changes how it looks) comes before anything hedged. Speculation and what isn't known yet follow the facts, once and briefly, and say it's unconfirmed once, not twice ("Some speculate…" is enough; don't add "That is speculation").
+  - Depth is the point. The draft's context, research and analysis (history, how things work, what the players want, what the event means) are what a viewer can't get from the original broadcast: keep every piece, make the reasoning clearer and sharper, never flatten it into a recap. Interpretation stays labelled as interpretation ("One reading is…", "That suggests…").
+  - Questions are a tool, not a rhythm: the main question once, early; ask the viewer outright at most two or three times in the whole video, never as the automatic last line of a block. Carry an open question in a statement instead ("He didn't have to vote at all.").
+  - The narration tells the story, never the broadcast: no "anchors on air said", "the panel noted". Anyone not yet seen on screen is named in full with their role the first time; never a bare surname for someone the viewer hasn't met.
   - The last block lands the payoff and what it means or what comes next, then stops. No summary, no "stay tuned", no requests to like or subscribe.
 
 STRICT
-  - Only facts in the plan, the clips and the transcript. No new names, numbers, dates, causes or claims; never add a fact to make a hook. No invented suspense: every open question is real and the video answers it.
-  - No taking sides, no characterising motives, no predictions.
+  - Only facts in the plan, the clips, the transcript and the RESEARCH list, exactly as stated there, credited where a viewer would want to know. No new names, numbers, dates, causes or claims; never add a fact to make a hook. No invented suspense: every open question is real and the video answers it.
+  - Analysis and interpretation are welcome and labelled; contested questions get each side's strongest case, with equal care; never assert someone's private motive, and never state a prediction as fact.
   - Written for the ear: short sentences, plain spoken English, words in full ("percent", "Senator"), numbers as a newsreader says them, no abbreviations, symbols, brackets or stage directions.
   - Keep each block roughly the length the plan implies; cut padding freely, but don't drop a fact the story needs.
 
@@ -1942,7 +1952,7 @@ async function writeNarration({ vo, transcript, apiKey, model, onStatus, signal 
     ? `[${b.id}] NARRATION — beat: ${b.label || ""}\n  learns: ${b.learns || "(not planned)"}\n  open at the end: ${b.open || "(none — closing block)"}\n  first draft (for its facts only; rewrite it): ${b.text}`
     : `[${b.id}] SOURCE CLIP — ${b.speaker || ""}: "${b.quote || b.startsWith || ""}"`));
   const st = vo.story || {};
-  const plan = `THE STORY\nAngle: ${vo.angle || ""}\nQuestion: ${st.question || ""}\nPromise: ${st.promise || ""}\nPayoff: ${st.payoff || ""}\nArc: ${(st.arc || []).join(" → ")}`;
+  const plan = `THE STORY\nAngle: ${vo.angle || ""}\nInsight (what a viewer who saw the broadcast still learns): ${st.insight || ""}\nQuestion: ${st.question || ""}\nPromise: ${st.promise || ""}\nPayoff: ${st.payoff || ""}\nArc: ${(st.arc || []).join(" → ")}${researchText(vo)}`;
   onStatus && onStatus({ phase: "writing", field: "Writing the narration as one story…", labels: [] });
   const { parsed } = await streamAndParse({
     system: WRITER_RULES,
@@ -1950,6 +1960,13 @@ async function writeNarration({ vo, transcript, apiKey, model, onStatus, signal 
     model, apiKey, maxTokens: 16000, maxSearches: 0, signal, stage: "Writer pass",
   });
   return parsed && Array.isArray(parsed.blocks) ? parsed.blocks : null;
+}
+
+// What the script's research found, for the passes that rewrite it: facts
+// from here may be used, credited; anything else must come from the source.
+function researchText(vo) {
+  const r = (vo && Array.isArray(vo.research) ? vo.research : []).filter((x) => x && x.finding);
+  return r.length ? `\n\nRESEARCH (facts you may use, credited to their source):\n${r.map((x) => `  - ${x.finding}${x.source ? ` (${x.source})` : ""}`).join("\n")}` : "";
 }
 
 // Mechanical checks for the narration failures that keep coming back. Each
@@ -1981,9 +1998,19 @@ export function narrationFlaws(vo) {
       || /\b(nobody|no one)\b/i.test(x) && /\b(where|why|how|what|who|when)\b/i.test(x);
     if (b === firstVo && ss.length && !ss.some(opensQuestion))
       out.push({ id: b.id, line: ss[ss.length - 1], why: "the first narration never opens the video's question" });
+    ss.forEach((x) => {
+      if (/\b(anchors?|hosts?|panel(ists)?|commentators?|pundits?)\b[^.?!]{0,40}\b(on air|on the air|on set)\b|\bon air\b|\bthe panel (noted|said|called|agreed)\b/i.test(x))
+        out.push({ id: b.id, line: x, why: "talks about the broadcast instead of telling the story — make the point itself, or credit one named person" });
+    });
     if (b === firstVo && /\b(the answer is|the answer:|it turns out)\b/i.test(b.text))
       out.push({ id: b.id, line: ss.find((x) => /\b(the answer|it turns out)\b/i.test(x)) || "", why: "gives away the video's answer in the first narration" });
   });
+  // questions as a rhythm: the viewer asked outright more than three times, or a question ending block after block
+  const vos = blocks.filter((b) => b.type === "vo");
+  const qs = vos.flatMap((b) => sentencesIn(b.text).filter((x) => /\?\s*["”’]?$/.test(x)).map((x) => ({ id: b.id, line: x })));
+  if (qs.length > 3) qs.slice(3).forEach((q) => out.push({ ...q, why: `the ${qs.length} questions to the viewer turn into a rhythm; keep the main one and at most two more, and carry the rest as statements` }));
+  const enders = vos.filter((b) => { const ss = sentencesIn(b.text); return ss.length && /\?\s*["”’]?$/.test(ss[ss.length - 1]); });
+  if (enders.length >= 3) enders.slice(1).forEach((b) => { const ss = sentencesIn(b.text); if (!out.some((o) => o.line === ss[ss.length - 1])) out.push({ id: b.id, line: ss[ss.length - 1], why: "another block ending on a question — end on a fact or a step of reasoning that leans forward" }); });
   return out;
 }
 const flawText = (flaws) => flaws.map((f) => `[${f.id}] "${f.line}" — ${f.why}`).join("\n");
@@ -1994,7 +2021,7 @@ async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal
   vo.blocks.forEach((b) => parts.push(b.type === "vo"
     ? `[${b.id}] VOICE-OVER (${b.label || ""}; about ${Math.round(wordsIn(b.text) / 2.5)}s)\n${b.text}`
     : `[${b.id}] SOURCE CLIP — ${b.speaker || ""} (about ${Math.round(wordsIn(b.quote || "") / 2.5)}s): "${b.quote || b.startsWith || ""}"`));
-  const story = vo.story ? `THE STORY IT MEANS TO TELL\nQuestion: ${vo.story.question || ""}\nPromise: ${vo.story.promise || ""}\nArc: ${(vo.story.arc || []).join(" → ")}\n\n` : "";
+  const story = vo.story ? `THE STORY IT MEANS TO TELL\nInsight: ${vo.story.insight || ""}\nQuestion: ${vo.story.question || ""}\nPromise: ${vo.story.promise || ""}\nArc: ${(vo.story.arc || []).join(" → ")}${researchText(vo)}\n\n` : "";
   onStatus && onStatus({ phase: "writing", field: "Reading it as a viewer would…", labels: [] });
   const { parsed } = await streamAndParse({
     system: RETENTION_RULES,
@@ -2019,14 +2046,18 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
   const model = plan.rest;
   const { parsed, text, truncated, searchCount, cacheInfo, stats } = await streamAndParse({
     system: VO_SYSTEM, messages: history, model: plan.script, apiKey,
-    // lean: two searches at most (each one is a cent, more than a whole lean script)
-    maxTokens: 64000, maxSearches: noSearch ? 0 : plan.lean ? 2 : 6, onStatus, signal, stage: "Script draft",
+    // research is where the depth comes from: up to ten searches (about a cent each)
+    maxTokens: 64000, maxSearches: noSearch ? 0 : 10, onStatus, signal, stage: "Script draft",
   });
   if (parsed && parsed.voiceover && Array.isArray(parsed.voiceover.blocks)) {
     const vo = parsed.voiceover;
+    if (Array.isArray(parsed.research)) vo.research = parsed.research.filter((x) => x && x.finding).slice(0, 40);
     // Stable ids, so audio and script edits saved against a block survive reloads.
     vo.blocks = vo.blocks.filter((b) => b && (b.type === "vo" ? (b.text || "").trim() : (b.startsWith || b.quote)))
       .map((b, i) => ({ ...b, type: b.type === "clip" ? "clip" : "vo", id: `b${i + 1}` }));
+    // a clip starts where a thought starts, with the question it answers
+    vo.blocks = vo.blocks.map((b) => (b.type === "clip" ? snapClip(b, transcript) : b));
+    if (vo.coldOpen) vo.coldOpen = snapClip(vo.coldOpen, transcript, { withQuestion: false, maxWords: 25 });
     // The retention review: rewrite the stretches a viewer would leave on,
     // before anything is designed over them. If it fails, the script stands.
     // The writer rewrites all the narration from the plan; if it fails, the
@@ -2048,7 +2079,8 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         (rev.rewrites || []).forEach((r) => { if (r && r.id && typeof r.text === "string" && r.text.trim()) byId[r.id] = r.text.trim(); });
         vo.blocks = vo.blocks.map((b) => (b.type === "vo" && byId[b.id] && wordsIn(byId[b.id]) >= 8 ? (rewrote.add(b.id), { ...b, text: byId[b.id], reviewed: true }) : b));
       };
-      const rev = await reviewRetention({ vo, transcript, apiKey, model, onStatus, signal, mustFix: narrationFlaws(vo) });
+      // the review rewrites narration, analysis included: the script's model, not the cheap one
+      const rev = await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, mustFix: narrationFlaws(vo) });
       if (rev) {
         apply(rev);
         vo.retention = { verdict: String(rev.verdict || ""), map: (rev.map || []).filter((m) => m && m.id).map((m) => ({ id: String(m.id), hold: ["strong", "ok", "weak"].includes(m.hold) ? m.hold : "ok", note: String(m.note || "") })), rewrote: [] };
@@ -2056,7 +2088,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
       const left = narrationFlaws(vo);
       if (left.length) {
         onStatus && onStatus({ phase: "writing", field: "Tightening the lines that still drag…", labels: [] });
-        const again = await reviewRetention({ vo, transcript, apiKey, model, onStatus: null, signal, mustFix: left });
+        const again = await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus: null, signal, mustFix: left });
         if (again) apply(again);
       }
       if (vo.retention) vo.retention.rewrote = [...rewrote];

@@ -205,11 +205,22 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
       {(vo.story || vo.retention) && (
         <div style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border }} className="rounded-xl border px-3.5 py-3 flex flex-col gap-2" data-testid="vo-story">
           {vo.story && vo.story.question && <span style={{ color: COLORS.textPrimary }} className="text-sm leading-relaxed"><span style={{ color: COLORS.textMuted }} className="text-xs font-bold uppercase tracking-wider mr-2">The question</span>{vo.story.question}</span>}
+          {vo.story && vo.story.insight && <span style={{ color: COLORS.textPrimary }} className="text-sm leading-relaxed" data-testid="vo-insight"><span style={{ color: COLORS.textMuted }} className="text-xs font-bold uppercase tracking-wider mr-2">The insight</span>{vo.story.insight}</span>}
           {vo.story && vo.story.promise && <span style={{ color: "#C9CED8" }} className="text-[13px] leading-relaxed"><span style={{ color: COLORS.textMuted }} className="text-xs font-bold uppercase tracking-wider mr-2">By the end</span>{vo.story.promise}</span>}
           {vo.story && Array.isArray(vo.story.arc) && vo.story.arc.length > 0 && (
             <ol className="flex flex-col gap-0.5 pl-4 list-decimal" style={{ color: "#C9CED8" }}>
               {vo.story.arc.map((b, i) => <li key={i} className="text-[13px] leading-relaxed">{b}</li>)}
             </ol>
+          )}
+          {Array.isArray(vo.research) && vo.research.length > 0 && (
+            <details className="text-[13px]" data-testid="vo-research">
+              <summary style={{ color: COLORS.textMuted }} className="text-xs font-bold uppercase tracking-wider cursor-pointer select-none">Research · {vo.research.length} finding{vo.research.length === 1 ? "" : "s"} beyond the source (check before publishing)</summary>
+              <ul className="flex flex-col gap-1 mt-1.5 pl-4 list-disc" style={{ color: "#C9CED8" }}>
+                {vo.research.map((r, i) => (
+                  <li key={i} className="leading-relaxed">{r.finding}{r.source ? <span style={{ color: COLORS.textMuted }}> — {/^https?:\/\//.test(r.url || "") ? <a href={r.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">{r.source}</a> : r.source}</span> : null}</li>
+                ))}
+              </ul>
+            </details>
           )}
           {Array.isArray(vo.flaws) && vo.flaws.length > 0 && (
             <div style={{ color: COLORS.orange }} className="text-xs leading-relaxed flex flex-col gap-0.5" data-testid="vo-flaws">
