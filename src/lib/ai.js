@@ -1186,6 +1186,7 @@ export const VO_MODES = {
   haiku_steps: { label: "Haiku step by step (experimental)", note: "Haiku 5.5 in focused steps: research plan, research, angle, outline, writing, checks." },
   gemini_flash: { label: "Gemini 3.8 Flash thinks, Haiku draws (test)", note: "Google's Gemini 3.8 Flash does the thinking; Haiku 5.5 draws." },
   gemini_argon: { label: "Gemini 4 Argon thinks, Haiku draws (test)", note: "Google's flagship Gemini 4 Argon does the thinking; Haiku 5.5 draws." },
+  gemini_all: { label: "Gemini 3.8 Flash everything (test)", note: "Google's Gemini 3.8 Flash thinks and draws." },
 };
 const OPUS = "claude-opus-5-5";
 const HAIKU = "claude-haiku-5-5";
@@ -1197,6 +1198,7 @@ export function voPlanFor(mode) {
   if (mode === "lean") return planOf(mode, HAIKU, HAIKU);
   if (mode === "gemini_flash") return planOf(mode, "gemini-3.8-flash", HAIKU);
   if (mode === "gemini_argon") return planOf(mode, "gemini-4-argon", HAIKU);
+  if (mode === "gemini_all") return planOf(mode, "gemini-3.8-flash", "gemini-3.8-flash");
   if (mode === "haiku_steps") return { ...planOf(mode, HAIKU, HAIKU), steps: true, searches: 6 };
   // "mixed", and the retired "standard": Sonnet thinks, Haiku draws
   return planOf("mixed", SONNET, HAIKU);

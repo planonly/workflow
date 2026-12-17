@@ -25,6 +25,7 @@ const VO_MODE_CHOICES = [
   { id: "lean", label: "Haiku everything", price: "≈ $0.30", note: "Cheapest; thinner analysis" },
   { id: "gemini_flash", label: "Gemini 3.8 Flash thinks, Haiku draws", price: "≈ $0.50", note: "Google's fast model", test: true, needs: "gemini" },
   { id: "gemini_argon", label: "Gemini 4 Argon thinks, Haiku draws", price: "≈ $2.40", note: "Google's flagship", test: true, needs: "gemini" },
+  { id: "gemini_all", label: "Gemini 3.8 Flash everything", price: "≈ $1.00", note: "Google's fast model thinks and draws", test: true, needs: "gemini" },
   { id: "haiku_steps", label: "Haiku step by step (experimental)", price: "≈ $0.18", note: "Haiku in focused steps: research plan, research, angle, outline, writing, checks" },
 ]
 // A titled set of choices, one row of cards.
@@ -526,7 +527,7 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
           choices={VO_MODE_CHOICES.filter((m) => !m.test)} value={v.voMode} onPick={(id) => setV({ ...v, voMode: id })} />
         <div style={{ borderColor: COLORS.border }} className="rounded-xl border px-3.5 py-3 flex flex-col gap-3" data-testid="other-providers">
           <ChoiceGroup title="Testing other providers" testid="vo-mode-test"
-            hint="Other companies' models doing the thinking, with Haiku drawing, so you can compare them with Claude on the same task. Each needs its own API key below."
+            hint="Other companies' models, so you can compare them with Claude on the same task. Each needs its own API key below."
             choices={VO_MODE_CHOICES.filter((m) => m.test).map((m) => ({ ...m, note: m.needs === "gemini" && !v.geminiKey ? `${m.note} · add a Gemini key first` : m.note }))} value={v.voMode} onPick={(id) => setV({ ...v, voMode: id })} />
           <Field label="Google Gemini API key" hint="From aistudio.google.com → Get API key. Give it a budget in Google Cloud billing. The first 5,000 Google searches a month are free.">
             <Secret value={v.geminiKey} onChange={(e) => setV({ ...v, geminiKey: e.target.value.trim() })} placeholder="AIza…" testid="gemini-key" />
