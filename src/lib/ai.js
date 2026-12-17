@@ -1173,25 +1173,26 @@ export function meterSummary(calls) {
   return { stages, total, usd: priced ? usd : null, calls: (calls || []).length };
 }
 
-// Which model does which part of a voice-over package, by the team's cost setting.
-//   standard: the chosen model for everything, with every check (the original pipeline)
-//   mixed:    Sonnet writes the script, Haiku does everything after it, lean checks
-//   lean:     Haiku for everything, lean checks
+// Which model does which part of a voice-over package, by the team's setting.
+// "think" is everything that takes judgement: research, the script, its review,
+// what each animation and shot should show, the titles and description.
+// "design" only turns the animation briefs into drawing code.
 export const VO_MODES = {
-  standard: { label: "Standard", note: "The chosen model for everything, with the full art-director check on each animation." },
-  mixed: { label: "Sonnet script, Haiku the rest", note: "Sonnet 5.5 writes and polishes the script; Haiku 5.5 plans, designs and writes the metadata." },
-  lean: { label: "Haiku for everything", note: "Haiku 5.5 does every step. Cheapest by far; the scripts and animations may be simpler." },
-  opus: { label: "Opus script, Haiku the rest", note: "Opus 5.5 researches, writes and reviews the script; Haiku 5.5 plans, designs and writes the metadata." },
+  opus_sonnet: { label: "Opus everything, Sonnet draws", note: "Opus 5.5 researches, writes, plans the visuals and writes the metadata; Sonnet 5.5 draws the animations." },
+  opus: { label: "Opus everything, Haiku draws", note: "Opus 5.5 researches, writes, plans the visuals and writes the metadata; Haiku 5.5 draws the animations." },
+  mixed: { label: "Sonnet everything, Haiku draws", note: "Sonnet 5.5 researches, writes, plans the visuals and writes the metadata; Haiku 5.5 draws the animations." },
+  lean: { label: "Haiku everything", note: "Haiku 5.5 does every step." },
 };
 const OPUS = "claude-opus-5-5";
 const HAIKU = "claude-haiku-5-5";
 const SONNET = "claude-sonnet-5-5";
-export function voPlanFor(mode, model) {
-  if (mode === "lean") return { mode, script: HAIKU, writer: HAIKU, rest: HAIKU, lean: true };
-  if (mode === "mixed") return { mode, script: SONNET, writer: SONNET, rest: HAIKU, lean: true };
-  if (mode === "opus") return { mode, script: OPUS, writer: OPUS, rest: HAIKU, lean: true };
-  // "standard" (every step on one model, about $5 a video) is no longer offered; it runs as Sonnet script
-  return { mode: "mixed", script: SONNET, writer: SONNET, rest: HAIKU, lean: true };
+const planOf = (mode, think, design) => ({ mode, script: think, writer: think, think, design, rest: think, lean: true });
+export function voPlanFor(mode) {
+  if (mode === "opus_sonnet") return planOf(mode, OPUS, SONNET);
+  if (mode === "opus") return planOf(mode, OPUS, HAIKU);
+  if (mode === "lean") return planOf(mode, HAIKU, HAIKU);
+  // "mixed", and the retired "standard": Sonnet thinks, Haiku draws
+  return planOf("mixed", SONNET, HAIKU);
 }
 
 export async function streamAndParse({ system, messages, model, apiKey, maxTokens, maxSearches, onStatus, signal, stage = "Other" }) {
@@ -2044,7 +2045,7 @@ export async function generateVoiceover({ mode = "standard", ...opts }) {
 }
 
 async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSearch = false, transcript = "", title = "", task = null }) {
-  const model = plan.rest;
+  const model = plan.think;
   const { parsed, text, truncated, searchCount, cacheInfo, stats } = await streamAndParse({
     system: VO_SYSTEM, messages: history, model: plan.script, apiKey,
     // research is where the depth comes from: up to ten searches (about a cent each)
@@ -2123,7 +2124,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         customs.forEach((g) => { g._dur = Math.max(5, Math.min(20, Math.round(wordsIn(g.covers) / 2.5) || 8)); });
         if (customs.length) {
           const { designAll } = await import("./bespoke/designer");
-          await designAll(customs, { transcript, apiKey, model, signal, lean: plan.lean, outlet: (task && task.event && task.event.organization) || "", onStatus: (text) => onStatus && onStatus({ phase: "writing", field: text, labels: [] }) });
+          await designAll(customs, { transcript, apiKey, model: plan.design, signal, lean: plan.lean, outlet: (task && task.event && task.event.organization) || "", onStatus: (text) => onStatus && onStatus({ phase: "writing", field: text, labels: [] }) });
           customs.forEach((g) => { delete g._dur; });
         }
       }

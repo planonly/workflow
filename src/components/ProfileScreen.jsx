@@ -19,10 +19,11 @@ const ROLE = Object.fromEntries(ROLES.map((r) => [r.id, r]));
 const ROLE_TONE = { admin: COLORS.orange, supervisor: COLORS.teal, editor: COLORS.violet, partner: "#7FA2FF", none: COLORS.textFaint };
 // Who writes a voice-over script, and roughly what a whole video costs.
 const VO_MODE_CHOICES = [
-  { id: "opus", label: "Claude Opus 5.5", price: "≈ $1.50", note: "The deepest research and analysis" },
-  { id: "mixed", label: "Claude Sonnet 5.5", price: "≈ $0.80", note: "Strong analysis; the usual choice" },
-  { id: "lean", label: "Claude Haiku 5.5", price: "≈ $0.30", note: "Cheapest; thinner analysis" },
-];
+  { id: "opus_sonnet", label: "Opus everything, Sonnet draws", price: "≈ $3.50", note: "The deepest analysis and the most polished animations" },
+  { id: "opus", label: "Opus everything, Haiku draws", price: "≈ $2.30", note: "The deepest analysis; simpler animation code" },
+  { id: "mixed", label: "Sonnet everything, Haiku draws", price: "≈ $1.20", note: "Strong analysis; the everyday choice" },
+  { id: "lean", label: "Haiku everything", price: "≈ $0.30", note: "Cheapest; thinner analysis" },
+]
 // A titled set of choices, one row of cards.
 function ChoiceGroup({ title, hint, choices, value, onPick, testid }) {
   return (
@@ -517,8 +518,8 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
         <Field label="Anthropic API key" hint="From console.anthropic.com → API keys. Give it a monthly spending limit there.">
           <Secret value={v.anthropicKey} onChange={(e) => setV({ ...v, anthropicKey: e.target.value.trim() })} placeholder="sk-ant-…" testid="studio-key" />
         </Field>
-        <ChoiceGroup title="Voice-over videos: who writes the script" testid="vo-mode"
-          hint="The script is where the research and analysis happen, so it gets the strongest model you'll pay for. The animations, footage, titles and description are always made by Haiku 5.5, the cheapest model. Prices are per video, roughly; each package shows what it really cost."
+        <ChoiceGroup title="Voice-over videos: which models" testid="vo-mode"
+          hint="The first model does all the thinking: research, the script, what each animation and shot should show, the titles and description. The second only draws the animations from those plans. Prices are per video, roughly; each package shows what it really cost."
           choices={VO_MODE_CHOICES} value={v.voMode} onPick={(id) => setV({ ...v, voMode: id })} />
         <ChoiceGroup title="Clip packages: model" testid="pkg-model"
           hint="Used for every clip package (shorts and clips cut from a source), start to finish."
