@@ -1347,7 +1347,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   packageId={viewedPkg ? viewedPkg.id : savedPkgId}
                   serverPkg={(clipPackages || []).find((p) => p.id === (viewedPkg ? viewedPkg.id : savedPkgId)) || viewedPkg || null}
                   aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
-                  onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript, apiKey: keys.anthropic, ...(() => { const p = voPlanFor(keys.voMode, keys.model); return { model: p.rest, lean: p.lean }; })() })) : null} />
+                  onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript, outlet: (selectedTask && selectedTask.event && selectedTask.event.organization) || "", apiKey: keys.anthropic, ...(() => { const p = voPlanFor(keys.voMode, keys.model); return { model: p.rest, lean: p.lean }; })() })) : null} />
               )}
               {!ws && (
                 <div className="cs-glass rounded-lg px-3 py-2 cs-rise" style={{ borderColor: "rgba(242,120,75,0.4)" }}>

@@ -119,7 +119,11 @@ function makeKit() {
       ctx.save(); ctx.globalAlpha = 0.85; ctx.drawImage(logo, W - 96 - w, H - 64 - h, w, h); ctx.restore();
     },
     // "Source: …" in the house position
-    source(ctx, t, text, x = 120) {
+    source(ctx, t, text0, x = 120) {
+      // never our working references: no transcript, timecodes or speaker labels
+      const text = String(text0 || "").replace(/\([^)]*\d{1,2}:\d{2}[^)]*\)/g, "").replace(/\d{1,2}:\d{2}(:\d{2})*(\s*[-–]\s*\d{1,2}:\d{2}(:\d{2})*)?/g, "")
+        .replace(/\b(speaker|anchor|reporter|host|guest)\s*\d+\b/gi, "").replace(/\b(interview )?transcript\b/gi, "").replace(/,?\s*as (cited|reported|quoted) in the (script|transcript)/gi, "")
+        .replace(/\b(the )?script\b;?/gi, "").replace(/\s*(and|,|;)\s*(?=(and|,|;|$))/gi, "").replace(/\s+/g, " ").replace(/^[\s,;:.-]+|[\s,;:.-]+$/g, "").trim();
       if (!text) return;
       ctx.save(); ctx.globalAlpha = ease.out(step(t, 1.0, 0.6));
       ctx.font = kit.font(400, 28); ctx.fillStyle = C.faint; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";

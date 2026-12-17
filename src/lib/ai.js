@@ -1603,7 +1603,7 @@ SHOTS — footage and photos only:
 BESIDE A LONG CLIP — a source clip longer than about 25 seconds never plays alone full screen. Answer for that clip's id too, with "graphics" only: half-screen custom animations ("kind": "custom", "half": true) that play beside it while the clip runs in the left half of the frame. Each one's "covers" is a stretch of the clip's quote, copied exactly. The designer draws it in the right half only, so brief it for a tall, narrow space: what the speaker is talking about, as a picture (the figures, the dates, the document, the people named, the place), specific facts, never a restatement of the quote. One per 15 seconds or so of clip. No shots for clips.
 
 ANIMATIONS (graphics): every one is designed from scratch by a motion designer for its moment, the way the best explainer channels and graphics desks work (Vox, Kurzgesagt, Johnny Harris, the New York Times, Bloomberg). There are no templates. Each one is:
-    { "kind": "custom", "covers": "", "title": "a few words naming it for the editor", "brief": "the designer's brief (see below)", "facts": ["every name, number, date, place or quote it may show, exactly as the source states it"], "source": "who the facts come from", "map": { … } only when it shows geography (see MAPS) }
+    { "kind": "custom", "covers": "", "title": "a few words naming it for the editor", "brief": "the designer's brief (see below)", "facts": ["every name, number, date, place or quote it may show, exactly as the source states it"], "source": "the outlet or publication the facts come from, as a viewer would read it: 'CNN', 'Bloomberg', 'Congress.gov'. Never 'transcript', a timecode, a speaker label or 'the script'", "map": { … } only when it shows geography (see MAPS) }
   - Use them for whatever a viewer would otherwise have to imagine: where something happened and how places relate, a figure and its scale, a comparison, the order of events, how something works, who is connected to whom, the key line of a document, a fact worth holding on screen.
   - "covers" is the exact sentence or sentences of this block's "text" that the animation plays over, copied character for character. The animation runs for exactly that stretch of the narration.
   - Plan them for the whole video before you write: count them against the voice-over length, and give every place a map the first time it matters. Vary them: no two in a row built on the same idea or layout.
@@ -2090,7 +2090,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         customs.forEach((g) => { g._dur = Math.max(5, Math.min(20, Math.round(wordsIn(g.covers) / 2.5) || 8)); });
         if (customs.length) {
           const { designAll } = await import("./bespoke/designer");
-          await designAll(customs, { transcript, apiKey, model, signal, lean: plan.lean, onStatus: (text) => onStatus && onStatus({ phase: "writing", field: text, labels: [] }) });
+          await designAll(customs, { transcript, apiKey, model, signal, lean: plan.lean, outlet: (task && task.event && task.event.organization) || "", onStatus: (text) => onStatus && onStatus({ phase: "writing", field: text, labels: [] }) });
           customs.forEach((g) => { delete g._dur; });
         }
       }

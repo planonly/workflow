@@ -141,14 +141,35 @@ const codeOf = (text) => {
   return null;
 };
 
-const describe = (g, dur) => [
+// What the animation may print as its source: the outlet or publication,
+// never our own working references. "CNN transcript, Anchor 3 (00:02:21-…)"
+// is how the planner found a fact, not something a viewer should read.
+const TIMECODE = /\d{1,2}:\d{2}(?::\d{2})?(?::\d{2})?/;
+export function onScreenSource(src, outlet = "") {
+  const out = [];
+  const add = (x) => { const v = String(x || "").replace(/\s+/g, " ").replace(/^[\s,;:.–—-]+|[\s,;:.–—-]+$/g, "").trim(); if (v && !out.some((o) => o.toLowerCase() === v.toLowerCase())) out.push(v); };
+  String(src || "").split(/;|\s+and\s+(?=[A-Z])|\n/).forEach((part0) => {
+    let part = part0.replace(/\([^)]*\)/g, (m) => (TIMECODE.test(m) || /transcript|speaker|anchor|script/i.test(m) ? "" : m));
+    const fromTranscript = /transcript|\b(speaker|anchor|reporter|host|guest)\s*\d+\b/i.test(part0) || TIMECODE.test(part0);
+    part = part.replace(/,?\s*as (cited|reported|quoted) in the (script|transcript)/ig, "")
+      .replace(/\b(speaker|anchor|reporter|host|guest)\s*\d+\b/ig, "")
+      .replace(/\b(interview )?transcript\b/ig, "")
+      .replace(new RegExp(TIMECODE.source + "(\\s*[-–]\\s*" + TIMECODE.source + ")?", "g"), "");
+    if (/^\s*(the )?(script|narration|our script)\s*$/i.test(part)) return; // our own script is no source
+    if (fromTranscript) { if (outlet) add(outlet); else if (/[A-Za-z]{3}/.test(part)) add(part.replace(/,.*$/, "")); return; }
+    add(part.replace(/\b(report|reporting)\b$/i, (m) => m));
+  });
+  return out.join("; ").slice(0, 120);
+}
+
+const describe = (g, dur) => { const onScreen = onScreenSource(g.source, g._outlet); return [
   `THE MOMENT IT PLAYS OVER (narration): "${g.covers || ""}"`,
   `DURATION: about ${Math.round(dur)} seconds`,
   `BRIEF: ${g.brief || g.title || ""}`,
   `FACTS (the only facts you may show):\n${(Array.isArray(g.facts) ? g.facts : [g.facts]).filter(Boolean).map((f) => `  - ${f}`).join("\n") || "  (none beyond the narration)"}`,
-  `SOURCE: ${g.source || "(none)"}`,
+  `SOURCE LINE ON SCREEN: ${onScreen ? `kit.finish(ctx, t, { source: ${JSON.stringify(onScreen)} }) — exactly this, nothing added` : "none: call kit.finish(ctx, t, {}) with no source"}`,
   g.half ? "LAYOUT: half screen. The source clip plays in the left half of the frame (x 0–960, y 270–810), so draw everything in the right half only (x 1010–1800), on the house background." : "",
-].filter(Boolean).join("\n\n");
+].filter(Boolean).join("\n\n"); };
 
 // The narration's words with when each is spoken, for the designer to cue from.
 const describeCues = (cues) => (cues && cues.length
@@ -182,7 +203,8 @@ function measuredText(shots) {
 }
 
 // Design one custom animation. Returns { code, note } or throws.
-export async function designCustom(g, { dur = 8, transcript = "", note = "", previous = "", apiKey, model, signal, onStatus, lean = false } = {}) {
+export async function designCustom(g0, { dur = 8, transcript = "", note = "", previous = "", apiKey, model, signal, onStatus, lean = false, outlet = "" } = {}) {
+  const g = { ...g0, _outlet: outlet };
   const ask = (system, content, stage = "Animation: design", maxTokens = 20000) => streamAndParse({ system, messages: [{ role: "user", content }], model, apiKey, maxTokens, maxSearches: 0, signal, stage });
   // real geography first, so the design is built on it
   let geo = null;
