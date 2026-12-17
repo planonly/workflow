@@ -4,6 +4,7 @@ import { COLORS, displayNameFor, formatDuration } from "../lib/core";
 import { HomeIcon } from "./Icon";
 import { pickerGroups } from "../lib/taskOrder";
 import VoiceoverPanel from "./VoiceoverPanel";
+import { setProviderKeys } from "../lib/providers";
 import { getKeys, setKeys, generatePackage, generateVoiceover, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport, voPlanFor } from "../lib/ai";
 
 // "00:14:22 - 00:14:51" -> 29. Returns null if the range can't be parsed.
@@ -438,6 +439,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     adOptions: (aiConfig && aiConfig.adOptions) || local.adOptions,
     voMode: (aiConfig && aiConfig.voMode) || "standard",
   };
+  // keys for other providers being tested
+  setProviderKeys({ gemini: (aiConfig && aiConfig.geminiKey) || "" });
   const missingKey = !keys.anthropic;
   // only say there's no key once the team settings have actually loaded
   const showMissingKey = missingKey && aiConfigReady;

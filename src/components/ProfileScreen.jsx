@@ -23,6 +23,8 @@ const VO_MODE_CHOICES = [
   { id: "opus", label: "Opus everything, Haiku draws", price: "≈ $2.30", note: "The deepest analysis; simpler animation code" },
   { id: "mixed", label: "Sonnet everything, Haiku draws", price: "≈ $1.20", note: "Strong analysis; the everyday choice" },
   { id: "lean", label: "Haiku everything", price: "≈ $0.30", note: "Cheapest; thinner analysis" },
+  { id: "gemini_flash", label: "Gemini 3.8 Flash thinks, Haiku draws", price: "≈ $0.50", note: "Google's fast model", test: true, needs: "gemini" },
+  { id: "gemini_argon", label: "Gemini 4 Argon thinks, Haiku draws", price: "≈ $2.40", note: "Google's flagship", test: true, needs: "gemini" },
   { id: "haiku_steps", label: "Haiku step by step (experimental)", price: "≈ $0.18", note: "Haiku in focused steps: research plan, research, angle, outline, writing, checks" },
 ]
 // A titled set of choices, one row of cards.
@@ -497,12 +499,12 @@ function CreatedNote({ info, onDone }) {
 
 function StudioSection({ isAdmin, aiConfig, onSave }) {
   const cfg = aiConfig || {};
-  const start = { anthropicKey: cfg.anthropicKey || "", model: cfg.model || "claude-sonnet-5-5", adOptions: cfg.adOptions || "", voMode: !cfg.voMode || cfg.voMode === "standard" ? "mixed" : cfg.voMode };
+  const start = { anthropicKey: cfg.anthropicKey || "", model: cfg.model || "claude-sonnet-5-5", adOptions: cfg.adOptions || "", voMode: !cfg.voMode || cfg.voMode === "standard" ? "mixed" : cfg.voMode, geminiKey: cfg.geminiKey || "" };
   const [v, setV] = useState(start);
   const [saved, setSaved] = useState(false);
   const known = MODELS.some((m) => m.id === v.model);
   const [custom, setCustom] = useState(!known);
-  const dirty = v.anthropicKey !== start.anthropicKey || v.model !== start.model || v.adOptions !== start.adOptions || v.voMode !== start.voMode;
+  const dirty = v.anthropicKey !== start.anthropicKey || v.model !== start.model || v.adOptions !== start.adOptions || v.voMode !== start.voMode || v.geminiKey !== start.geminiKey;
 
   if (!isAdmin) {
     return (
@@ -521,7 +523,15 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
         </Field>
         <ChoiceGroup title="Models" testid="vo-mode"
           hint="The first model does all the thinking, for voice-over videos and clip packages alike: research, scripts, titles, thumbnails and descriptions, and what each animation and shot should show. The second only draws the animations from those plans. Prices are for one voice-over video, roughly; each package shows what it really cost."
-          choices={VO_MODE_CHOICES} value={v.voMode} onPick={(id) => setV({ ...v, voMode: id })} />
+          choices={VO_MODE_CHOICES.filter((m) => !m.test)} value={v.voMode} onPick={(id) => setV({ ...v, voMode: id })} />
+        <div style={{ borderColor: COLORS.border }} className="rounded-xl border px-3.5 py-3 flex flex-col gap-3" data-testid="other-providers">
+          <ChoiceGroup title="Testing other providers" testid="vo-mode-test"
+            hint="Other companies' models doing the thinking, with Haiku drawing, so you can compare them with Claude on the same task. Each needs its own API key below."
+            choices={VO_MODE_CHOICES.filter((m) => m.test).map((m) => ({ ...m, note: m.needs === "gemini" && !v.geminiKey ? `${m.note} · add a Gemini key first` : m.note }))} value={v.voMode} onPick={(id) => setV({ ...v, voMode: id })} />
+          <Field label="Google Gemini API key" hint="From aistudio.google.com → Get API key. Give it a budget in Google Cloud billing. The first 5,000 Google searches a month are free.">
+            <Secret value={v.geminiKey} onChange={(e) => setV({ ...v, geminiKey: e.target.value.trim() })} placeholder="AIza…" testid="gemini-key" />
+          </Field>
+        </div>
         <Field label="Ad-suitability options (optional)" hint="Your own self-certification categories, if they differ from YouTube's standard list. One per line.">
           <textarea value={v.adOptions} onChange={(e) => setV({ ...v, adOptions: e.target.value })} rows={4} style={field} className="w-full rounded-xl border px-3.5 py-3 text-sm outline-none leading-relaxed focus:ring-2 focus:ring-[rgba(45,212,196,0.35)]" />
         </Field>

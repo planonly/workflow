@@ -2,6 +2,7 @@ import { VO_SYSTEM } from "./voPrompt";
 import ICONS from "./icons.json";
 import { gapsIn } from "./coverage";
 import { snapClip } from "./clipSnap";
+import { providerOf, streamGemini } from "./providers";
 // Claude client for turning a clip transcript into a publishing package.
 //
 // The API key is held in this browser only — never committed, never synced to
@@ -1183,6 +1184,8 @@ export const VO_MODES = {
   mixed: { label: "Sonnet everything, Haiku draws", note: "Sonnet 5.5 researches, writes, plans the visuals and writes the metadata; Haiku 5.5 draws the animations." },
   lean: { label: "Haiku everything", note: "Haiku 5.5 does every step." },
   haiku_steps: { label: "Haiku step by step (experimental)", note: "Haiku 5.5 in focused steps: research plan, research, angle, outline, writing, checks." },
+  gemini_flash: { label: "Gemini 3.8 Flash thinks, Haiku draws (test)", note: "Google's Gemini 3.8 Flash does the thinking; Haiku 5.5 draws." },
+  gemini_argon: { label: "Gemini 4 Argon thinks, Haiku draws (test)", note: "Google's flagship Gemini 4 Argon does the thinking; Haiku 5.5 draws." },
 };
 const OPUS = "claude-opus-5-5";
 const HAIKU = "claude-haiku-5-5";
@@ -1192,12 +1195,26 @@ export function voPlanFor(mode) {
   if (mode === "opus_sonnet") return planOf(mode, OPUS, SONNET);
   if (mode === "opus") return planOf(mode, OPUS, HAIKU);
   if (mode === "lean") return planOf(mode, HAIKU, HAIKU);
+  if (mode === "gemini_flash") return planOf(mode, "gemini-3.8-flash", HAIKU);
+  if (mode === "gemini_argon") return planOf(mode, "gemini-4-argon", HAIKU);
   if (mode === "haiku_steps") return { ...planOf(mode, HAIKU, HAIKU), steps: true, searches: 6 };
   // "mixed", and the retired "standard": Sonnet thinks, Haiku draws
   return planOf("mixed", SONNET, HAIKU);
 }
 
 export async function streamAndParse({ system, messages, model, apiKey, maxTokens, maxSearches, onStatus, signal, stage = "Other" }) {
+  // another provider being tested: same result shape, so everything above is unchanged
+  if (providerOf(model) !== "anthropic") {
+    const startedAt = Date.now();
+    const log = [{ t: 0, type: "sent" }];
+    const mark = (type, extra) => { const e = { t: Date.now() - startedAt, type, ...(extra || {}) }; log.push(e); return e; };
+    const r = await streamGemini({ system, messages, model, maxTokens, maxSearches, onStatus, signal, mark });
+    const parsed = extractJson(r.text);
+    mark("done");
+    const stats = { durationMs: Date.now() - startedAt, model: model || "", stopReason: r.stopReason || "", usage: r.usage, log: compactLog(log) };
+    meters.forEach((m) => m.calls.push({ stage, model: model || "", usage: stats.usage, ms: stats.durationMs }));
+    return { parsed, text: r.text, truncated: r.stopReason === "max_tokens", searchCount: r.searchCount, cacheInfo: { cacheWritten: 0, cacheRead: r.usage.cacheRead, inputTokens: r.usage.input }, stats };
+  }
   if (!apiKey) { const err = new Error("Clip Studio isn't set up yet — please tell an admin."); err.detail = "No Anthropic API key set (Profile → keys)."; throw err; }
 
   const startedAt = Date.now();
@@ -1420,6 +1437,11 @@ const PRICES = [
   [/sonnet-4/, [3, 6, 0.3, 15]],
   [/haiku-5-5/, [0.1, 0.2, 0.01, 0.5]],
   [/haiku-4-5/, [1, 2, 0.1, 5]],
+  // Google Gemini (no cache writes; Flash at its introductory price until the end of 2026)
+  [/gemini-4-argon/, [4, 4, 0.2, 20]],
+  [/gemini-3\.[5-9]-flash-lite/, [0.3, 0.3, 0.03, 2.5]],
+  [/gemini-3\.[6-9]-flash/, Date.now() < Date.UTC(2027, 0, 1) ? [0.75, 0.75, 0.075, 3.75] : [1.5, 1.5, 0.15, 7.5]],
+  [/gemini-3\.1-pro/, [2, 2, 0.2, 12]],
 ];
 const SEARCH_PRICE = 0.01; // $10 per 1,000 searches
 
@@ -1431,7 +1453,8 @@ export function estimateCost(model, usage) {
   // Haiku 5.5 charges five times as much once a prompt passes 100,000 tokens.
   if (/haiku-5-5/.test(model) && (usage.input + usage.cacheWrite + usage.cacheRead) > 100000) [inp, cw, cr, out] = [0.5, 1, 0.05, 2.5];
   const tokens = (usage.input * inp + usage.cacheWrite * cw + usage.cacheRead * cr + usage.output * out) / 1e6;
-  const searches = (usage.searches || 0) * SEARCH_PRICE;
+  // Gemini's first 5,000 searches each month are free; counted as free here
+  const searches = (usage.searches || 0) * (/^gemini-/.test(model || "") ? 0 : SEARCH_PRICE);
   return { usd: tokens + searches, tokensUsd: tokens, searchesUsd: searches, outputUsd: (usage.output * out) / 1e6 };
 }
 
