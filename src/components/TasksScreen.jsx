@@ -23,6 +23,9 @@ import { useTodayKey } from "./TargetsWidget";
 import { buildTeamNow } from "./Dashboard";
 import { resizeImageFile } from "../lib/image";
 import { lookUpVideo, youTubeId } from "../lib/linkInfo";
+import SourceDialog from "./SourceDialog";
+import { nameFromFile } from "../lib/sources";
+import { cleanTranscript } from "../lib/ai";
 import { BulkBar, BulkNote, TaskCheck, countOf } from "./TaskBulk";
 
 const STATUS_TABS = [
@@ -1479,6 +1482,10 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
   // Filled from the link: who posted it, its title, its thumbnail
   const [sourceThumbnail, setSourceThumbnail] = useState(initial?.sourceThumbnail || "");
   const [found, setFound] = useState(null); // { outlet, title } or "none" | "looking"
+  // transcript files added here, each with where it's from (saved apart from the task itself)
+  const [transcripts, setTranscripts] = useState([]);
+  const [pendingTranscript, setPendingTranscript] = useState(null);
+  const initialSources = (initial && Array.isArray(initial.sources)) ? initial.sources : [];
   const [assignedToUid, setAssignedToUid] = useState(initial?.assignedToUid || "");
   const [channelId, setChannelId] = useState(initial?.channelId || (channels[0] ? channels[0].id : ""));
   const [dueDate, setDueDate] = useState(initial?.dueDate || "");
@@ -1608,6 +1615,7 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
       links: [...links, ...pending],
       event: cleanEv,
       ...(sourceThumbnail ? { sourceThumbnail } : {}),
+      ...(transcripts.length ? { _transcripts: transcripts } : {}),
       ...(initial ? {} : { _position: position }),
     });
   };
@@ -1756,6 +1764,36 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
           className="w-full rounded-lg border px-3 py-2 text-xs outline-none focus:ring-2" />
         <p style={{ color: COLORS.textFaint }} className="text-[10px] mt-1">The page the video came from. Editors never see this.</p>
           </label>
+          {/* transcripts, each added with where it's from; Clip Studio loads them with the task */}
+          <div className="flex flex-col gap-2 mt-3" data-testid="form-transcripts">
+            <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Transcripts</span>
+            {transcripts.length === 0 && initialSources.length > 0 && (
+              <p style={{ color: COLORS.textMuted }} className="text-xs">Attached: {initialSources.map((x) => `${x.outlet}${x.name ? ` · ${x.name}` : ""}`).join(", ")}. Adding a file here replaces them.</p>
+            )}
+            {transcripts.map((x, i) => (
+              <div key={i} style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border }} className="rounded-lg border px-3 py-2 flex items-center gap-2" data-testid="form-transcript">
+                <span style={{ color: COLORS.violet }} className="text-xs font-bold w-4">{String.fromCharCode(65 + i)}</span>
+                <span className="flex-1 min-w-0">
+                  <span style={{ color: COLORS.textPrimary }} className="block text-[13px] font-semibold truncate">{x.outlet}{x.name ? ` · ${x.name}` : ""}</span>
+                  <span style={{ color: COLORS.textMuted }} className="block text-[11px] truncate">{x.fileName} · {x.text.split(/\s+/).filter(Boolean).length.toLocaleString("en-US")} words{x.link ? " · with link" : ""}</span>
+                </span>
+                <button type="button" onClick={() => setTranscripts(transcripts.filter((_, k) => k !== i))} aria-label="Remove" style={{ color: COLORS.textMuted }} className="text-lg leading-none px-1">×</button>
+              </div>
+            ))}
+            <label style={{ borderColor: COLORS.border, color: COLORS.teal }} className="self-start rounded-lg border border-dashed px-3 min-h-[38px] flex items-center text-[13px] font-semibold cursor-pointer" data-testid="form-add-transcript">
+              <input type="file" accept=".txt,.srt,.vtt,text/plain" className="hidden" onChange={async (e) => {
+                const f = e.target.files && e.target.files[0]; e.target.value = "";
+                if (!f) return;
+                const text = cleanTranscript(await f.text());
+                const first = transcripts.length === 0;
+                setPendingTranscript({ fileName: f.name, text, outlet: first ? (ev.organization || (found && found.outlet) || "") : "", name: first ? (title.trim() || nameFromFile(f.name)) : nameFromFile(f.name), link: first ? (linkUrl.trim() || (links[0] && links[0].url) || "") : "" });
+              }} />
+              + Add a transcript file
+            </label>
+            <span style={{ color: COLORS.textFaint }} className="text-[11px]">Optional. Add one for each source video; you'll be asked where each is from. Clip Studio loads them when this task is picked.</span>
+          </div>
+          {pendingTranscript && <SourceDialog initial={pendingTranscript} adding={transcripts.length > 0} onCancel={() => setPendingTranscript(null)}
+            onConfirm={(meta) => { setTranscripts([...transcripts, { ...meta, text: pendingTranscript.text, fileName: pendingTranscript.fileName }]); setPendingTranscript(null); }} />}
         </FormSection>
 
         {outputType === "voiceover" && !fullEvent ? (

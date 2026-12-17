@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { composeSources } from "./lib/sources";
 import firebase, { provisioningAuth } from "./lib/firebase";
 import {
   COLORS, uid, progKey, makeDefaultWorkflow, normalizeSteps, migrateLegacy,
@@ -1250,7 +1251,20 @@ function WorkflowController({ user }) {
   };
 
   // ---- Tasks ----
-  const createTask = (taskData) => {
+  // Transcript files added on the task form: kept with the clip-package
+  // transcripts (not in the task, which every screen syncs), under "task-<id>";
+  // the task itself only records where each one is from.
+  const attachTranscripts = (taskId, list) => {
+    if (!taskId || !Array.isArray(list) || !list.length) return null;
+    transcriptsCol().doc(`task-${taskId}`).set({ transcript: composeSources(list), taskId }).catch(() => setSyncStatus("error"));
+    return list.map((x) => ({ outlet: x.outlet || "", name: x.name || "", link: x.link || "" }));
+  };
+  const fetchTaskTranscript = async (taskId) => {
+    if (!taskId) return null;
+    try { const snap = await transcriptsCol().doc(`task-${taskId}`).get(); return snap.exists ? snap.data().transcript || null : null; } catch (e) { return null; }
+  };
+  const createTask = (taskDataIn) => {
+    const { _transcripts, ...taskData } = taskDataIn || {};
     const task = {
       // Whatever the form actually sent comes through as-is, first — this is
       // the real fix. The old version named every field individually, which
@@ -1289,6 +1303,7 @@ function WorkflowController({ user }) {
       status: "pending",
       createdAt: new Date().toISOString(),
     };
+    if (_transcripts && _transcripts.length) task.sources = attachTranscripts(task.id, _transcripts);
     setTasks((t) => [...t, task]);
     tasksCol().doc(task.id).set(task).catch(() => setSyncStatus("error"));
     return task;
@@ -1399,7 +1414,9 @@ function WorkflowController({ user }) {
       .catch(() => setTargetsError(true));
   };
   // Full edit of a task's content (title/description/links/assignee/channel/due date), not just its status.
-  const updateTask = (taskId, fields) => {
+  const updateTask = (taskId, fieldsIn) => {
+    const { _transcripts, ...fields } = fieldsIn || {};
+    if (_transcripts && _transcripts.length) fields.sources = attachTranscripts(taskId, _transcripts);
     setTasks((t) => t.map((x) => (x.id === taskId ? { ...x, ...fields } : x)));
     tasksCol().doc(taskId).update(fields).catch(() => setSyncStatus("error"));
   };
@@ -2156,7 +2173,7 @@ function WorkflowController({ user }) {
           tasks={isSupervisor ? tasks : tasks.filter((t) => t.assignedToUid === user.uid)}
           channels={scopedChannels} workflows={scopedWorkflows} aiConfig={aiConfig} aiConfigReady={aiConfigSynced}
           clipPackages={clipPackages} onSavePackage={saveClipPackage} onSaveTranscript={saveTranscript}
-          onFetchTranscript={fetchTranscript} onFetchTaskPackages={fetchPackagesForTask} isSupervisor={isSupervisor} onBack={goHome}
+          onFetchTranscript={fetchTranscript} onFetchTaskTranscript={fetchTaskTranscript} onFetchTaskPackages={fetchPackagesForTask} isSupervisor={isSupervisor} onBack={goHome}
           profiles={profiles} onCreateShortsTask={createShortsTask} onCreateScriptTask={createScriptTask}
           layoutPref={(profiles[user.uid] && profiles[user.uid].studioLayout) || "classic"} onSetLayoutPref={setStudioLayout}
           onSetVideoDone={setClipVideoDone}
