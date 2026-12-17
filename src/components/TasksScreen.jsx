@@ -22,6 +22,7 @@ import { resolveTarget, countsForDay, evaluate } from "../lib/targets";
 import { useTodayKey } from "./TargetsWidget";
 import { buildTeamNow } from "./Dashboard";
 import { resizeImageFile } from "../lib/image";
+import { lookUpVideo, youTubeId } from "../lib/linkInfo";
 import { BulkBar, BulkNote, TaskCheck, countOf } from "./TaskBulk";
 
 const STATUS_TABS = [
@@ -1475,6 +1476,9 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
   const [outputType, setOutputType] = useState(initial?.outputType === "voiceover" ? "voiceover" : "package");
   const [voAngle, setVoAngle] = useState(initial?.voAngle || "");
   const [originalLink, setOriginalLink] = useState(initial?.originalLink || "");
+  // Filled from the link: who posted it, its title, its thumbnail
+  const [sourceThumbnail, setSourceThumbnail] = useState(initial?.sourceThumbnail || "");
+  const [found, setFound] = useState(null); // { outlet, title } or "none" | "looking"
   const [assignedToUid, setAssignedToUid] = useState(initial?.assignedToUid || "");
   const [channelId, setChannelId] = useState(initial?.channelId || (channels[0] ? channels[0].id : ""));
   const [dueDate, setDueDate] = useState(initial?.dueDate || "");
@@ -1507,7 +1511,8 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
   const [ev, setEv] = useState(() => {
     const e = initial?.event || {};
     return {
-      sourceType: e.sourceType || "committee", hearingType: e.hearingType || "other",
+      // a voice-over video is almost always made from a broadcast
+      sourceType: e.sourceType || (initial?.outputType === "voiceover" ? "news" : "committee"), hearingType: e.hearingType || "other",
       title: e.title || "", congress: e.congress || "", committee: e.committee || "", subcommittee: e.subcommittee || "",
       witnesses: toList(e.witnesses),
       chamber: e.chamber || (formChannelEarly && formChannelEarly.country && !/^(us|usa|united states( of america)?)$/i.test(formChannelEarly.country.trim()) ? "" : "Senate"), measure: e.measure || "",
@@ -1516,6 +1521,33 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
       date: e.date || "", location: e.location || "", url: e.url || "", source: e.source || "",
     };
   });
+
+  // A voice-over video starts out as a broadcast; the full event form is one tap away.
+  const [fullEvent, setFullEvent] = useState(() => ev.sourceType !== "news");
+  useEffect(() => {
+    if (outputType !== "voiceover" || hasExistingEventData) return;
+    setEv((e) => (e.sourceType === "news" ? e : { ...e, sourceType: "news" }));
+    setFullEvent(false);
+  }, [outputType]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Paste a YouTube link and the outlet, title and thumbnail fill themselves.
+  // Nothing the person already typed is overwritten.
+  const firstLink = linkUrl.trim() || (links[0] && links[0].url) || originalLink.trim();
+  useEffect(() => {
+    if (!youTubeId(firstLink)) { setFound(null); return undefined; }
+    const ctl = new AbortController();
+    setFound("looking");
+    const timer = setTimeout(async () => {
+      const info = await lookUpVideo(firstLink, { signal: ctl.signal });
+      if (ctl.signal.aborted) return;
+      if (!info) { setFound("none"); return; }
+      setFound(info);
+      setEv((e) => (e.organization && e.organization.trim() ? e : { ...e, organization: info.outlet }));
+      setTitle((t) => (t.trim() ? t : info.title));
+      setSourceThumbnail((t) => t || info.thumbnail);
+    }, 500);
+    return () => { clearTimeout(timer); ctl.abort(); };
+  }, [firstLink]);
 
   // Checks the start/end boxes. Returns { start, end } normalised (either may
   // be "") or null after setting a message the person can act on.
@@ -1575,6 +1607,7 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
       channelId, dueDate: dueDate || null,
       links: [...links, ...pending],
       event: cleanEv,
+      ...(sourceThumbnail ? { sourceThumbnail } : {}),
       ...(initial ? {} : { _position: position }),
     });
   };
@@ -1725,10 +1758,33 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
           </label>
         </FormSection>
 
+        {outputType === "voiceover" && !fullEvent ? (
+          <FormSection title="3 · Broadcast" summary={ev.organization ? [ev.organization, (ev.participants || []).filter((p) => p.trim()).length ? `${(ev.participants || []).filter((p) => p.trim()).length} speaker${(ev.participants || []).filter((p) => p.trim()).length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") : "Who aired it, and who's speaking"} filled={!!ev.organization}
+            open={eventOpen} onToggle={() => setEventOpen((o) => !o)} testid="sec-broadcast">
+            <div className="flex flex-col gap-3">
+              {sourceThumbnail && (
+                <div className="flex items-center gap-3">
+                  <img src={sourceThumbnail} alt="" style={{ width: 128, height: 72 }} className="shrink-0 object-cover rounded-md" data-testid="bc-thumb" />
+                  <span style={{ color: COLORS.textMuted }} className="text-xs leading-snug">The video's thumbnail is saved with the task, so Clip Studio can see it when writing yours.</span>
+                </div>
+              )}
+              <EvField label="Outlet" hint={found && found.outlet ? `Filled in from the link: posted by ${found.outlet}.` : found === "looking" ? "Looking up the link…" : "Who aired it. Filled in for you when the link is a YouTube video."}>
+                <input value={ev.organization} onChange={(e) => setEv({ ...ev, organization: e.target.value })} placeholder="e.g. NBC News" style={evInput} className={evInputCls} data-testid="bc-outlet" />
+              </EvField>
+              <EvGroup label="Who's speaking (optional)" hint="Only needed when a guest isn't named on air, or the name plate needs an exact title. The outlet's own anchors don't need listing.">
+                <PersonListBox list={ev.participants} setList={(list) => setEv({ ...ev, participants: list })} placeholder="Robert Garcia — U.S. Representative (D-CA)" />
+              </EvGroup>
+              <button type="button" onClick={() => { setFullEvent(true); setEventOpen(true); }} style={{ color: COLORS.textMuted }} className="self-start text-xs font-semibold underline underline-offset-2" data-testid="bc-not-broadcast">
+                This isn't a broadcast (a hearing, briefing, floor speech…)
+              </button>
+            </div>
+          </FormSection>
+        ) : (
         <FormSection title="3 · Event details" summary={evFilled ? evSummary : "The hearing, floor session, briefing or other event this video is from"} filled={evFilled}
           open={eventOpen} onToggle={() => setEventOpen((o) => !o)} testid="sec-event">
           <EventFields ev={ev} setEv={setEv} usLegislature={usChannel} />
         </FormSection>
+        )}
 
         <FormSection title="4 · Note to editor" summary={noteFilled ? (editorNote.trim() || `${editorNoteImages.length} reference photo${editorNoteImages.length === 1 ? "" : "s"}`) : "Instructions and reference photos the editor sees first"} filled={noteFilled}
           open={noteSecOpen} onToggle={() => setNoteSecOpen((o) => !o)} testid="sec-note">
