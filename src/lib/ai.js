@@ -1182,6 +1182,7 @@ export const VO_MODES = {
   opus: { label: "Opus everything, Haiku draws", note: "Opus 5.5 researches, writes, plans the visuals and writes the metadata; Haiku 5.5 draws the animations." },
   mixed: { label: "Sonnet everything, Haiku draws", note: "Sonnet 5.5 researches, writes, plans the visuals and writes the metadata; Haiku 5.5 draws the animations." },
   lean: { label: "Haiku everything", note: "Haiku 5.5 does every step." },
+  haiku_steps: { label: "Haiku step by step (experimental)", note: "Haiku 5.5 in focused steps: research plan, research, angle, outline, writing, checks." },
 };
 const OPUS = "claude-opus-5-5";
 const HAIKU = "claude-haiku-5-5";
@@ -1191,6 +1192,7 @@ export function voPlanFor(mode) {
   if (mode === "opus_sonnet") return planOf(mode, OPUS, SONNET);
   if (mode === "opus") return planOf(mode, OPUS, HAIKU);
   if (mode === "lean") return planOf(mode, HAIKU, HAIKU);
+  if (mode === "haiku_steps") return { ...planOf(mode, HAIKU, HAIKU), steps: true, searches: 6 };
   // "mixed", and the retired "standard": Sonnet thinks, Haiku draws
   return planOf("mixed", SONNET, HAIKU);
 }
@@ -1947,7 +1949,7 @@ STRICT
 
 Return ONLY JSON: { "blocks": [ { "id": "the block id", "text": "the narration, in full" } ] } — one entry for every narration block, in order.`;
 
-async function writeNarration({ vo, transcript, apiKey, model, onStatus, signal }) {
+async function writeNarration({ vo, transcript, apiKey, model, onStatus, signal, extra = "" }) {
   const parts = [];
   if (vo.coldOpen && (vo.coldOpen.quote || vo.coldOpen.startsWith)) parts.push(`COLD OPEN (source clip) — ${vo.coldOpen.speaker || ""}: "${vo.coldOpen.quote || vo.coldOpen.startsWith}"`);
   vo.blocks.forEach((b) => parts.push(b.type === "vo"
@@ -1958,7 +1960,7 @@ async function writeNarration({ vo, transcript, apiKey, model, onStatus, signal 
   onStatus && onStatus({ phase: "writing", field: "Writing the narration as one story…", labels: [] });
   const { parsed } = await streamAndParse({
     system: WRITER_RULES,
-    messages: [{ role: "user", content: `${plan}\n\nTHE VIDEO, IN ORDER:\n\n${parts.join("\n\n")}\n\nTHE SOURCE TRANSCRIPT (for facts only):\n${String(transcript || "").slice(0, 40000)}` }],
+    messages: [{ role: "user", content: `${plan}\n\nTHE VIDEO, IN ORDER:\n\n${parts.join("\n\n")}\n\nTHE SOURCE TRANSCRIPT (for facts only):\n${String(transcript || "").slice(0, 40000)}${extra}` }],
     model, apiKey, maxTokens: 16000, maxSearches: 0, signal, stage: "Writer pass",
   });
   return parsed && Array.isArray(parsed.blocks) ? parsed.blocks : null;
@@ -2044,13 +2046,111 @@ export async function generateVoiceover({ mode = "standard", ...opts }) {
   return out;
 }
 
+// ---- Haiku step by step ------------------------------------------------------
+// A small model does much better with one clear job per call and an example to
+// copy. The single script call is split: research plan, research, angle, then
+// the plan and draft (the usual VO_SYSTEM call, with research and angle given),
+// then the writer, and a review only where the free checks find problems.
+
+const STEP_PLAN_RULES = `You prepare the research for a YouTube explainer about a news story. You get the source (usually a broadcast transcript) and its context. Write nothing for the video yet: work out what the video needs to find out.
+
+Return ONLY JSON:
+{
+  "happened": "three to five sentences: what actually happened, established facts only",
+  "people": [ { "name": "full name", "role": "who they are in this story" } ],
+  "loose": [ "questions the broadcast raised but never answered" ],
+  "questions": [ { "ask": "a specific research question", "why": "how the answer could deepen the video", "search": "the web search to run, specific: names, institutions, numbers, year" } ]
+}
+
+QUESTIONS: up to SIX, each a different kind, each specific to this story (never generic):
+  1. Precedent: how often has this happened, when was the last time, how did that go?
+  2. Mechanism: how does the process, law or institution actually work here?
+  3. The players: what have the key people said or done on this before; what do they gain or risk?
+  4. The explanations: why did it happen, according to the people involved, their critics and serious analysts?
+  5. What's next: the next decision, its date, who makes it?
+  6. The overlooked detail: the thing the broadcast mentioned in passing that might really be the story.`;
+
+const STEP_RESEARCH_RULES = `You are a news researcher. Run one web search for each question you're given (no more searches than that), read the results, and record what you find.
+
+  - Only facts stated in the results, exactly as stated. Never fill a gap from memory.
+  - Each finding names its source as a viewer would read it (the publication or official body) and its page.
+  - Prefer the strongest sources: official records, wire services, major newspapers, the people themselves on the record.
+  - If a search finds nothing useful, say so for that question.
+
+Return ONLY JSON:
+{ "research": [ { "question": 1, "finding": "one fact or context point, stated exactly", "source": "publication", "url": "page" } ], "gaps": [ "questions nothing answered" ] }`;
+
+const STEP_ANGLE_RULES = `You choose the angle for a YouTube explainer about a news story. The channel's viewers are politically curious and have usually seen the headline. They stay for what the original broadcast didn't give them: context, a pattern, a reason, a consequence, a sharp question answered with evidence.
+
+THE TEST for an angle: if someone had watched the original broadcast in full, would they still learn something from a video built on it?
+
+Kinds of strong angle: the real puzzle (the event doesn't add up on its face, and the video works out why); the pattern it fits or breaks; the mechanism that changes how it looks; the incentives (who gains, who loses, why each player acted); the overlooked detail that is really the story; what the event reveals about power, a party or an institution.
+
+AN EXAMPLE OF THE STANDARD (an invented story, to show the difference; never use its details):
+  Source: a broadcast reports that a city council voted nine to nothing to approve a stadium after months of protest.
+  Weak angle: "The council approved the stadium despite protests." A broadcast viewer learns nothing.
+  Strong angle: "Why a council that fought the stadium for months approved it unanimously." Insight: a new state law would have let the governor approve it anyway, so the vote was the council's last chance to attach conditions, and the conditions it attached are the real story. Evidence: the state law (research), the conditions (research), the council members' earlier statements (research), the vote (source).
+
+Propose THREE genuinely different angles, built only on the source and the research. Score each from 1 to 10 on: new to someone who saw the broadcast; carried by real evidence; a question a curious viewer would want answered. Choose the best.
+
+Return ONLY JSON:
+{ "angles": [ { "angle": "one line", "insight": "what a broadcast viewer still learns", "question": "the main question the video answers", "evidence": [ "the facts that carry it, each marked (source) or (research)" ], "explanations": [ "for a 'why' question: each explanation on the record, whose it is" ], "score": 0 } ], "chosen": 0, "why": "one line" }`;
+
+const STEP_WRITE_EXAMPLE = `
+
+AN EXAMPLE OF THE DEPTH WANTED (an invented story; never use its details):
+  RECAP (wrong): "The council voted nine to nothing to approve the stadium. Protesters had opposed it for months. Council member Ruiz voted yes. What happens now?"
+  ANALYSIS (right): "Nine to nothing, from a council that had blocked the stadium three times. The reason sits in a law the state passed in March: if the council said no again, the governor could approve the stadium himself, with no conditions at all. Read that way, the vote wasn't a surrender. It was the last moment the council could still set terms, and the terms it set are where this story is really going."
+  The right version gives a fact, the context that explains it, and a clearly labelled reading of what it means, and it ends leaning forward without asking a question.`;
+
+async function stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, transcript }) {
+  const ask = (system, content, stage, o = {}) => streamAndParse({ system, messages: [{ role: "user", content }], model: plan.script, apiKey, maxTokens: o.maxTokens || 16000, maxSearches: o.maxSearches || 0, signal, stage, onStatus: o.onStatus });
+  const source = typeof history[history.length - 1]?.content === "string" ? history[history.length - 1].content : JSON.stringify(history[history.length - 1]?.content || "");
+  const say = (field) => onStatus && onStatus({ phase: "writing", field, labels: [] });
+
+  say("Working out what to research…");
+  const { parsed: rp } = await ask(STEP_PLAN_RULES, source, "Step 1: research plan");
+  const questions = (rp && Array.isArray(rp.questions) ? rp.questions : []).filter((q) => q && q.ask).slice(0, plan.searches || 6);
+
+  let research = [], gaps = [], searchCount = 0;
+  if (!noSearch && questions.length) {
+    say(`Researching ${questions.length} questions…`);
+    const r = await ask(STEP_RESEARCH_RULES, `THE STORY\n${(rp && rp.happened) || ""}\n\nQUESTIONS (one search each):\n${questions.map((q, i) => `${i + 1}. ${q.ask}\n   search: ${q.search || q.ask}`).join("\n")}`, "Step 2: research", { maxSearches: questions.length, onStatus });
+    searchCount = r.searchCount || 0;
+    research = (r.parsed && Array.isArray(r.parsed.research) ? r.parsed.research : []).filter((x) => x && x.finding).slice(0, 40);
+    gaps = (r.parsed && Array.isArray(r.parsed.gaps)) ? r.parsed.gaps : [];
+  }
+  const findings = research.length ? research.map((x) => `  - ${x.finding}${x.source ? ` (${x.source})` : ""}`).join("\n") : "  (none: search was off or found nothing; work from the source)";
+
+  say("Choosing the angle…");
+  const { parsed: ang } = await ask(STEP_ANGLE_RULES, `THE SOURCE AND ITS CONTEXT:\n${source.slice(0, 60000)}\n\nWHAT HAPPENED: ${(rp && rp.happened) || ""}\nLOOSE ENDS THE BROADCAST LEFT: ${((rp && rp.loose) || []).join(" | ")}\n\nRESEARCH:\n${findings}`, "Step 3: angle", { maxTokens: 8000 });
+  const angles = ang && Array.isArray(ang.angles) ? ang.angles : [];
+  const chosen = angles[Math.max(0, Math.min(angles.length - 1, +((ang && ang.chosen) || 0)))] || null;
+
+  say("Planning the story and drafting it…");
+  const decided = `\n\nRESEARCH (already done: don't search; use these facts, credited, alongside the source):\n${findings}${gaps.length ? `\nNot found: ${gaps.join(" | ")}` : ""}${chosen ? `\n\nTHE ANGLE (decided: build the whole video on it):\nAngle: ${chosen.angle || ""}\nInsight: ${chosen.insight || ""}\nMain question: ${chosen.question || ""}\nEvidence: ${(chosen.evidence || []).join(" | ")}${(chosen.explanations || []).length ? `\nExplanations to weigh fairly: ${chosen.explanations.join(" | ")}` : ""}` : ""}\n\nCopy the research list into "research" in your reply.`;
+  const msgs = history.slice(0, -1).concat([{ role: "user", content: `${source}${decided}` }]);
+  const out = await streamAndParse({ system: VO_SYSTEM, messages: msgs, model: plan.script, apiKey, maxTokens: 64000, maxSearches: 0, onStatus, signal, stage: "Step 4: outline and draft" });
+  if (out.parsed && typeof out.parsed === "object") {
+    if (!Array.isArray(out.parsed.research) || !out.parsed.research.length) out.parsed.research = research;
+    if (out.parsed.voiceover && chosen) {
+      out.parsed.voiceover.story = out.parsed.voiceover.story || {};
+      if (!out.parsed.voiceover.story.insight) out.parsed.voiceover.story.insight = chosen.insight || "";
+      out.parsed.voiceover.angles = angles.map((a) => ({ angle: a.angle, insight: a.insight, score: a.score }));
+    }
+  }
+  return { ...out, searchCount };
+}
+
 async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSearch = false, transcript = "", title = "", task = null }) {
   const model = plan.think;
-  const { parsed, text, truncated, searchCount, cacheInfo, stats } = await streamAndParse({
-    system: VO_SYSTEM, messages: history, model: plan.script, apiKey,
-    // research is where the depth comes from: up to ten searches (about a cent each)
-    maxTokens: 64000, maxSearches: noSearch ? 0 : 10, onStatus, signal, stage: "Script draft",
-  });
+  const { parsed, text, truncated, searchCount, cacheInfo, stats } = plan.steps
+    ? await stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, transcript })
+    : await streamAndParse({
+      system: VO_SYSTEM, messages: history, model: plan.script, apiKey,
+      // research is where the depth comes from: up to ten searches (about a cent each)
+      maxTokens: 64000, maxSearches: noSearch ? 0 : 10, onStatus, signal, stage: "Script draft",
+    });
   if (parsed && parsed.voiceover && Array.isArray(parsed.voiceover.blocks)) {
     const vo = parsed.voiceover;
     if (Array.isArray(parsed.research)) vo.research = parsed.research.filter((x) => x && x.finding).slice(0, 40);
@@ -2065,7 +2165,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     // The writer rewrites all the narration from the plan; if it fails, the
     // first draft stands.
     try {
-      const written = await writeNarration({ vo, transcript, apiKey, model: plan.writer, onStatus, signal });
+      const written = await writeNarration({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, extra: plan.steps ? STEP_WRITE_EXAMPLE : "" });
       if (written) {
         const byId = {};
         written.forEach((w) => { if (w && w.id && typeof w.text === "string" && wordsIn(w.text) >= 6) byId[w.id] = w.text.trim(); });
@@ -2082,13 +2182,16 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         vo.blocks = vo.blocks.map((b) => (b.type === "vo" && byId[b.id] && wordsIn(byId[b.id]) >= 8 ? (rewrote.add(b.id), { ...b, text: byId[b.id], reviewed: true }) : b));
       };
       // the review rewrites narration, analysis included: the script's model, not the cheap one
-      const rev = await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, mustFix: narrationFlaws(vo) });
+      const first = narrationFlaws(vo);
+      // step by step: the free checks decide; one targeted rewrite only where they find problems
+      const rev = plan.steps && !first.length ? null : await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, mustFix: first });
       if (rev) {
         apply(rev);
         vo.retention = { verdict: String(rev.verdict || ""), map: (rev.map || []).filter((m) => m && m.id).map((m) => ({ id: String(m.id), hold: ["strong", "ok", "weak"].includes(m.hold) ? m.hold : "ok", note: String(m.note || "") })), rewrote: [] };
       }
       const left = narrationFlaws(vo);
-      if (left.length) {
+      // step by step keeps to one targeted rewrite; anything left is shown to the editor
+      if (left.length && !plan.steps) {
         onStatus && onStatus({ phase: "writing", field: "Tightening the lines that still drag…", labels: [] });
         const again = await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus: null, signal, mustFix: left });
         if (again) apply(again);

@@ -23,6 +23,7 @@ const VO_MODE_CHOICES = [
   { id: "opus", label: "Opus everything, Haiku draws", price: "≈ $2.30", note: "The deepest analysis; simpler animation code" },
   { id: "mixed", label: "Sonnet everything, Haiku draws", price: "≈ $1.20", note: "Strong analysis; the everyday choice" },
   { id: "lean", label: "Haiku everything", price: "≈ $0.30", note: "Cheapest; thinner analysis" },
+  { id: "haiku_steps", label: "Haiku step by step (experimental)", price: "≈ $0.18", note: "Haiku in focused steps: research plan, research, angle, outline, writing, checks" },
 ]
 // A titled set of choices, one row of cards.
 function ChoiceGroup({ title, hint, choices, value, onPick, testid }) {

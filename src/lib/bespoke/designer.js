@@ -24,6 +24,10 @@ const KIT_DOC = `THE KIT (the only things you may use besides the canvas 2D API 
   kit.arrow(ctx, x1, y1, x2, y2, { progress, color, width, head })
   kit.ring(ctx, x, y, radius, progress 0..1, { color, width }) — a call-out circle that draws itself around something
   kit.stagger(i, start, gap = 0.12) → the start time of the i-th item in a staggered row
+  BUILDING BLOCKS (well-made common pieces; use them as parts of your own design, styled and placed for this moment, never as the whole idea):
+    kit.arc(ctx, x1, y1, x2, y2, { progress, lift 0.25, flip, color, width, dash, head }) → a curved route or flow drawn to progress; returns its tip
+    kit.bars(ctx, t, { x, y, w, rowH, labelW, items: [{ label, value, color, note }], max, start, gap, dur, highlight, prefix, suffix, decimals }) → horizontal bars that grow in turn with labels and counting values; returns each row's { x, y, w, h }
+    kit.timeline(ctx, t, { x, y, w, start, draw, labelW, events: [{ date, label, at 0..1, start, color }] }) → a time axis that draws itself with events popping in, labels alternating above and below; returns each event's { x, y }
   kit.icon(ctx, name, cx, cy, size, { color, alpha }) — any Phosphor icon (about 1,500) by its Phosphor name, duotone, centred: e.g. bird, fish, boat, anchor, drop, waves, fire, factory, gas-pump, police-car, siren, person, users-three, buildings, house, hospital, ambulance, car, train, airplane, money, scales, gavel, newspaper, microphone, shield, warning, flag, globe, map-pin, lifebuoy, first-aid, syringe, heartbeat, thermometer, lightning, wind, tree, mountains, paw-print, leaf. kit.hasIcon(name) says whether one exists; a missing one draws nothing
   kit.cue(phrase, fallback) → when the narrator says these words, in seconds from the animation's start (the first word's time; phrase copied from the narration, case and punctuation ignored; fallback if it isn't found). kit.cue.end → when the last word is said
   kit.geo — real geography, when the animation has a MAP (see MAPS):

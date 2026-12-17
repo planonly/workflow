@@ -251,6 +251,69 @@ function makeKit() {
     },
     stagger: (i, start = 0, gap = 0.12) => start + i * gap,
 
+    // ---- building blocks: common explainer pieces, drawn well, so each
+    // animation spends its effort on its own idea, not on re-plumbing these.
+
+    // A curved line from one point to another (routes, flows, "goes to"), drawn to progress.
+    arc(ctx, x1, y1, x2, y2, o = {}) {
+      const p = clamp(o.progress == null ? 1 : o.progress); if (p <= 0) return [x1, y1];
+      const lift = o.lift == null ? 0.25 : o.lift, d = Math.hypot(x2 - x1, y2 - y1);
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, nx = -(y2 - y1) / (d || 1), ny = (x2 - x1) / (d || 1);
+      const cx = mx + nx * d * lift * (o.flip ? -1 : 1), cy = my + ny * d * lift * (o.flip ? -1 : 1);
+      const pt = (u) => [(1 - u) * (1 - u) * x1 + 2 * (1 - u) * u * cx + u * u * x2, (1 - u) * (1 - u) * y1 + 2 * (1 - u) * u * cy + u * u * y2];
+      const pts = []; for (let k = 0; k <= 48; k++) pts.push(pt((k / 48) * p));
+      kit.path(ctx, pts, 1, { color: o.color || C.red, width: o.width || 4, dash: o.dash });
+      const tip = pts[pts.length - 1];
+      if (o.head && p > 0.1) {
+        const a = Math.atan2(tip[1] - pts[pts.length - 3][1], tip[0] - pts[pts.length - 3][0]), hs = o.headSize || 18;
+        ctx.save(); ctx.fillStyle = o.color || C.red; ctx.beginPath(); ctx.moveTo(tip[0], tip[1]);
+        ctx.lineTo(tip[0] - hs * Math.cos(a - 0.45), tip[1] - hs * Math.sin(a - 0.45)); ctx.lineTo(tip[0] - hs * Math.cos(a + 0.45), tip[1] - hs * Math.sin(a + 0.45)); ctx.closePath(); ctx.fill(); ctx.restore();
+      }
+      return tip;
+    },
+
+    // Horizontal bars that grow in turn, each with its label and a counting value.
+    // items: [{ label, value, color, note }]. Returns the rows' positions.
+    bars(ctx, t, o = {}) {
+      const items = o.items || []; if (!items.length) return [];
+      const x = o.x == null ? 160 : o.x, y = o.y == null ? 300 : o.y, w = o.w || 1400, rowH = o.rowH || 92;
+      const labelW = o.labelW || 380, barW = w - labelW - 170, max = o.max || Math.max(...items.map((it) => +it.value || 0), 1);
+      const start = o.start || 0, gap = o.gap == null ? 0.18 : o.gap, dur = o.dur || 0.9;
+      return items.map((it, i) => {
+        const p = ease.push(step(t, start + i * gap, dur)), ry = y + i * rowH, bh = Math.min(54, rowH * 0.58);
+        const a = clamp(step(t, start + i * gap, 0.35));
+        kit.text(ctx, it.label, { x: x + labelW - 24, y: ry + rowH / 2, size: o.labelSize || 34, weight: 600, color: C.white, align: "right", baseline: "middle", maxWidth: labelW - 30, maxLines: 2, alpha: a });
+        ctx.save(); ctx.globalAlpha *= a; ctx.fillStyle = C.dim; kit.roundRect(ctx, x + labelW, ry + (rowH - bh) / 2, barW, bh, 8); ctx.fill(); ctx.restore();
+        const bw = Math.max(0, barW * ((+it.value || 0) / max) * p);
+        if (bw > 1) { ctx.save(); ctx.fillStyle = it.color || (i === (o.highlight == null ? -1 : o.highlight) ? C.red : C.white); kit.roundRect(ctx, x + labelW, ry + (rowH - bh) / 2, bw, bh, 8); ctx.fill(); ctx.restore(); }
+        kit.text(ctx, kit.num((+it.value || 0) * p, o.decimals || 0, { prefix: o.prefix, suffix: o.suffix }), { x: x + labelW + bw + 18, y: ry + rowH / 2, size: o.valueSize || 38, weight: 700, color: it.color || C.white, baseline: "middle", alpha: a });
+        if (it.note) kit.text(ctx, it.note, { x: x + labelW, y: ry + (rowH + bh) / 2 + 6, size: 22, color: C.faint, alpha: a * 0.9, maxWidth: barW });
+        return { x: x + labelW, y: ry, w: bw, h: rowH };
+      });
+    },
+
+    // A time axis that draws itself, with events that pop in on it.
+    // events: [{ date, label, at (0..1 along the axis), start (seconds), color }]. Returns each event's x, y.
+    timeline(ctx, t, o = {}) {
+      const x = o.x == null ? 180 : o.x, y = o.y == null ? 560 : o.y, w = o.w || 1560, start = o.start || 0;
+      const p = ease.inOut(step(t, start, o.draw || 1.0));
+      kit.path(ctx, [[x, y], [x + w, y]], p, { color: C.soft, width: 3 });
+      for (let k = 0; k <= 20; k++) { const tx = x + (w * k) / 20; if (tx > x + w * p) break; ctx.save(); ctx.strokeStyle = C.dim; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(tx, y - (k % 5 ? 6 : 12)); ctx.lineTo(tx, y + (k % 5 ? 6 : 12)); ctx.stroke(); ctx.restore(); }
+      const evs = o.events || [];
+      return evs.map((e, i) => {
+        const ex = x + w * clamp(e.at == null ? (evs.length === 1 ? 0.5 : i / (evs.length - 1)) : e.at), es = e.start == null ? start + 0.6 + i * 0.5 : e.start;
+        const a = ease.push(step(t, es, 0.6)), col = e.color || C.red, up = i % 2 === 0;
+        if (a > 0) {
+          ctx.save(); ctx.globalAlpha *= a; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(ex, y, 11 * (0.6 + 0.4 * a), 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = kit.hexA(col, 0.5); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(ex, y + (up ? -16 : 16)); ctx.lineTo(ex, y + (up ? -70 : 70)); ctx.stroke(); ctx.restore();
+          const ty = up ? y - 150 : y + 82;
+          if (e.date) kit.text(ctx, e.date, { x: ex, y: ty, size: 28, weight: 700, color: col, align: "center", maxWidth: o.labelW || 320, alpha: a });
+          kit.text(ctx, e.label || "", { x: ex, y: ty + (e.date ? 36 : 0), size: 30, weight: 500, color: C.white, align: "center", maxWidth: o.labelW || 320, maxLines: 3, alpha: a });
+        }
+        return { x: ex, y };
+      });
+    },
+
     // the standard finish for every frame: vignette, grain and the quill
     finish(ctx, t, o = {}) {
       if (o.source) kit.source(ctx, t, o.source, o.sourceX);
