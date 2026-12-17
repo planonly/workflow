@@ -433,7 +433,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const local = getKeys();
   const keys = {
     anthropic: (aiConfig && aiConfig.anthropicKey) || local.anthropic,
-    model: (aiConfig && aiConfig.model) || local.model,
+    // one setting for the whole studio: clip packages use the same thinking model as voice-overs
+    model: voPlanFor((aiConfig && aiConfig.voMode) || "mixed").think,
     adOptions: (aiConfig && aiConfig.adOptions) || local.adOptions,
     voMode: (aiConfig && aiConfig.voMode) || "standard",
   };
@@ -892,7 +893,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         voContext: result && result.kind === "voiceover" ? voContextFor(result.voiceover) : "",
         apiKey: keys.anthropic,
         // a voice-over package's sections are rewritten by the model its cost setting uses after the script
-        model: result && result.kind === "voiceover" ? voPlanFor(keys.voMode).think : keys.model,
+        model: keys.model,
         signal: controller.signal,
         editorNote,
         onStatus: (s) => {

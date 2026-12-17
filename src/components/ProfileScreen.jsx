@@ -30,7 +30,7 @@ function ChoiceGroup({ title, hint, choices, value, onPick, testid }) {
     <div className="flex flex-col gap-2" data-testid={testid}>
       <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">{title}</span>
       {hint && <span style={{ color: COLORS.textMuted }} className="text-xs leading-snug">{hint}</span>}
-      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }} role="radiogroup">
+      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 300px), 1fr))" }} role="radiogroup">
         {choices.map((m) => {
           const on = value === m.id;
           return (
@@ -518,20 +518,13 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
         <Field label="Anthropic API key" hint="From console.anthropic.com → API keys. Give it a monthly spending limit there.">
           <Secret value={v.anthropicKey} onChange={(e) => setV({ ...v, anthropicKey: e.target.value.trim() })} placeholder="sk-ant-…" testid="studio-key" />
         </Field>
-        <ChoiceGroup title="Voice-over videos: which models" testid="vo-mode"
-          hint="The first model does all the thinking: research, the script, what each animation and shot should show, the titles and description. The second only draws the animations from those plans. Prices are per video, roughly; each package shows what it really cost."
+        <ChoiceGroup title="Models" testid="vo-mode"
+          hint="The first model does all the thinking, for voice-over videos and clip packages alike: research, scripts, titles, thumbnails and descriptions, and what each animation and shot should show. The second only draws the animations from those plans. Prices are for one voice-over video, roughly; each package shows what it really cost."
           choices={VO_MODE_CHOICES} value={v.voMode} onPick={(id) => setV({ ...v, voMode: id })} />
-        <ChoiceGroup title="Clip packages: model" testid="pkg-model"
-          hint="Used for every clip package (shorts and clips cut from a source), start to finish."
-          choices={MODELS} value={custom ? null : v.model} onPick={(id) => { setCustom(false); setV({ ...v, model: id }); }} />
-        <div className="flex flex-col gap-2 -mt-2">
-          {!custom && <button type="button" onClick={() => setCustom(true)} style={{ color: COLORS.textMuted }} className="self-start text-xs underline underline-offset-2">Use another model name</button>}
-          {custom && <input value={v.model} onChange={(e) => setV({ ...v, model: e.target.value.trim() })} placeholder="e.g. claude-sonnet-5-5" spellCheck={false} style={field} className={`${inputCls} font-mono max-w-md`} />}
-        </div>
         <Field label="Ad-suitability options (optional)" hint="Your own self-certification categories, if they differ from YouTube's standard list. One per line.">
           <textarea value={v.adOptions} onChange={(e) => setV({ ...v, adOptions: e.target.value })} rows={4} style={field} className="w-full rounded-xl border px-3.5 py-3 text-sm outline-none leading-relaxed focus:ring-2 focus:ring-[rgba(45,212,196,0.35)]" />
         </Field>
-        <SaveBar dirty={dirty} saved={saved} canSave={!!v.anthropicKey && !!v.model} onSave={save} onReset={() => { setV(start); setCustom(!MODELS.some((m) => m.id === start.model)); }} />
+        <SaveBar dirty={dirty} saved={saved} canSave={!!v.anthropicKey} onSave={save} onReset={() => { setV(start); setCustom(!MODELS.some((m) => m.id === start.model)); }} />
       </Card>
     </>
   );
