@@ -91,6 +91,12 @@ Write it as one piece, top to bottom, narration and clips together, the way the 
   People: anyone who speaks in a clip is named by their nameplate, so the narration doesn't introduce them again. Anyone the narration refers to who hasn't appeared on screen is named in full with their role the first time ("CNN's chief congressional correspondent, Manu Raju"); never a bare surname for someone the viewer hasn't met.
   Into a clip: the line before gives the viewer a reason to listen. It never labels what's coming and never summarises it. Out of a clip: go straight to what it means or what happens next; never re-introduce who just spoke or repeat what they said.
   Attribution: facts from your research are credited to their source where a viewer would want to know ("…, according to the Senate's own records"). Claims, allegations, estimates and one side's account are attributed, short and after the fact. Never open a sentence with "NBC News reports that…".
+  WRITE FOR THE PICTURES. Most of the narration plays over animations drawn to match it word by word, so write lines that can be drawn as they are said:
+    - Reveal things in an order a picture can build: the thing, then its measure, then what it's compared with, then what changed ("Four hundred fifteen votes to override. Five to keep the veto. The bar was two hundred ninety.").
+    - One picture-idea per sentence. A big idea gets two or three short sentences, so the picture has time to build.
+    - Say each number once, plainly, with what it counts. Say comparisons as comparisons. Tell a process or a sequence in the order it happens, a step a sentence. When where something is matters, say where.
+    - Never refer to the screen ("as you can see", "here", "this map"): the same words may play over footage.
+    For each narration block, list in "pictures" the one to three animations its words are written to carry: what is drawn and the idea it makes clear.
   Never write: "That was…", "You just heard…"; signposts ("First,", "Now,", "Let's look at", "Here's what we know", "In this video"); a question answered in the very next sentence; recaps, "in conclusion", requests to like, subscribe or comment, "stay tuned".
 
 THE DIFFERENCE, IN ONE EXAMPLE
@@ -136,7 +142,7 @@ Return ONLY this JSON object. Begin your reply with { and end it with }. No code
     },
     "coldOpen": { "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: why this opens the video" },
     "blocks": [
-      { "type": "vo", "label": "its beat in the arc, a few words", "learns": "the one new thing the viewer finds out here", "open": "the question they still carry when it ends (empty only for the last block)", "keeps": "what holds the viewer through it, a few words", "text": "the narration, exactly as it should be read" },
+      { "type": "vo", "label": "its beat in the arc, a few words", "learns": "the one new thing the viewer finds out here", "open": "the question they still carry when it ends (empty only for the last block)", "keeps": "what holds the viewer through it, a few words", "pictures": [ "an animation these words are written to carry: what is drawn, and the idea it makes clear" ], "text": "the narration, exactly as it should be read" },
       { "type": "clip", "label": "a few words naming this clip", "speaker": "", "startsWith": "", "endsWith": "", "timecode": "", "quote": "", "why": "one line: what it proves or makes the viewer feel" }
     ],
     "otherClips": [ { "what": "what it is and why it helps", "search": "where or how to find it" } ]

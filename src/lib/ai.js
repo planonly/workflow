@@ -1196,9 +1196,10 @@ export function voPlanFor(mode) {
   if (mode === "opus_sonnet") return planOf(mode, OPUS, SONNET);
   if (mode === "opus") return planOf(mode, OPUS, HAIKU);
   if (mode === "lean") return planOf(mode, HAIKU, HAIKU);
-  if (mode === "gemini_flash") return planOf(mode, "gemini-3.8-flash", HAIKU);
-  if (mode === "gemini_argon") return planOf(mode, "gemini-4-argon", HAIKU);
-  if (mode === "gemini_all") return planOf(mode, "gemini-3.8-flash", "gemini-3.8-flash");
+  // Gemini runs the script in steps, so the research is its own call with Google Search
+  if (mode === "gemini_flash") return { ...planOf(mode, "gemini-3.8-flash", HAIKU), steps: true, searches: 6 };
+  if (mode === "gemini_argon") return { ...planOf(mode, "gemini-4-argon", HAIKU), steps: true, searches: 6 };
+  if (mode === "gemini_all") return { ...planOf(mode, "gemini-3.8-flash", "gemini-3.8-flash"), steps: true, searches: 6 };
   if (mode === "haiku_steps") return { ...planOf(mode, HAIKU, HAIKU), steps: true, searches: 6 };
   // "mixed", and the retired "standard": Sonnet thinks, Haiku draws
   return planOf("mixed", SONNET, HAIKU);
@@ -1656,7 +1657,7 @@ SHOTS — footage and photos only:
 BESIDE A LONG CLIP — a source clip longer than about 25 seconds never plays alone full screen. Answer for that clip's id too, with "graphics" only: half-screen custom animations ("kind": "custom", "half": true) that play beside it while the clip runs in the left half of the frame. Each one's "covers" is a stretch of the clip's quote, copied exactly. The designer draws it in the right half only, so brief it for a tall, narrow space: what the speaker is talking about, as a picture (the figures, the dates, the document, the people named, the place), specific facts, never a restatement of the quote. One per 15 seconds or so of clip. No shots for clips.
 
 ANIMATIONS (graphics): every one is designed from scratch by a motion designer for its moment, the way the best explainer channels and graphics desks work (Vox, Kurzgesagt, Johnny Harris, the New York Times, Bloomberg). There are no templates. Each one is:
-    { "kind": "custom", "covers": "", "title": "a few words naming it for the editor", "brief": "the designer's brief (see below)", "facts": ["every name, number, date, place or quote it may show, exactly as the source states it"], "source": "the outlet or publication the facts come from, as a viewer would read it: 'CNN', 'Bloomberg', 'Congress.gov'. Never 'transcript', a timecode, a speaker label or 'the script'", "map": { … } only when it shows geography (see MAPS) }
+    { "kind": "custom", "covers": "", "title": "a few words naming it for the editor", "brief": "the designer's brief (see below)", "beats": [ { "at": "the exact words of the narration where this beat starts, copied from covers", "show": "what appears or changes at that moment" } ], "facts": ["every name, number, date, place or quote it may show, exactly as the source states it"], "source": "the outlet or publication the facts come from, as a viewer would read it: 'CNN', 'Bloomberg', 'Congress.gov'. Never 'transcript', a timecode, a speaker label or 'the script'", "map": { … } only when it shows geography (see MAPS) }
   - Use them for whatever a viewer would otherwise have to imagine: where something happened and how places relate, a figure and its scale, a comparison, the order of events, how something works, who is connected to whom, the key line of a document, a fact worth holding on screen.
   - "covers" is the exact sentence or sentences of this block's "text" that the animation plays over, copied character for character. The animation runs for exactly that stretch of the narration.
   - Plan them for the whole video before you write: count them against the voice-over length, and give every place a map the first time it matters. Vary them: no two in a row built on the same idea or layout.
@@ -1679,6 +1680,10 @@ ANIMATIONS (graphics): every one is designed from scratch by a motion designer f
     If you cannot find the specific value, leave it out of "facts" — never fill it with a general word. A moment with nothing specific to show should be a shot instead.
   - Where the facts come from: the script, the transcript, and what you check with web search. Search to get the specifics the animation needs (an exact date or time, the full name and title of an official, a location, the figure and its source). Use only facts you found stated in one of these, exactly as stated; never guess, never round a figure into something the source didn't say. Put the source in "source".
   - The text on screen is short: headings and labels of a few words, in plain English. Give the designer the facts, not the wording of every label.
+  - THE STORYBOARD ("beats"). An animation is watched while its words are heard, so it is planned word by word, like a storyboard. Every animation has two to five beats, in the order they are spoken:
+      · "at": the exact words of the narration (two to five words, copied character for character from "covers") at which the beat begins. The first beat is at the first words of "covers".
+      · "show": what appears or changes at that moment, and it is what those words are about: when the narration says "four hundred fifteen", the count builds; at "to five", five lone markers appear; at "two thirds", the threshold line drops in.
+    Nothing appears before the words that introduce it, and every important thing the narration names in "covers" gets its beat. The beats are the backbone; the brief adds the detail around them. The app checks that each beat's words are really in "covers" and that something visibly changes on screen at each one.
 `;
 
 const VISUALS_RULES = `You are the visual director for a voice-over news video. The script is written. Your only job is to decide what is on screen for every sentence of every voice-over block: footage and photos the editor fetches ("shots"), and animations the app draws itself ("graphics"). This is the most visual part of the video; make it look designed, specific to this story, and varied from one moment to the next.
@@ -1824,6 +1829,17 @@ function checkVisuals(parsed, targets, blocks = []) {
     all.push(...g);
     if (g.length < t.need) short.push(`${t.id} (about ${t.seconds}s of narration) needs ${t.need} animation${t.need > 1 ? "s" : ""}; you gave ${g.length}`);
   });
+  // the storyboard: two to five beats, each at words really in the narration it covers, in order
+  const normW = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9%$\s]/g, " ").replace(/\s+/g, " ").trim();
+  all.forEach((g) => {
+    if (!g || g.kind !== "custom") return;
+    const cov = normW(g.covers);
+    const beats = Array.isArray(g.beats) ? g.beats.filter((b) => b && b.at) : [];
+    if (beats.length < 2) { short.push(`"${g.title || g.covers}" needs a storyboard: two to five "beats", each "at" exact words from its covers`); return; }
+    let from = 0; const bad = [];
+    beats.forEach((b) => { const i = cov.indexOf(normW(b.at), from); if (i < 0) bad.push(b.at); else from = i; });
+    if (bad.length) short.push(`"${g.title || g.covers}": beat words not found in its covers, in order: ${bad.map((x) => `"${x}"`).join(", ")}. Copy them exactly from: "${g.covers}"`);
+  });
   // one question animation at most
   const questionCards = all.filter((g) => /\?\s*["”’]?\s*$/.test(String(g.covers || "").trim()) || /\bthe question\b|\bquestion in large type\b/i.test(`${g.title || ""} ${g.brief || ""}`));
   if (questionCards.length > 1) short.push(`${questionCards.length} animations are built around a question (${questionCards.map((g) => `"${g.title || g.covers}"`).join(", ")}). At most one, for the main question; animate what the others are about instead`);
@@ -1874,7 +1890,7 @@ export async function generateVisuals({ voiceover, transcript = "", title = "", 
   const targets = animationTargets(blocks);
   const tById = Object.fromEntries(targets.map((t) => [t.id, t]));
   const script = blocks.map((b) => b.type === "vo"
-    ? `[${b.id}] VOICE-OVER — ${b.label || ""} (about ${tById[b.id].seconds}s; at least ${tById[b.id].need} animation${tById[b.id].need > 1 ? "s" : ""}, and shots for every sentence)\n${b.text}`
+    ? `[${b.id}] VOICE-OVER — ${b.label || ""} (about ${tById[b.id].seconds}s; at least ${tById[b.id].need} animation${tById[b.id].need > 1 ? "s" : ""}, and shots for every sentence)${Array.isArray(b.pictures) && b.pictures.length ? `\nTHE PICTURES THE WRITER BUILT THESE WORDS FOR (start from these; storyboard each on the words that carry it): ${b.pictures.join(" | ")}` : ""}\n${b.text}`
     : (() => { const sec = Math.round(wordsIn(b.quote || "") / 2.5); return `[${b.id}] SOURCE CLIP — ${b.speaker || ""} (about ${sec}s${sec > 25 ? `; long: needs ${Math.max(1, Math.round(sec / 15))} half-screen animation${sec >= 23 * 2 ? "s" : ""} beside it` : ""}): "${(b.quote || b.startsWith || "").slice(0, 600)}"`; })()).join("\n\n");
   const total = targets.reduce((a, t) => a + t.need, 0);
   const st = voiceover.story || {};
@@ -1986,6 +2002,7 @@ A bulletin puts the whole story in its first lines. A video keeps the viewer by 
   - Depth is the point. The draft's context, research and analysis (history, how things work, what the players want, what the event means) are what a viewer can't get from the original broadcast: keep every piece, make the reasoning clearer and sharper, never flatten it into a recap. Interpretation stays labelled as interpretation ("One reading is…", "That suggests…").
   - Questions are a tool, not a rhythm: the main question once, early; ask the viewer outright at most two or three times in the whole video, never as the automatic last line of a block. Carry an open question in a statement instead ("He didn't have to vote at all.").
   - The narration tells the story, never the broadcast: no "anchors on air said", "the panel noted". Anyone not yet seen on screen is named in full with their role the first time; never a bare surname for someone the viewer hasn't met.
+  - Written for the pictures: most narration plays over animations built word by word to match it. Reveal in an order a picture can build (the thing, its measure, the comparison, what changed); one picture-idea per sentence, with two or three short sentences for a big one; each number once, with what it counts; a process in the order it happens. Each block lists the pictures it carries: write so its words build them, in that order. Never refer to the screen ("as you can see", "here").
   - The last block lands the payoff and what it means or what comes next, then stops. No summary, no "stay tuned", no requests to like or subscribe.
 
 STRICT
@@ -2000,7 +2017,7 @@ async function writeNarration({ vo, transcript, apiKey, model, onStatus, signal,
   const parts = [];
   if (vo.coldOpen && (vo.coldOpen.quote || vo.coldOpen.startsWith)) parts.push(`COLD OPEN (source clip) — ${vo.coldOpen.speaker || ""}: "${vo.coldOpen.quote || vo.coldOpen.startsWith}"`);
   vo.blocks.forEach((b) => parts.push(b.type === "vo"
-    ? `[${b.id}] NARRATION — beat: ${b.label || ""}\n  learns: ${b.learns || "(not planned)"}\n  open at the end: ${b.open || "(none — closing block)"}\n  first draft (for its facts only; rewrite it): ${b.text}`
+    ? `[${b.id}] NARRATION — beat: ${b.label || ""}\n  learns: ${b.learns || "(not planned)"}\n  open at the end: ${b.open || "(none — closing block)"}${Array.isArray(b.pictures) && b.pictures.length ? `\n  pictures it carries: ${b.pictures.join(" | ")}` : ""}\n  first draft (for its facts only; rewrite it): ${b.text}`
     : `[${b.id}] SOURCE CLIP — ${b.speaker || ""}: "${b.quote || b.startsWith || ""}"`));
   const st = vo.story || {};
   const plan = `THE STORY\nAngle: ${vo.angle || ""}\nInsight (what a viewer who saw the broadcast still learns): ${st.insight || ""}\nQuestion: ${st.question || ""}\nPromise: ${st.promise || ""}\nPayoff: ${st.payoff || ""}\nArc: ${(st.arc || []).join(" → ")}${researchText(vo)}`;
@@ -2279,6 +2296,12 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         const clipIds = new Set(vo.blocks.filter((b) => b.type === "clip").map((b) => b.id));
         Object.entries(vis.byId).forEach(([id, b]) => { if (clipIds.has(id)) (b.graphics || []).forEach((g) => { if (g) g.half = true; }); });
         const customs = Object.values(vis.byId).flatMap((b) => (Array.isArray(b.graphics) ? b.graphics : [])).filter((g) => g && g.kind === "custom" && g.brief);
+        // keep only storyboard beats whose words are really in the narration, in order
+        customs.forEach((g) => {
+          const nw = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9%$\s]/g, " ").replace(/\s+/g, " ").trim();
+          const cov = nw(g.covers); let from = 0;
+          g.beats = (Array.isArray(g.beats) ? g.beats : []).filter((b) => { if (!b || !b.at) return false; const i = cov.indexOf(nw(b.at), from); if (i < 0) return false; from = i; return true; }).slice(0, 6);
+        });
         customs.forEach((g) => { g._dur = Math.max(5, Math.min(20, Math.round(wordsIn(g.covers) / 2.5) || 8)); });
         if (customs.length) {
           const { designAll } = await import("./bespoke/designer");

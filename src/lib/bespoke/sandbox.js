@@ -136,3 +136,24 @@ export async function stills(code, data, dur, times, { width = 960, sweep = 0 } 
     return out;
   } finally { r.dispose(); }
 }
+
+
+// How much the picture changes around given moments: for each time T, the
+// change from just before T to a beat after it, against the background
+// change (grain, gentle loops) over a similar span just before. Used to check
+// that something really happens on screen when the narration reaches a beat.
+export async function changesAt(code, data, dur, times) {
+  const r = await createRunner(code, data);
+  const c = document.createElement("canvas"); c.width = 192; c.height = 108;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  const grab = async (t) => { const b = await r.frame(Math.max(0, t), dur); x.drawImage(b, 0, 0, 192, 108); b.close(); return x.getImageData(0, 0, 192, 108).data; };
+  const diff = (a, b) => { let d = 0; for (let i = 0; i < a.length; i += 4) d += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); return d / (a.length / 4) / 765; };
+  try {
+    const out = [];
+    for (const T of times) {
+      const a = await grab(T - 0.6), b = await grab(T - 0.25), c2 = await grab(T + 0.9);
+      out.push({ t: T, noise: diff(a, b), change: diff(b, c2) });
+    }
+    return out;
+  } finally { r.dispose(); }
+}

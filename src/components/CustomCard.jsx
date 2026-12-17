@@ -131,6 +131,11 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
         {g.covers && <span style={{ color: "#C9CED8" }} className="text-[13px] leading-relaxed">Plays over: "{g.covers}"</span>}
         {g.brief && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">Brief: {g.brief}</span>}
         <span style={{ color: COLORS.textMuted }} className="text-xs">Sits at {clock(g.at)} on your timeline · {len(dur)} + 2s hold at the end</span>
+        {Array.isArray(g.beats) && g.beats.length > 0 && (
+          <ol className="flex flex-col gap-0.5 text-xs" style={{ color: COLORS.textMuted }} data-testid="custom-beats">
+            {g.beats.map((b, i) => <li key={i}><span style={{ color: COLORS.textPrimary }} className="font-semibold">“{b.at}”</span> → {b.show}</li>)}
+          </ol>
+        )}
         {g.source && <span style={{ color: COLORS.textMuted }} className="text-xs">Facts from: {g.source}</span>}
         {note && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">{note}</span>}
         <div className="flex flex-wrap items-center gap-2 mt-auto">

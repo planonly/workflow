@@ -2,7 +2,7 @@
 // it in the sandbox, looks at stills of it, and fixes what's wrong.
 
 import { streamAndParse } from "../ai";
-import { stills } from "./sandbox";
+import { stills, changesAt } from "./sandbox";
 import { prepareGeo, describeGeo } from "./geo";
 import { estimateCues } from "../voPlan";
 
@@ -57,6 +57,7 @@ THE HOUSE LOOK (Founding Press)
   - Grids and rows are symmetrical: equal sizes, equal gaps. A lopsided layout reads as a mistake.
 
 TIMED TO THE NARRATION
+  - When a STORYBOARD is given, it is the plan: one beat per entry, in order, each entering at kit.cue(its words) - 0.15, and what each beat shows is what those words are about. Only a base layer (the map, the stage the beats build on) is there before the first beat. Everything else comes in at its own beat, never earlier, so the picture follows the voice.
   - The animation plays over the narration line above, and the viewer hears it while watching. Each element that the narration names arrives as its words are said: start its entrance a beat before its cue, const tPin = kit.cue("Monterey", 2.0) - 0.15. Elements arrive in the order the narrator says them.
   - Copy cue phrases from the narration exactly as written there ("four hundred twenty one" if that is how it's written, not "421"); use one to three distinctive words. Always give a fallback time.
   - Things the narration doesn't name (the base map, the hero's ghost, supporting marks) arrive in reading order around the cued ones; the hero or its ghost is still on screen from the first frame.
@@ -198,6 +199,7 @@ const describe = (g, dur) => { const onScreen = onScreenSource(g.source, g._outl
   `THE MOMENT IT PLAYS OVER (narration): "${g.covers || ""}"`,
   `DURATION: about ${Math.round(dur)} seconds`,
   `BRIEF: ${g.brief || g.title || ""}`,
+  Array.isArray(g.beats) && g.beats.length ? `STORYBOARD (build exactly these beats, in this order; each one starts as its words are spoken, at kit.cue(those words) - 0.15, and nothing in a beat appears before its words):\n${g.beats.map((b, i) => `  ${i + 1}. at "${b.at}": ${b.show || ""}`).join("\n")}` : "",
   `FACTS (the only facts you may show):\n${(Array.isArray(g.facts) ? g.facts : [g.facts]).filter(Boolean).map((f) => `  - ${f}`).join("\n") || "  (none beyond the narration)"}`,
   `SOURCE LINE ON SCREEN: ${onScreen ? `kit.finish(ctx, t, { source: ${JSON.stringify(onScreen)} }) — exactly this, nothing added` : "none: call kit.finish(ctx, t, {}) with no source"}`,
   g.half ? "LAYOUT: half screen. The source clip plays in the left half of the frame (x 0–960, y 270–810), so draw everything in the right half only (x 1010–1800), on the house background." : "",
@@ -226,6 +228,41 @@ async function shrink(url, width) {
     c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
     return c.toDataURL("image/jpeg", 0.85);
   } catch (e) { return null; }
+}
+
+// The storyboard, checked for free: is each beat's moment cued in the code,
+// and does the picture visibly change when its words are spoken?
+const nwords = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9$%.\s]/g, " ").replace(/\s+/g, " ").trim().split(" ").filter(Boolean).map((w) => w.replace(/\.$/, ""));
+function cueTime(cues, phrase) {
+  const want = nwords(phrase);
+  const words = (cues || []).map((c) => nwords(c.w).join(" "));
+  for (let i = 0; want.length && i + want.length <= words.length; i++) {
+    let ok = true;
+    for (let k = 0; k < want.length; k++) if (words[i + k] !== want[k]) { ok = false; break; }
+    if (ok) return +cues[i].t || 0;
+  }
+  return null;
+}
+async function beatProblems(code, g, cues, dur, data) {
+  const beats = Array.isArray(g.beats) ? g.beats.filter((b) => b && b.at) : [];
+  if (beats.length < 2) return [];
+  const cued = [...code.matchAll(/kit\.cue\s*\(\s*(["'`])([^"'`]+)\1/g)].map((m) => nwords(m[2]).join(" "));
+  const out = [];
+  const timed = [];
+  beats.forEach((b, i) => {
+    const w = nwords(b.at);
+    const head = w.slice(0, 2).join(" ");
+    if (!cued.some((c) => c.includes(head) || head.includes(c))) out.push(`Beat ${i + 1} ("${b.at}": ${b.show || ""}) isn't cued: start it at kit.cue("${b.at}", fallback) - 0.15.`);
+    const t = cueTime(cues, b.at);
+    if (t != null && t > 0.4) timed.push({ i, b, t });
+  });
+  if (timed.length) {
+    try {
+      const ch = await changesAt(code, data, dur, timed.map((x) => x.t));
+      ch.forEach((c, k) => { if (c.change < Math.max(0.004, c.noise * 1.6 + 0.002)) { const { i, b, t } = timed[k]; out.push(`At beat ${i + 1} ("${b.at}", about ${t.toFixed(1)} s) nothing visibly changes on screen. Make "${b.show || "this beat"}" enter there, clearly.`); } });
+    } catch (e) { /* drawing errors are caught elsewhere */ }
+  }
+  return out;
 }
 
 // The layout problems the sandbox measured in the stills, as lines for a prompt.
@@ -275,13 +312,21 @@ export async function designCustom(g0, { dur = 8, transcript = "", note = "", pr
     const left = measuredText(run.shots || []);
     // timed to the words: the code has to read the narration's cues, not fixed seconds
     const untimed = cues.length > 1 && !/kit\.cue\s*\(/.test(code);
-    if (!left && !untimed) return { code, note: "Measured: no overlaps or text off the frame; timed to the narration." };
+    const beatsOff = untimed ? [] : await beatProblems(code, g, cues, dur, data);
+    if (!left && !untimed && !beatsOff.length) return { code, note: "Measured: no overlaps or text off the frame; each beat lands on its words." };
     onStatus && onStatus(`Fixing “${g.title || "animation"}”…`);
-    const problems = [left ? `The app measured these layout problems in the drawn frames. Fix every one: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}` : "", untimed ? "It isn't timed to the narration: it never calls kit.cue. Make each element the narration names enter at kit.cue(its words, fallback) - 0.15, in the order they are said, with the times computed once at the top." : ""].filter(Boolean).join("\n\n");
-    const fix = await ask(RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\n${problems}\n\nChange nothing else. Return the corrected function body.`, untimed && !left ? "Animation: timing fix" : "Animation: layout fix");
+    const problems = [left ? `The app measured these layout problems in the drawn frames. Fix every one: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}` : "", untimed ? "It isn't timed to the narration: it never calls kit.cue. Build the STORYBOARD: each beat enters at kit.cue(its words, fallback) - 0.15, in order, with the times computed once at the top." : "", beatsOff.length ? `The storyboard isn't followed:\n${beatsOff.join("\n")}` : ""].filter(Boolean).join("\n\n");
+    const fix = await ask(RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\n${problems}\n\nChange nothing else. Return the corrected function body.`, (untimed || beatsOff.length) && !left ? "Animation: timing fix" : "Animation: layout fix");
     const next = codeOf(fix.text);
-    if (next) { const r2 = await tryRun(next, dur, data); if (!r2.error) { code = next; return { code, note: measuredText(r2.shots) ? "Fixed in part; check the text placement." : untimed && !/kit\.cue\s*\(/.test(code) ? "Layout clean, but not timed to the words." : "Fixed: no overlaps left, timed to the narration." }; } }
-    return { code, note: left ? "Some text overlaps or runs off the frame; check it before using." : "Not timed to the words; Redesign if it's out of step." };
+    if (next) {
+      const r2 = await tryRun(next, dur, data);
+      if (!r2.error) {
+        code = next;
+        const stillOff = /kit\.cue\s*\(/.test(code) ? (await beatProblems(code, g, cues, dur, data)).length : 1;
+        return { code, note: measuredText(r2.shots) ? "Fixed in part; check the text placement." : stillOff ? "Layout clean, but some beats don't land on their words; check the timing." : "Fixed: no overlaps, each beat lands on its words." };
+      }
+    }
+    return { code, note: left ? "Some text overlaps or runs off the frame; check it before using." : "Some beats don't land on their words; Redesign if it's out of step." };
   }
 
   // look at it and fix what's wrong, once
@@ -339,7 +384,7 @@ export async function designAll(graphics, opts) {
           opts.onStatus && opts.onStatus(`${s} (${n} of ${graphics.length}${done ? ` · ${done} done` : ""})`);
         } });
         g.code = r.code; g.designNote = r.note; delete g.designError;
-        anim(/check (the|it)|not timed|in part|before using/i.test(r.note || "") ? "warn" : "done", r.note);
+        anim(/check (the|it)|not timed|in part|before using|don't land/i.test(r.note || "") ? "warn" : "done", r.note);
       } catch (e) {
         if (opts.signal && opts.signal.aborted) throw e;
         g.designError = (e && e.message) || "Couldn't design this animation.";
