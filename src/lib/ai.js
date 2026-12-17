@@ -1190,7 +1190,8 @@ export function voPlanFor(mode, model) {
   if (mode === "lean") return { mode, script: HAIKU, writer: HAIKU, rest: HAIKU, lean: true };
   if (mode === "mixed") return { mode, script: SONNET, writer: SONNET, rest: HAIKU, lean: true };
   if (mode === "opus") return { mode, script: OPUS, writer: OPUS, rest: HAIKU, lean: true };
-  return { mode: "standard", script: model, writer: model, rest: model, lean: false };
+  // "standard" (every step on one model, about $5 a video) is no longer offered; it runs as Sonnet script
+  return { mode: "mixed", script: SONNET, writer: SONNET, rest: HAIKU, lean: true };
 }
 
 export async function streamAndParse({ system, messages, model, apiKey, maxTokens, maxSearches, onStatus, signal, stage = "Other" }) {

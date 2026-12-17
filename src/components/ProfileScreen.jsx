@@ -17,17 +17,39 @@ const ROLES = [
 ];
 const ROLE = Object.fromEntries(ROLES.map((r) => [r.id, r]));
 const ROLE_TONE = { admin: COLORS.orange, supervisor: COLORS.teal, editor: COLORS.violet, partner: "#7FA2FF", none: COLORS.textFaint };
-// Rough cost of one voice-over package with about a dozen animations.
+// Who writes a voice-over script, and roughly what a whole video costs.
 const VO_MODE_CHOICES = [
-  { id: "opus", label: "Opus script", price: "≈ $1.50", note: "Opus 5.5 researches and writes the script: the deepest analysis. Haiku 5.5 does the animations and the rest." },
-  { id: "mixed", label: "Sonnet script", price: "≈ $0.80", note: "Sonnet 5.5 researches and writes the script; Haiku 5.5 does the animations and the rest." },
-  { id: "lean", label: "Haiku everything", price: "≈ $0.30", note: "Haiku 5.5 does every step. Cheapest; the analysis will be thinner." },
-  { id: "standard", label: "Standard", price: "≈ $5–6", note: "The model above does every step, with an art-director check on each animation." },
+  { id: "opus", label: "Claude Opus 5.5", price: "≈ $1.50", note: "The deepest research and analysis" },
+  { id: "mixed", label: "Claude Sonnet 5.5", price: "≈ $0.80", note: "Strong analysis; the usual choice" },
+  { id: "lean", label: "Claude Haiku 5.5", price: "≈ $0.30", note: "Cheapest; thinner analysis" },
 ];
+// A titled set of choices, one row of cards.
+function ChoiceGroup({ title, hint, choices, value, onPick, testid }) {
+  return (
+    <div className="flex flex-col gap-2" data-testid={testid}>
+      <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">{title}</span>
+      {hint && <span style={{ color: COLORS.textMuted }} className="text-xs leading-snug">{hint}</span>}
+      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }} role="radiogroup">
+        {choices.map((m) => {
+          const on = value === m.id;
+          return (
+            <button key={m.id} type="button" role="radio" aria-checked={on} onClick={() => onPick(m.id)}
+              style={{ borderColor: on ? COLORS.teal : COLORS.border, backgroundColor: on ? COLORS.tealSoft : COLORS.bg }} className="rounded-xl border px-3 py-2.5 text-left flex flex-col gap-0.5">
+              <span style={{ color: on ? COLORS.teal : COLORS.textPrimary }} className="text-sm font-semibold">{m.label}</span>
+              <span style={{ color: COLORS.textMuted }} className="text-xs leading-snug">{m.note}</span>
+              {m.price && <span style={{ color: on ? COLORS.teal : COLORS.textPrimary }} className="text-xs font-semibold mt-0.5">{m.price} a video</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 const MODELS = [
-  { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "Best writing and judgement; slower and costs more" },
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5", note: "Best judgement; slower and costs most" },
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", note: "Strong and quicker; the usual choice" },
-  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "Fastest and cheapest; weaker scripts" },
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", note: "Fastest and cheapest; weaker results" },
 ];
 
 const field = { backgroundColor: COLORS.bg, borderColor: COLORS.border, color: COLORS.textPrimary };
@@ -473,7 +495,7 @@ function CreatedNote({ info, onDone }) {
 
 function StudioSection({ isAdmin, aiConfig, onSave }) {
   const cfg = aiConfig || {};
-  const start = { anthropicKey: cfg.anthropicKey || "", model: cfg.model || "claude-sonnet-5-5", adOptions: cfg.adOptions || "", voMode: cfg.voMode || "standard" };
+  const start = { anthropicKey: cfg.anthropicKey || "", model: cfg.model || "claude-sonnet-5-5", adOptions: cfg.adOptions || "", voMode: !cfg.voMode || cfg.voMode === "standard" ? "mixed" : cfg.voMode };
   const [v, setV] = useState(start);
   const [saved, setSaved] = useState(false);
   const known = MODELS.some((m) => m.id === v.model);
@@ -495,42 +517,15 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
         <Field label="Anthropic API key" hint="From console.anthropic.com → API keys. Give it a monthly spending limit there.">
           <Secret value={v.anthropicKey} onChange={(e) => setV({ ...v, anthropicKey: e.target.value.trim() })} placeholder="sk-ant-…" testid="studio-key" />
         </Field>
-        <div className="flex flex-col gap-2">
-          <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Model</span>
-          <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }} role="radiogroup">
-            {MODELS.map((m) => {
-              const on = !custom && v.model === m.id;
-              return (
-                <button key={m.id} type="button" role="radio" aria-checked={on} onClick={() => { setCustom(false); setV({ ...v, model: m.id }); }}
-                  style={{ borderColor: on ? COLORS.teal : COLORS.border, backgroundColor: on ? COLORS.tealSoft : COLORS.bg }} className="rounded-xl border px-3 py-2.5 text-left flex flex-col gap-0.5">
-                  <span style={{ color: on ? COLORS.teal : COLORS.textPrimary }} className="text-sm font-semibold">{m.label}</span>
-                  <span style={{ color: COLORS.textMuted }} className="text-xs leading-snug">{m.note}</span>
-                </button>
-              );
-            })}
-            <button type="button" role="radio" aria-checked={custom} onClick={() => setCustom(true)}
-              style={{ borderColor: custom ? COLORS.teal : COLORS.border, backgroundColor: custom ? COLORS.tealSoft : COLORS.bg }} className="rounded-xl border px-3 py-2.5 text-left flex flex-col gap-0.5">
-              <span style={{ color: custom ? COLORS.teal : COLORS.textPrimary }} className="text-sm font-semibold">Other</span>
-              <span style={{ color: COLORS.textMuted }} className="text-xs leading-snug">Type a model name</span>
-            </button>
-          </div>
+        <ChoiceGroup title="Voice-over videos: who writes the script" testid="vo-mode"
+          hint="The script is where the research and analysis happen, so it gets the strongest model you'll pay for. The animations, footage, titles and description are always made by Haiku 5.5, the cheapest model. Prices are per video, roughly; each package shows what it really cost."
+          choices={VO_MODE_CHOICES} value={v.voMode} onPick={(id) => setV({ ...v, voMode: id })} />
+        <ChoiceGroup title="Clip packages: model" testid="pkg-model"
+          hint="Used for every clip package (shorts and clips cut from a source), start to finish."
+          choices={MODELS} value={custom ? null : v.model} onPick={(id) => { setCustom(false); setV({ ...v, model: id }); }} />
+        <div className="flex flex-col gap-2 -mt-2">
+          {!custom && <button type="button" onClick={() => setCustom(true)} style={{ color: COLORS.textMuted }} className="self-start text-xs underline underline-offset-2">Use another model name</button>}
           {custom && <input value={v.model} onChange={(e) => setV({ ...v, model: e.target.value.trim() })} placeholder="e.g. claude-sonnet-5-5" spellCheck={false} style={field} className={`${inputCls} font-mono max-w-md`} />}
-        </div>
-        <div className="flex flex-col gap-2" data-testid="vo-mode">
-          <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Voice-over packages: cost</span>
-          <span style={{ color: COLORS.textMuted }} className="text-xs leading-snug">Which model does each part of a voice-over package. Generate the same task under two settings to compare; each package shows what it cost.</span>
-          <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }} role="radiogroup">
-            {VO_MODE_CHOICES.map((m) => {
-              const on = v.voMode === m.id;
-              return (
-                <button key={m.id} type="button" role="radio" aria-checked={on} onClick={() => setV({ ...v, voMode: m.id })}
-                  style={{ borderColor: on ? COLORS.teal : COLORS.border, backgroundColor: on ? COLORS.tealSoft : COLORS.bg }} className="rounded-xl border px-3 py-2.5 text-left flex flex-col gap-0.5">
-                  <span style={{ color: on ? COLORS.teal : COLORS.textPrimary }} className="text-sm font-semibold">{m.label} <span style={{ color: COLORS.textMuted }} className="font-mono text-xs font-normal">{m.price}</span></span>
-                  <span style={{ color: COLORS.textMuted }} className="text-xs leading-snug">{m.note}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
         <Field label="Ad-suitability options (optional)" hint="Your own self-certification categories, if they differ from YouTube's standard list. One per line.">
           <textarea value={v.adOptions} onChange={(e) => setV({ ...v, adOptions: e.target.value })} rows={4} style={field} className="w-full rounded-xl border px-3.5 py-3 text-sm outline-none leading-relaxed focus:ring-2 focus:ring-[rgba(45,212,196,0.35)]" />
