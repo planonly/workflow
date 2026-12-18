@@ -111,8 +111,24 @@ async function build(m, half) {
     const polys = geom.type === "Polygon" ? [geom.coordinates] : geom.type === "MultiPolygon" ? geom.coordinates : [];
     return polys.flatMap((poly) => poly.map((ring) => ring.map(([lo, la]) => proj(lo, la))));
   };
+  // every state (on a US map) or every country in view, as outlines: for styles that draw the land themselves
+  let land = [];
+  try {
+    const inUS = (lon, lat) => lon > -170 && lon < -60 && lat > 17 && lat < 72;
+    const usMap = !wide && (located.some((p) => inUS(p.lon, p.lat)) || regions.some((r) => r.f && r.f.properties && regions[0].d3 && inUS(...regions[0].d3.geoCentroid(r.main))));
+    const atlas = await loadAtlas(usMap ? "us" : "world");
+    const d3 = atlas.d3;
+    const vw = view.west, ve = view.east;
+    atlas.features.forEach((f) => {
+      const b = d3.geoBounds(f);
+      if (!usMap && (b[1][0] < vw - 5 || b[0][0] > ve + 5)) return;
+      const rings = ringsOf(f.geometry).map((ring) => { const out = []; let lx = 1e9, ly = 1e9; ring.forEach(([x, y]) => { x = Math.round(x); y = Math.round(y); if (x !== lx || y !== ly) { out.push([x, y]); lx = x; ly = y; } }); return out; })
+        .filter((ring) => ring.length > 2 && ring.some(([x, y]) => x > -400 && x < W + 400 && y > -400 && y < H + 400));
+      if (rings.length) land.push({ name: f.properties.name, rings });
+    });
+  } catch (e) { land = []; }
   return {
-    base, view, credit,
+    base, view, credit, land,
     places: places.map(({ bounds, ...p }) => (p.lat === null ? { ...p, x: null, y: null } : { ...p, ...xy(proj(p.lon, p.lat)) })),
     regions: regions.map((r) => ({ name: r.name, rings: ringsOf(r.f.geometry) })),
   };
@@ -171,7 +187,7 @@ export function describeGeo(geo) {
   const rg = geo.regions.map((r) => r.name).join(", ");
   return `\n\nMAP (real geography, ready in kit.geo; see MAPS in your instructions):
   The base map fills the frame${geo.credit ? " (OpenStreetMap, no labels)" : " (outline map)"}. Places at their true positions in frame pixels:
-${pl || "  (none)"}${rg ? `\n  Outlines available with kit.geo.region(ctx, name, …): ${rg}` : ""}`;
+${pl || "  (none)"}${rg ? `\n  Outlines available with kit.geo.region(ctx, name, …): ${rg}` : ""}${geo.land && geo.land.length ? `\n  All ${geo.land.length} ${geo.land.length > 40 && geo.land.some((l) => l.name === "Texas") ? "states" : "countries"} in view are in kit.geo.land (draw them all with kit.geo.drawLand), and any of them can be drawn by name with kit.geo.region.` : ""}`;
 }
 
 // The middle of a country or US state, when a place is one by name.

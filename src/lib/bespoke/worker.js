@@ -363,7 +363,7 @@ function makeCue(cues) {
 // kit.geo: the real map the app prepared for this animation (see geo.js).
 // Everything is in frame pixels; the base image fills the frame.
 function makeGeo(g) {
-  const none = { ready: false, places: [], regions: [], base() {}, place: () => null, project: () => [W / 2, H / 2], region() {}, zoom() {}, credit: "" };
+  const none = { ready: false, places: [], regions: [], land: [], base() {}, drawLand() {}, place: () => null, project: () => [W / 2, H / 2], region() {}, zoom() {}, credit: "" };
   if (!g || !g.view) return none;
   const my = (lat) => Math.log(Math.tan(Math.PI / 4 + (Math.max(-85, Math.min(85, lat)) * Math.PI) / 360));
   const y0 = my(g.view.north), y1 = my(g.view.south);
@@ -385,7 +385,8 @@ function makeGeo(g) {
     },
     // a real outline (a state or a country), filled and/or stroked; progress draws the stroke on
     region(ctx, name, o = {}) {
-      const r = (g.regions || []).find((x) => x.name.toLowerCase() === String(name || "").toLowerCase()) || (g.regions || [])[0];
+      const nm = String(name || "").toLowerCase();
+      const r = (g.regions || []).find((x) => x.name.toLowerCase() === nm) || (g.land || []).find((x) => x.name.toLowerCase() === nm) || (g.regions || [])[0];
       if (!r) return;
       ctx.save();
       ctx.beginPath();
@@ -397,6 +398,19 @@ function makeGeo(g) {
         if (p < 1) { const len = 6000; ctx.setLineDash([len * p, len]); }
         ctx.stroke();
       }
+      ctx.restore();
+    },
+    // every state or country in view: each one filled and outlined; skip names to draw them yourself
+    land: (g.land || []).map((l) => l.name),
+    drawLand(ctx, o = {}) {
+      const skip = new Set((o.except || []).map((n) => String(n).toLowerCase()));
+      ctx.save(); ctx.lineJoin = "round";
+      (g.land || []).forEach((l) => {
+        if (skip.has(l.name.toLowerCase())) return;
+        ctx.beginPath(); l.rings.forEach((ring) => ring.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))));
+        if (o.fill !== false) { ctx.fillStyle = o.fill || "#1a1a1a"; ctx.fill("evenodd"); }
+        if (o.stroke !== false) { ctx.strokeStyle = o.stroke || "rgba(255,255,255,0.35)"; ctx.lineWidth = o.width || 1.5; ctx.stroke(); }
+      });
       ctx.restore();
     },
     // push in on a point: call inside ctx.save()/restore(), then draw the map and what sits on it

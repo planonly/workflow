@@ -19,7 +19,8 @@ const KIT_DOC = `WHAT YOU HAVE
     kit.geo.ready (true when there is a map), kit.geo.base(ctx, { alpha }) draws the real map image filling the frame (OpenStreetMap, no labels; credit added automatically)
     kit.geo.places → [{ name, x, y }] at their true positions; kit.geo.place(name) → one of them
     kit.geo.project(lon, lat) → [x, y] for a coordinate given in the FACTS
-    kit.geo.region(ctx, name, { fill, fillAlpha, stroke, width, progress }) draws a real state or country outline
+    kit.geo.region(ctx, name, { fill, fillAlpha, stroke, width, progress }) draws a real state or country outline (any name in kit.geo.land too)
+    kit.geo.land → the names of every state (US map) or country in view; kit.geo.drawLand(ctx, { fill, stroke, width, except: [names] }) draws them all, so the land can be your own colours instead of the base image
     kit.geo.zoom(ctx, x, y, scale) pushes in on a point (inside ctx.save()/restore(); draw the base map and what sits on it after it)
   kit.finish(ctx, t, { source, vignette: 0, grain: 0, light }) — the source line and the channel's small mark in the bottom-right; call it LAST in every frame, exactly as given under SOURCE LINE ON SCREEN, adding light: true when your background there is light (they are then drawn in dark ink)
   OffscreenCanvas is available: make textures (grain, paper, halftone) and pre-drawn objects ONCE at the top, then drawImage them each frame`;
