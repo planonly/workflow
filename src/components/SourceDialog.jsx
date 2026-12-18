@@ -17,7 +17,7 @@ export default function SourceDialog({ initial, adding, onCancel, onConfirm }) {
       const info = await lookUpVideo(link).catch(() => null);
       if (!live) return;
       setLooking(false);
-      if (info) { setOutlet((o) => o.trim() || info.outlet); setName((n) => (n.trim() && n !== initial.name ? n : info.title)); }
+      if (info) { setOutlet((o) => o.trim() || info.outlet); setName((n) => n.trim() || info.title); }
     }, 400);
     return () => { live = false; clearTimeout(t); };
   }, [link]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -30,6 +30,16 @@ export default function SourceDialog({ initial, adding, onCancel, onConfirm }) {
           <h2 className="text-lg font-bold">{adding ? "Add a source: where is it from?" : "Where is this transcript from?"}</h2>
           <p style={{ color: "#8A92A0" }} className="text-xs mt-1 break-all">{initial.fileName} · {String(initial.text || "").split(/\s+/).filter(Boolean).length.toLocaleString("en-US")} words{hasTimecodes(initial.text) ? " · timecodes found" : ""}</p>
         </div>
+        {Array.isArray(initial.links) && initial.links.length > 0 && (
+          <label className="flex flex-col gap-1">
+            <span className="text-[13px] font-semibold">Which of the task's videos is it?</span>
+            <select value={(initial.links.find((l) => l.url === link) || {}).url || ""} onChange={(e) => { const l = initial.links.find((x) => x.url === e.target.value); if (l) { setLink(l.url); setName(l.label || name); } }}
+              style={field} className="px-3 min-h-[42px] text-sm outline-none" data-testid="source-pick-link">
+              <option value="">Not one of them</option>
+              {initial.links.map((l) => <option key={l.url} value={l.url}>{l.label || l.url}</option>)}
+            </select>
+          </label>
+        )}
         <label className="flex flex-col gap-1">
           <span className="text-[13px] font-semibold">Outlet</span>
           <input autoFocus value={outlet} onChange={(e) => setOutlet(e.target.value)} placeholder="e.g. CNN" style={field} className="px-3 min-h-[42px] text-sm outline-none" data-testid="source-outlet" />

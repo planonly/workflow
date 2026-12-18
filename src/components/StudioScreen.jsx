@@ -536,19 +536,34 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   // Every transcript file is added with where it's from: the outlet, a name,
   // and the video's link if there is one. Several sources live in one text,
   // each under its own header (see lib/sources.js).
-  const [pendingSource, setPendingSource] = useState(null); // { mode, fileName, text, outlet, name, link }
+  const [pendingSource, setPendingSource] = useState(null);
+  const addSourceRef = useRef(null); // { mode, fileName, text, outlet, name, link }
   const taskOutlet = (taskContext && taskContext.event && taskContext.event.organization) || "";
   const taskLink = (taskContext && taskContext.links && taskContext.links[0] && taskContext.links[0].url) || "";
+  // Which of the task's links a transcript file belongs to, by its file name:
+  // "CNN_2.txt" goes with the link labelled "cnn_2".
+  const taskLinks = (taskContext && taskContext.links) || [];
+  const linkForFile = (name) => {
+    const n = String(name || "").toLowerCase().replace(/\.(txt|srt|vtt)$/, "").replace(/[^a-z0-9]+/g, " ").trim();
+    const ok = taskLinks.filter((l) => l && l.label && l.url);
+    return ok.find((l) => l.label.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === n)
+      || ok.find((l) => { const lab = l.label.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); return lab && (` ${n} `).includes(` ${lab} `); })
+      || null;
+  };
+  const sourceFromFile = (fileName, text, base = {}) => {
+    const l = linkForFile(fileName);
+    return { fileName, text, outlet: base.outlet != null ? base.outlet : taskOutlet, name: l ? l.label : nameFromFile(fileName), link: l ? l.url : (base.link || "") };
+  };
   const loadFile = async (file, mode = "replace") => {
     if (!file) return;
     const text = cleanTranscript(await file.text());
-    const first = mode === "replace" || !transcript.trim();
-    setPendingSource({
-      mode: first ? "replace" : "add", fileName: file.name, text,
-      outlet: first ? taskOutlet : "",
-      name: first ? ((taskContext && taskContext.title) || nameFromFile(file.name)) : nameFromFile(file.name),
-      link: first ? taskLink : "",
-    });
+    // the first transcript (or a replacement) just loads, as always
+    if (mode === "replace" || !transcript.trim()) {
+      setTranscript(text); setFileName(file.name); setTranscriptTaskId(taskId || "");
+      return;
+    }
+    // another source for the same video: say where it's from (pre-filled from the task's links)
+    setPendingSource({ mode: "add", ...sourceFromFile(file.name, text, { outlet: taskOutlet }), links: taskLinks.filter((l) => l && l.url) });
   };
   const sourcesNow = useMemo(() => parseSources(transcript), [transcript]);
   // A task that came with transcripts: load them when it's picked, unless a
@@ -570,7 +585,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     let list = [];
     if (p.mode === "add" && transcript.trim()) {
       list = sourcesNow.length ? sourcesNow.slice()
-        : [{ outlet: taskOutlet || "Source A", name: (taskContext && taskContext.title) || nameFromFile(fileName) || "Transcript", link: taskLink, text: transcript }];
+        : [(() => { const f = sourceFromFile(fileName, transcript, { outlet: taskOutlet || "Source A", link: taskLink }); return { outlet: f.outlet, name: f.name || (taskContext && taskContext.title) || "Transcript", link: f.link, text: transcript }; })()];
     }
     list.push({ outlet, name, link, text: p.text });
     setTranscript(composeSources(list));
@@ -2439,6 +2454,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   )}
                 </div>
 
+                <input ref={addSourceRef} data-testid="ws-add-source-input" type="file" accept=".txt,.srt,.vtt,text/plain" className="hidden" disabled={busy} onChange={(e) => { loadFile(e.target.files && e.target.files[0], "add"); e.target.value = ""; }} />
                 {sourcesNow.length > 0 ? (
                   <div style={{ ...wsCard }} className="flex flex-col gap-2.5 p-4" data-testid="ws-step-transcript"
                     onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
@@ -2482,6 +2498,12 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                     <>
                       <p className="text-[15px] font-semibold leading-snug">{wordCount.toLocaleString("en-US")} words{hasTimecodes(transcript) ? " · timecodes found" : " · no timecodes"}</p>
                       <p style={{ color: WS.muted }} className="text-xs leading-relaxed">{fileName ? `${fileName} · ` : ""}Click or drop a file to replace it.</p>
+                      {isVoTask && (
+                        <span role="button" tabIndex={0} data-testid="ws-add-source" style={{ color: COLORS.teal }} className="self-start text-xs font-semibold underline underline-offset-2"
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); addSourceRef.current && addSourceRef.current.click(); }}>
+                          + Add another source video's transcript
+                        </span>
+                      )}
                       {transcriptMismatch && (
                         <p style={{ color: COLORS.orange }} className="text-xs leading-relaxed" data-testid="ws-transcript-mismatch">
                           This transcript was loaded while a different task was selected. Replace it if it belongs to that one.
