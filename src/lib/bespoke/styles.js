@@ -148,7 +148,9 @@ export const STYLES = [
   The feel: a magazine-cover conceptual illustration that moves: one felt-textured green ground seen from high above, tiny people with soft shadows, one big symbolic object or event, one orange accent, a lot of empty space. The metaphor carries the whole point; the words only name it.
   - Ground: one soft felt green (#6ea36b), mottled with lighter and darker patches and covered in fine short fibres in every direction. Made once as a sprite, larger than the frame so it can move.
   - The metaphor, built into the ground: a chasm or trench that opens (two plates of felt pulling apart over dark depth, #173d27, with one visible wall in darker green, #2f6b40, striated with short vertical streaks); a giant gear or wheel cut into the ground with a smaller orange one turning inside; a hole, a ramp, a maze of trenches, a wall, a podium, a long table, a huge chair; a giant object entering from the edge of the frame (a hand pointing, a pen, a gavel) drawn as simple flat shapes with a soft shadow.
-  - People: small (about 60 to 90 px tall), seen from a high three-quarter view: dark trousers, a plain shirt (off-white, pale blue, slate, teal, brick red), a skin-tone head with dark hair on top, a soft shadow cast down and to the right. In groups, scattered naturally, or in a line or a circle when the idea needs it. They walk (legs swing), turn, gather, drift apart. Never faces or detail.
+  - People: small (about 90 to 120 px tall), seen from a high three-quarter view: shoes, dark trousers or a dress, a plain shirt (off-white, pale blue, slate, teal, brick red) with arms that swing, a collar, a neck, a skin-tone head with dark hair, a shaded side, a long soft shadow down and to the right. In groups, scattered naturally, seated on chairs, in a line or a circle when the idea needs it. They walk, turn, gather, drift apart. Never faces.
+  - Props make the scene: the idea is staged with real things, painted in grainy orange with a shaded edge and a soft shadow: a long table with chairs, chairs in a circle, a podium, music stands, a ladder, a door, a ballot box. The props that matter move with the story (a table split in two, a chair tipping into the gap, an empty seat).
+  - TEXTURE IS THE LOOK: coarse grain over the WHOLE frame, people and props included (a speck pattern filled over everything at the end of each frame), painterly dabs in the ground, light falling across it (brighter top-left, darker bottom-right), grain on the walls of anything cut into the ground. A smooth, clean frame is wrong for this style.
   - One orange (#e5603a) thing per frame: the figure, dot or object the eye must go to. Everything else stays green, white, slate and dark.
   - Depth and light: things that are cut into the ground have a lit rim (a thin pale green line) and a shaded wall; shadows are soft and short; the camera drifts down slowly (a scale from about 1.07 to 1) over the whole animation.
   - Type: a white heading in Figtree 600 (about 90 px) in a corner; a small white serif caption under it (FP Serif, about 30 px), one line; numbers big in white Figtree with a small serif label under. Few words: the picture says it.
@@ -157,27 +159,60 @@ export const STYLES = [
 
   THE RECIPE (copy and adapt):
   \`\`\`js
-  const rnd = kit.rand(23), FELT = "#6ea36b", DEEP = "#173d27", WALL = "#2f6b40", ORANGE = "#e5603a";
+  const rnd = kit.rand(23), FELT = "#6ea36b", DEEP = "#173d27", WALL = "#2f6b40", ORANGE = "#e5603a", W = kit.W, H = kit.H;
   const off = (w, h, fn) => { const c = new OffscreenCanvas(w, h); fn(c.getContext("2d")); return c; };
   const felt = off(2320, 1280, (g) => {
-    g.fillStyle = FELT; g.fillRect(0, 0, 2320, 1280);
-    for (let i = 0; i < 160; i++) { const x = rnd() * 2320, y = rnd() * 1280, r = 80 + rnd() * 300, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, rnd() < 0.5 ? "rgba(40,80,45,0.10)" : "rgba(190,220,160,0.10)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
-    for (let i = 0; i < 70000; i++) { const x = rnd() * 2320, y = rnd() * 1280, a = rnd() * Math.PI, l = 1 + rnd() * 3.5; g.strokeStyle = rnd() < 0.5 ? \`rgba(200,230,170,\${0.08 + rnd() * 0.15})\` : \`rgba(30,70,40,\${0.08 + rnd() * 0.15})\`; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+    const w = 2320, h = 1280; g.fillStyle = FELT; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 160; i++) { const x = rnd() * w, y = rnd() * h, r = 80 + rnd() * 300, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, rnd() < 0.5 ? "rgba(40,80,45,0.10)" : "rgba(190,220,160,0.10)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+    // painterly dabs: soft-edged strokes of slightly different greens
+    for (let i = 0; i < 2600; i++) { const x = rnd() * w, y = rnd() * h, r = 10 + rnd() * 40; g.fillStyle = \`rgba(\${rnd() < 0.5 ? "95,150,90" : "130,180,115"},\${0.05 + rnd() * 0.07})\`; g.beginPath(); g.ellipse(x, y, r * 1.6, r * 0.6, rnd() * Math.PI, 0, Math.PI * 2); g.fill(); }
+    // fibres, stronger
+    for (let i = 0; i < 110000; i++) { const x = rnd() * w, y = rnd() * h, a = rnd() * Math.PI, l = 1.5 + rnd() * 4.5; g.strokeStyle = rnd() < 0.5 ? \`rgba(205,235,175,\${0.12 + rnd() * 0.22})\` : \`rgba(25,65,35,\${0.12 + rnd() * 0.22})\`; g.lineWidth = rnd() < 0.8 ? 1 : 1.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+    // light across the ground: brighter top-left, darker bottom-right
+    const lg = g.createLinearGradient(0, 0, w, h); lg.addColorStop(0, "rgba(230,250,200,0.16)"); lg.addColorStop(0.55, "rgba(0,0,0,0)"); lg.addColorStop(1, "rgba(10,40,20,0.22)"); g.fillStyle = lg; g.fillRect(0, 0, w, h);
   });
+  // grain over the whole picture, people and props included: coarse light and dark specks
+  const grainAll = off(512, 512, (g) => { for (let i = 0; i < 30000; i++) { const s = rnd() < 0.85 ? 1.5 : 2.5; g.fillStyle = rnd() < 0.5 ? \`rgba(255,255,235,\${0.06 + rnd() * 0.12})\` : \`rgba(10,30,15,\${0.08 + rnd() * 0.16})\`; g.fillRect(rnd() * 512, rnd() * 512, s, s); } });
+  const paint = off(256, 256, (g) => { g.fillStyle = "#e5603a"; g.fillRect(0, 0, 256, 256); for (let i = 0; i < 7000; i++) { g.fillStyle = rnd() < 0.5 ? \`rgba(255,200,160,\${0.1 + rnd() * 0.2})\` : \`rgba(120,30,10,\${0.1 + rnd() * 0.22})\`; g.fillRect(rnd() * 256, rnd() * 256, 1.5, 1.5); } });
   // a wall of cut earth: striated
   const wallTex = off(256, 256, (g) => { g.fillStyle = WALL; g.fillRect(0, 0, 256, 256); for (let i = 0; i < 2600; i++) { const x = rnd() * 256, y = rnd() * 256; g.strokeStyle = rnd() < 0.5 ? \`rgba(120,170,110,\${0.1 + rnd() * 0.2})\` : \`rgba(10,35,20,\${0.1 + rnd() * 0.25})\`; g.lineWidth = 1 + rnd(); g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * 2, y + 6 + rnd() * 20); g.stroke(); } });
-  // a plate of ground: clip to its outline (a Path2D), then ctx.drawImage(felt, -200 + shift, -100) so the texture moves with it
-  function person(ctx, x, y, shirt, s = 1, step = 0, face = 1) {
-    ctx.save(); ctx.translate(x, y); ctx.scale(s * face, s);
-    ctx.fillStyle = "rgba(15,40,20,0.28)"; ctx.beginPath(); ctx.ellipse(14, 4, 22, 7, 0.35, 0, Math.PI * 2); ctx.fill();
-    const sw = Math.sin(step) * 3;
-    ctx.fillStyle = "#26303a"; ctx.beginPath(); ctx.roundRect(-7 + sw * 0.3, -22, 6, 24, 3); ctx.fill(); ctx.beginPath(); ctx.roundRect(1 - sw * 0.3, -22, 6, 24, 3); ctx.fill();
-    ctx.fillStyle = shirt; ctx.beginPath(); ctx.roundRect(-9, -50, 18, 31, 7); ctx.fill();
-    ctx.fillStyle = "rgba(0,0,0,0.12)"; ctx.fillRect(3, -48, 6, 28);
-    ctx.fillStyle = "#e1b48d"; ctx.beginPath(); ctx.arc(0, -58, 7.5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#2b211b"; ctx.beginPath(); ctx.arc(0, -60, 7.8, Math.PI * 1.05, Math.PI * 2.0); ctx.fill();
+  // a plate of ground: clip to its outline (a Path2D), then ctx.drawImage(felt, -200 + shift, -100); props standing on it are drawn inside the same clip and shift
+  // an orange chair seen from above (pat = ctx.createPattern(paint, "repeat")); side -1 = its back away from a table above it
+  function chair(ctx, x, y, side, pat) {
+    ctx.save(); ctx.translate(x, y);
+    ctx.fillStyle = "rgba(10,35,18,0.3)"; ctx.beginPath(); ctx.ellipse(10, 12, 26, 9, 0.3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = pat; ctx.beginPath(); ctx.roundRect(-17, -14, 34, 30, 5); ctx.fill();
+    ctx.fillStyle = "rgba(120,30,10,0.35)"; ctx.fillRect(-17, 10, 34, 6);
+    // the back, on the side away from the table
+    const by = side < 0 ? -22 : 14; ctx.fillStyle = pat; ctx.beginPath(); ctx.roundRect(-18, by, 36, 10, 4); ctx.fill(); ctx.fillStyle = "rgba(120,30,10,0.45)"; ctx.fillRect(-18, by + 6, 36, 4);
     ctx.restore();
   }
+  // a person: shoes, legs or a dress, shirt, arms that swing, a collar, neck, head and hair, a long soft shadow
+  function person(ctx, x, y, shirt, s = 1, step = 0, face = 1, dress = false) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(s * face, s);
+    // a long soft shadow, down and to the right
+    const sg = ctx.createLinearGradient(0, 0, 60, 18); sg.addColorStop(0, "rgba(10,35,18,0.38)"); sg.addColorStop(1, "rgba(10,35,18,0)"); ctx.fillStyle = sg; ctx.beginPath(); ctx.ellipse(28, 7, 36, 8, 0.32, 0, Math.PI * 2); ctx.fill();
+    const sw = Math.sin(step) * 3.2;
+    // shoes and legs (a lit side and a shaded side)
+    ctx.fillStyle = "#14171c"; ctx.beginPath(); ctx.ellipse(-4 + sw * 0.35, 1, 4.5, 2.6, 0, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.ellipse(5 - sw * 0.35, 1, 4.5, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+    if (dress) { ctx.fillStyle = "#26303a"; ctx.fillRect(-5 + sw * 0.3, -14, 3.5, 15); ctx.fillRect(2.5 - sw * 0.3, -14, 3.5, 15);
+      ctx.fillStyle = shirt; ctx.beginPath(); ctx.moveTo(-8, -46); ctx.lineTo(8, -46); ctx.lineTo(12, -12); ctx.lineTo(-12, -12); ctx.closePath(); ctx.fill(); }
+    else { ctx.fillStyle = "#2a3441"; ctx.beginPath(); ctx.roundRect(-7 + sw * 0.3, -24, 6.5, 25, 2.5); ctx.fill(); ctx.fillStyle = "#1e2630"; ctx.beginPath(); ctx.roundRect(0.5 - sw * 0.3, -24, 6.5, 25, 2.5); ctx.fill();
+      ctx.fillStyle = shirt; ctx.beginPath(); ctx.roundRect(-9.5, -50, 19, 29, 6); ctx.fill(); }
+    // arms hanging, swinging a little
+    ctx.strokeStyle = shirt; ctx.lineWidth = 5; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(-9, -46); ctx.lineTo(-11 - sw * 0.4, -26); ctx.moveTo(9, -46); ctx.lineTo(11 + sw * 0.4, -26); ctx.stroke();
+    ctx.fillStyle = "#e1b48d"; ctx.beginPath(); ctx.arc(-11 - sw * 0.4, -24, 2.6, 0, Math.PI * 2); ctx.arc(11 + sw * 0.4, -24, 2.6, 0, Math.PI * 2); ctx.fill();
+    // shade on the right side of the body, a collar
+    ctx.fillStyle = "rgba(0,0,0,0.14)"; ctx.fillRect(2, -49, 7, dress ? 36 : 27);
+    ctx.fillStyle = "rgba(255,255,255,0.35)"; ctx.beginPath(); ctx.moveTo(-4, -50); ctx.lineTo(0, -45); ctx.lineTo(4, -50); ctx.closePath(); ctx.fill();
+    // neck, head, hair
+    ctx.fillStyle = "#d9a882"; ctx.fillRect(-2.5, -54, 5, 5);
+    ctx.fillStyle = "#e1b48d"; ctx.beginPath(); ctx.arc(0, -60, 7.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(0,0,0,0.12)"; ctx.beginPath(); ctx.arc(2, -59, 6, -0.6, 1.6); ctx.fill();
+    ctx.fillStyle = "#2b211b"; ctx.beginPath(); ctx.arc(0, -62, 8, Math.PI * 1.0, Math.PI * 2.05); ctx.fill(); if (dress) { ctx.beginPath(); ctx.ellipse(-6, -56, 3.5, 7, 0.2, 0, Math.PI * 2); ctx.ellipse(6, -56, 3.5, 7, -0.2, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
+  }
+  // LAST in every frame, over everything (people and props too): ctx.fillStyle = ctx.createPattern(grainAll, "repeat"); ctx.fillRect(0, 0, W, H);
   \`\`\``,
   },
 ];
