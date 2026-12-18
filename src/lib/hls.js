@@ -361,7 +361,9 @@ export function describeClip(clip) {
   return clip.start ? `from ${clip.start}` : `until ${clip.end}`;
 }
 
-export function ytDlpCommand(url, name, isStream, clip) {
+const labelPart = (label) => { const l = String(label || "").trim().replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "").slice(0, 30); return l ? `${l}_` : ""; };
+
+export function ytDlpCommand(url, name, isStream, clip, label = "") {
   const hasClip = !!(clip && (clip.start || clip.end));
   // keep the end of the name (a link's label like "cnn_2") when shortening
   const full = (name || "video").replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "");
@@ -402,7 +404,10 @@ export function ytDlpCommand(url, name, isStream, clip) {
     ...(isYouTube(url)
       ? []
       : ["--exec", `"after_move:ffmpeg -nostdin -y -v error -i {} -c:v copy -c:a aac -b:a 192k -ar 48000 -movflags +faststart {}.fix.mp4 && mv {}.fix.mp4 {}"`]),
-    "-o", `"${safe}.%(ext)s"`,
+    // named after the video's own title, led by the label given to the link
+    // ("cnn_1_House votes to override…"); without a label, just the title
+    // (a stream from elsewhere often has no real title, so it keeps the task's)
+    "-o", isYouTube(url) ? `"${labelPart(label)}%(title).90s.%(ext)s"` : `"${labelPart(label)}${label ? safe.replace(new RegExp(`_?${labelPart(label).slice(0, -1)}$`), "") : safe}.%(ext)s"`,
     `"${(url || "").trim()}"`,
   ].join(" ");
 }

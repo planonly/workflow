@@ -1923,7 +1923,8 @@ function VideoDownload({ link, taskTitle, onStarted, onFinished }) {
   const manualInputRef = useRef(null);
   const abortRef = useRef(null);
 
-  const full = (taskTitle || link.label || "video").replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "");
+  // a stream has no title to read, so: the link's label first, then the task's title
+  const full = [link.label, taskTitle && taskTitle !== link.label ? taskTitle.replace(` ${link.label}`, "") : ""].filter(Boolean).join(" ").replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "") || "video";
   const safeName = full.length > 70 ? `${full.slice(0, 55)}_${full.slice(-14)}`.replace(/_+/g, "_") : full;
 
   const start = async () => {
@@ -1955,7 +1956,7 @@ function VideoDownload({ link, taskTitle, onStarted, onFinished }) {
   };
 
   const copyFallback = async () => {
-    const command = ytDlpCommand(link.url, taskTitle || link.label, link.isStream, { start: link.start, end: link.end });
+    const command = ytDlpCommand(link.url, taskTitle || link.label, link.isStream, { start: link.start, end: link.end }, link.label);
     try {
       await navigator.clipboard.writeText(command);
       setFallbackCopied(true);
@@ -2073,7 +2074,7 @@ function YouTubeDownload({ link, taskTitle, onStarted }) {
   const manualInputRef = useRef(null);
 
   const copy = async () => {
-    const command = ytDlpCommand(link.url, taskTitle || link.label, link.isStream, { start: link.start, end: link.end });
+    const command = ytDlpCommand(link.url, taskTitle || link.label, link.isStream, { start: link.start, end: link.end }, link.label);
     if (onStarted) onStarted();
     try {
       await navigator.clipboard.writeText(command);
