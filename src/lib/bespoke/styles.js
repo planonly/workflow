@@ -97,6 +97,49 @@ export const STYLES = [
   // film weave, at the top of draw(): const f = Math.floor(t * 24), fr = kit.rand(f + 1); ctx.save(); ctx.translate((fr() - 0.5) * 2.4, (fr() - 0.5) * 2.4); ctx.drawImage(paper, -20, -20); … ctx.restore();
   \`\`\``,
   },
+  {
+    id: "blueprint",
+    name: "Blueprint paper",
+    suits: "Processes, steps and lists (how a bill becomes law, how a case moves through the courts), breakdowns of time or money, a profile of a person or group in numbers, a document, letter, post or message shown on screen. Friendly and clear; less for grave or violent stories.",
+    look: `BLUEPRINT PAPER
+  The feel: a bright YouTube explainer on textured sky-blue watercolour paper with a white grid, with paper cut-outs, pixel-art badges and pink pill labels: clear, friendly, made by hand.
+  - Page: sky blue (#7cc3e7), mottled with soft lighter and darker patches, with a cold-press paper texture (thousands of tiny short strokes, light and dark, at one angle) and thin white grid lines (about 2 px, 45% white, every 112 px, very slightly uneven). Made once as a sprite.
+  - Paper cut-outs: cream cards (#eeece6) with rounded corners, fine grain, a light top-left sheen and a soft blue-black drop shadow (shadowBlur 30 to 40, offset down about 16 px), often tilted a few degrees: a document, a letter or email card (a dark header bar, lines of text, a pink button), a profile card, a phone. Cut-paper shapes: soft white clouds with a shaded underside; a circular hole cut into the page with an inner shadow, the text inside it.
+  - Pixel-art badges: yellow (#f2df3a) discs built from square cells (about 13 px), revealed cell by cell in random order, each with a navy (#1b1d33) silhouette icon inside; pixel-art number badges and pixel shapes (a magnifier, a heart) for accents.
+  - Pink pills: hot pink (#e8436a) rounded labels with white text, with a small dark shadow; numbers in pills in an italic serif. A yellow pill with navy italic serif for a side note ("24 yrs old", "Sundays excepted").
+  - Type: big numbers in heavy italic sans (Figtree 700 italic, navy, like "$1M" or "3.1M" with a small caps label under: "FOLLOWERS"); accents in a pink or white italic serif (FP Serif italic, "15 mins", "10 days"); plain labels in Figtree 600 white on pink.
+  - Connectors: thin white lines (2 to 3 px) with right-angle elbows or straight diagonals, from a card to the items it leads to, ending in a small dot; drawn on.
+  - Charts: a donut in paper textures (cream and greys, one white slice), with clock-like numbers round the inside in white and a big yellow number in the middle; slices labelled with pink pills on elbow connectors. Step lists: "STEP" in heavy white sans, a pixel number badge, and the step's text in white italic serif coming into focus from a blur (draw it several times offset, then once sharp).
+  - Motion: cards drop on with a spring and settle their tilt; pixels arrive cell by cell; icons and pills pop in with a spring; labels slide out of what they label; lines draw on; text writes on left to right (a widening clip).
+  - Source line and mark: the default (light on the blue page).
+
+  THE RECIPE (copy and adapt):
+  \`\`\`js
+  const rnd = kit.rand(17), NAVY = "#1b1d33", PINK = "#e8436a", YEL = "#f2df3a", CREAM = "#eeece6", SKY = "#7cc3e7";
+  const off = (w, h, fn) => { const c = new OffscreenCanvas(w, h); fn(c.getContext("2d")); return c; };
+  const bg = off(1920, 1080, (g) => {
+    g.fillStyle = SKY; g.fillRect(0, 0, 1920, 1080);
+    for (let i = 0; i < 140; i++) { const x = rnd() * 1920, y = rnd() * 1080, r = 120 + rnd() * 380, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, rnd() < 0.55 ? "rgba(30,110,170,0.06)" : "rgba(255,255,255,0.09)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+    for (let i = 0; i < 26000; i++) { const x = rnd() * 1920, y = rnd() * 1080, a = -0.6 + (rnd() - 0.5) * 0.6, l = 2 + rnd() * 5; g.strokeStyle = rnd() < 0.5 ? \`rgba(255,255,255,\${0.05 + rnd() * 0.12})\` : \`rgba(10,60,100,\${0.05 + rnd() * 0.12})\`; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+    g.strokeStyle = "rgba(255,255,255,0.42)"; g.lineWidth = 2;
+    for (let x = 48; x < 1920; x += 112) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + (rnd() - 0.5) * 3, 1080); g.stroke(); }
+    for (let y = 36; y < 1080; y += 112) { g.beginPath(); g.moveTo(0, y); g.lineTo(1920, y + (rnd() - 0.5) * 3); g.stroke(); }
+  });
+  const grain = off(256, 256, (g) => { for (let i = 0; i < 9000; i++) { g.fillStyle = rnd() < 0.5 ? "rgba(255,255,255,0.35)" : "rgba(60,50,40,0.18)"; g.fillRect(rnd() * 256, rnd() * 256, 1, 1); } });
+  // a paper card: cream, grain, sheen; draw it with ctx.shadowColor = "rgba(10,40,80,0.38)"; ctx.shadowBlur = 34; ctx.shadowOffsetY = 18
+  const card = (w, h) => off(w, h, (g) => { g.fillStyle = CREAM; g.beginPath(); g.roundRect(0, 0, w, h, 18); g.fill(); g.save(); g.clip(); g.fillStyle = g.createPattern(grain, "repeat"); g.fillRect(0, 0, w, h); const sh = g.createLinearGradient(0, 0, w, h); sh.addColorStop(0, "rgba(255,255,255,0.35)"); sh.addColorStop(1, "rgba(80,70,60,0.12)"); g.fillStyle = sh; g.fillRect(0, 0, w, h); g.restore(); });
+  // a pixel badge: square cells inside a circle, revealed in a random order
+  const CELL = 13, R = 112, cells = []; for (let y = -R; y <= R; y += CELL) for (let x = -R; x <= R; x += CELL) if (Math.hypot(x + CELL / 2, y + CELL / 2) <= R) cells.push([x, y, rnd()]);
+  const order = cells.sort((a, b) => a[2] - b[2]);
+  // each frame: const n = Math.floor(order.length * progress); fill a shadow copy offset (5, 7) in rgba(20,50,90,0.22), then the cells in YEL
+  function pill(ctx, text, x, y, size, bg, fg, font) {
+    ctx.save(); ctx.font = font || \`600 \${size}px 'FP Figtree'\`; const w = ctx.measureText(text).width + size * 1.1, h = size * 1.45;
+    ctx.fillStyle = "rgba(20,40,80,0.25)"; ctx.beginPath(); ctx.roundRect(x - w / 2 + 3, y - h / 2 + 5, w, h, h / 2); ctx.fill();
+    ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fill();
+    ctx.fillStyle = fg; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(text, x, y + 1); ctx.restore();
+  }
+  \`\`\``,
+  },
 ];
 
 export const styleById = (id) => STYLES.find((s) => s.id === id) || null;
