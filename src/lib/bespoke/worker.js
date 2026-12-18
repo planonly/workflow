@@ -113,20 +113,23 @@ function makeKit() {
       ctx.restore();
     },
     // the Founding Press quill, bottom-right, as on every animation
-    mark(ctx) {
+    mark(ctx, light) {
       if (!logo) return;
       const h = 76, w = (logo.width / logo.height) * h;
-      ctx.save(); ctx.globalAlpha = 0.85; ctx.drawImage(logo, W - 96 - w, H - 64 - h, w, h); ctx.restore();
+      // on a light background the mark is drawn in dark ink
+      let img = logo;
+      if (light) { if (!darkLogo) { darkLogo = new OffscreenCanvas(logo.width, logo.height); const g = darkLogo.getContext("2d"); g.drawImage(logo, 0, 0); g.globalCompositeOperation = "source-in"; g.fillStyle = "#1b1d2e"; g.fillRect(0, 0, logo.width, logo.height); } img = darkLogo; }
+      ctx.save(); ctx.globalAlpha = light ? 0.7 : 0.85; ctx.drawImage(img, W - 96 - w, H - 64 - h, w, h); ctx.restore();
     },
     // "Source: …" in the house position
-    source(ctx, t, text0, x = 120) {
+    source(ctx, t, text0, x = 120, light = false) {
       // never our working references: no transcript, timecodes or speaker labels
       const text = String(text0 || "").replace(/\([^)]*\d{1,2}:\d{2}[^)]*\)/g, "").replace(/\d{1,2}:\d{2}(:\d{2})*(\s*[-–]\s*\d{1,2}:\d{2}(:\d{2})*)?/g, "")
         .replace(/\b(speaker|anchor|reporter|host|guest)\s*\d+\b/gi, "").replace(/\b(interview )?transcript\b/gi, "").replace(/,?\s*as (cited|reported|quoted) in the (script|transcript)/gi, "")
         .replace(/\b(the )?script\b;?/gi, "").replace(/\s*(and|,|;)\s*(?=(and|,|;|$))/gi, "").replace(/\s+/g, " ").replace(/^[\s,;:.-]+|[\s,;:.-]+$/g, "").trim();
       if (!text) return;
       ctx.save(); ctx.globalAlpha = ease.out(step(t, 1.0, 0.6));
-      ctx.font = kit.font(400, 28); ctx.fillStyle = C.faint; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+      ctx.font = kit.font(400, 28); ctx.fillStyle = light ? "rgba(27,29,46,0.62)" : C.faint; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
       ctx.fillText(`Source: ${text}`, x, H - 80);
       ctx.restore();
     },
@@ -316,20 +319,20 @@ function makeKit() {
 
     // the standard finish for every frame: vignette, grain and the quill
     finish(ctx, t, o = {}) {
-      if (o.source) kit.source(ctx, t, o.source, o.sourceX);
+      if (o.source) kit.source(ctx, t, o.source, o.sourceX, !!o.light);
       if (kit.geo && kit.geo.usedBase && kit.geo.credit) {
         ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.font = kit.font(400, 20); ctx.fillStyle = C.faint; ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
         ctx.fillText(kit.geo.credit, W - 200, H - 34); ctx.restore();
       }
       kit.vignette(ctx, o.vignette == null ? 0.45 : o.vignette);
       kit.grain(ctx, t, o.grain == null ? 1 : o.grain);
-      kit.mark(ctx);
+      kit.mark(ctx, !!o.light);
     },
   };
   return kit;
 }
 
-let draw = null, canvas = null, ctx = null;
+let draw = null, canvas = null, ctx = null, darkLogo = null;
 
 // kit.cue(phrase, fallback): when the narrator says these words, in seconds
 // from the animation's start. The app supplies the times: from the real voice
