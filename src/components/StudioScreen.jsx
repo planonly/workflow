@@ -599,6 +599,35 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     setFileName(list.map((x) => x.name).join(" + "));
   };
 
+  // A task with several videos: one transcript per video, matched by hand.
+  // The transcript on screen as a list, even when it's a single plain one.
+  const linkedLinks = taskLinks.filter((l) => l && l.url);
+  const perLink = isVoTask && linkedLinks.length > 1;
+  const sourceList = sourcesNow.length ? sourcesNow
+    : transcript.trim() ? [(() => { const f = sourceFromFile(fileName, transcript, { outlet: taskOutlet || "Source A" }); return { outlet: f.outlet, name: f.name, link: f.link, text: transcript }; })()] : [];
+  const saveList = (list) => {
+    // in the order of the task's links, then anything else
+    const rank = (x) => { const i = linkedLinks.findIndex((l) => l.url === x.link); return i < 0 ? 99 : i; };
+    const sorted = list.slice().sort((a, b) => rank(a) - rank(b));
+    setTranscript(sorted.length ? composeSources(sorted) : "");
+    setFileName(sorted.map((x) => x.name).join(" + "));
+    setTranscriptTaskId(taskId || "");
+  };
+  const setFileForLink = async (link, file) => {
+    if (!file) return;
+    const text = cleanTranscript(await file.text());
+    const rest = sourceList.filter((x) => x.link !== link.url);
+    saveList([...rest, { outlet: taskOutlet || "Source", name: link.label || nameFromFile(file.name), link: link.url, text }]);
+  };
+  const assignSource = (i, url) => {
+    const l = linkedLinks.find((x) => x.url === url);
+    const list = sourceList.map((x, k) => (k === i ? { ...x, link: l ? l.url : "", name: l ? (l.label || x.name) : x.name } : x))
+      // a video has one transcript: another one already on it is unassigned
+      .map((x, k) => (k !== i && l && x.link === l.url ? { ...x, link: "" } : x));
+    saveList(list);
+  };
+  const removeListed = (i) => saveList(sourceList.filter((_, k) => k !== i));
+
   const [currentStatus, setCurrentStatus] = useState(null); // { icon, text }
   const [sourcesChecked, setSourcesChecked] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -2455,7 +2484,44 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 </div>
 
                 <input ref={addSourceRef} data-testid="ws-add-source-input" type="file" accept=".txt,.srt,.vtt,text/plain" className="hidden" disabled={busy} onChange={(e) => { loadFile(e.target.files && e.target.files[0], "add"); e.target.value = ""; }} />
-                {sourcesNow.length > 0 ? (
+                {perLink ? (
+                  <div style={{ ...wsCard }} className="flex flex-col gap-2.5 p-4" data-testid="ws-step-transcript">
+                    <div className="flex items-center gap-2.5">{stepNum(2, sourceList.length > 0)}<span style={wsLabel}>Transcripts · one per video</span></div>
+                    {linkedLinks.map((l) => {
+                      const k = sourceList.findIndex((x) => x.link === l.url);
+                      const src = k >= 0 ? sourceList[k] : null;
+                      return (
+                        <div key={l.url} className="flex items-center gap-2" data-testid="ws-link-row">
+                          <span style={{ width: 8, height: 8, borderRadius: 4, flex: "none", background: src ? COLORS.teal : "#3A4250" }} />
+                          <span className="flex-1 min-w-0">
+                            <span className="block text-[14px] font-semibold leading-snug truncate"><a href={l.url} target="_blank" rel="noreferrer" className="hover:underline">{l.label || l.url}</a></span>
+                            <span style={{ color: WS.muted }} className="block text-xs">{src ? `${src.text.split(/\s+/).filter(Boolean).length.toLocaleString("en-US")} words${hasTimecodes(src.text) ? " · timecodes found" : " · no timecodes"}` : "No transcript yet"}</span>
+                          </span>
+                          <label style={{ ...wsBtn, minHeight: 32, fontSize: 12, color: src ? WS.soft : COLORS.teal, opacity: busy ? 0.5 : 1 }} className="flex items-center cursor-pointer shrink-0" data-testid="ws-link-file">
+                            <input type="file" accept=".txt,.srt,.vtt,text/plain" className="hidden" disabled={busy} onChange={(e) => { setFileForLink(l, e.target.files && e.target.files[0]); e.target.value = ""; }} />
+                            {src ? "Replace" : "Add transcript"}
+                          </label>
+                          {src && <button type="button" onClick={() => removeListed(k)} disabled={busy} aria-label={`Remove the transcript for ${l.label}`} style={{ color: WS.muted }} className="text-lg leading-none px-1">×</button>}
+                        </div>
+                      );
+                    })}
+                    {sourceList.map((x, i) => (linkedLinks.some((l) => l.url === x.link) ? null : (
+                      <div key={`u${i}`} className="flex items-center gap-2" data-testid="ws-unmatched">
+                        <span style={{ width: 8, height: 8, borderRadius: 4, flex: "none", background: COLORS.orange }} />
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-[14px] font-semibold leading-snug truncate">{x.name || "Transcript"}</span>
+                          <span style={{ color: COLORS.orange }} className="block text-xs">Not matched to a video: choose which one it is</span>
+                        </span>
+                        <select value="" onChange={(e) => assignSource(i, e.target.value)} disabled={busy} style={{ ...wsBtn, minHeight: 32, fontSize: 12 }} data-testid="ws-assign">
+                          <option value="">Which video?</option>
+                          {linkedLinks.map((l) => <option key={l.url} value={l.url}>{l.label || l.url}</option>)}
+                        </select>
+                        <button type="button" onClick={() => removeListed(i)} disabled={busy} aria-label="Remove" style={{ color: WS.muted }} className="text-lg leading-none px-1">×</button>
+                      </div>
+                    )))}
+                    <p style={{ color: WS.muted }} className="text-xs leading-relaxed">Each clip in the script says which of these videos it comes from, by the same name as its download.</p>
+                  </div>
+                ) : sourcesNow.length > 0 ? (
                   <div style={{ ...wsCard }} className="flex flex-col gap-2.5 p-4" data-testid="ws-step-transcript"
                     onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
                     onDrop={(e) => { e.preventDefault(); setDragOver(false); loadFile(e.dataTransfer.files && e.dataTransfer.files[0], "add"); }}>
