@@ -34,6 +34,27 @@ CLEAR, NOT CROWDED
   - Big and few: type large enough to read on a phone (nothing under about 36 px), generous empty space, a few elements rather than many.
   - Beats move the story on: a new beat may clear or replace what came before, or dim it. The frame never has to hold everything that was said.
 
+DEPTH IS IN THE DRAWING, NOT THE TEXT
+  Few words never means a bare frame. Spend the effort on the picture, like Kurzgesagt, Vox or a good newspaper graphics desk:
+  - Draw the subject itself, as an illustration built from paths: the courthouse with its columns, steps and pediment; the Capitol dome; the chamber with every seat drawn and coloured by party; a person as a clean silhouette at a lectern or a witness table; the document with its lines of type, a seal and a signature; the stack of money at true scale; the border, the plane, the ship. Not dots and lines standing in for things.
+  - Build a scene in layers: a background that sets the place (a gradient sky or wall, a floor or horizon, a faint relevant texture: paper, a map, a grid of seats, a skyline), the subject in the middle ground, the labels in front.
+  - Light and depth: gradients on shapes, soft shadows under them, a glow behind the focus, things further back dimmer and smaller, perspective where it helps, a slow camera push or drift over the whole animation.
+  - Fine detail that rewards a second look, drawn rather than written: windows and columns, the ridges of a seal, tick marks on a scale, the folds of a flag, small figures for scale.
+  - A concrete visual idea for the point: two doors and one is barred; a scale that tips; a road that splits and one branch is blocked; a wall of seats filling in. The idea is drawn, and the few words only label it.
+  - Write small drawing functions at the top (drawCourthouse, drawPerson, drawSeat) and reuse them; loops make rich detail cheap.
+
+CRAFT (from the best explainer and motion designers; choose what fits, it is not a style)
+  - Cards and images, not lines. A single line or bar moving across an empty screen reads as static. Every shot is made of objects: drawn things, paper or glass cards with real content on them, documents, seats, buildings, people, that move in depth with small shadows.
+  - One object changing shape, never a fade from one thing to another: a seat count grows into a majority bar; a bill's page folds into a stamp; a map pin opens into the place. A shared element (a name, a number) travels to its new place; it is never duplicated or retyped.
+  - Leave a ghost: a faint dashed outline where something started, so the eye sees where it came from and what changed.
+  - Depth: layers pulled apart toward one shared vanishing point; the focus forward and sharp, the rest further back, dimmer and smaller; small drop shadows under cards; a slow push-in.
+  - Cause and effect visible: a line is drawn by a pulse travelling along it, and the node answers when it arrives (a ring, a brighter fill).
+  - Things stage in one after another, each a beat after the last, in reading order. Nothing pops in all at once. Springs with a little overshoot for objects landing; no bouncing text, no typewriter text.
+  - Every element carries real content from the FACTS: no grey filler bars, no placeholder cards, no fake UI.
+  - Explainer moves that work: a call-out ring drawing itself around one thing, then its label; a grid of identical tiles where one breaks the pattern; a counter that builds as marks; before and after on the same object; two things side by side at true scale; a lens or spotlight over the one line of a document that matters.
+  - Texture and finish if it suits the story: paper grain, halftone dots, torn paper edges, film grain, a soft vignette. Grids symmetrical, equal sizes and gaps.
+  - Stunning or it isn't done: if the frame wouldn't stop someone scrolling, it needs more picture.
+
 TIMED TO THE NARRATION
   - Each beat in the STORYBOARD starts as its words are spoken: compute its time once at the top with kit.cue(its words, fallback) - 0.15, and nothing in a beat appears before then.
   - Every element is in place by about 70% of seconds; after that the picture stays up and readable, with gentle movement so it never freezes. It must keep drawing correctly for times past seconds too (the video holds the last moment for two seconds).
@@ -48,7 +69,7 @@ HOW TO WRITE IT
   - Write the BODY of a function that receives (kit, data). Prepare everything once at the top, then return { seconds, draw }, where draw(ctx, t, dur) draws the whole frame for time t (seconds) from scratch. The frame depends only on t: no state carried between calls, no Math.random, no Date.
   - Keep everything inside x 100–1820 and y 80–960; the bottom-left (y about 1000) is for the source line and the bottom-right for the channel's mark. Text never overlaps text or runs off the frame: measure it with ctx.measureText and give it room. Text is drawn on top of everything automatically.
   - No DOM, no network, no images, no async, no ctx.filter, no large shadowBlur. Under about 25 ms a frame.
-  - Plain modern JavaScript, up to about 300 lines.
+  - Plain modern JavaScript, up to about 450 lines: spend them on the drawing.
 
 ${KIT_DOC}
 
@@ -60,6 +81,7 @@ Look hard at the stills (and the small copy of the finished frame) and check, in
   - Broken: text cut off, off the frame or overlapping, something in the wrong place, anything in the source line's or the mark's corner. Anything under MEASURED BY THE APP is certain and must be fixed.
   - Crowded: more than about 25 words on screen at once, panels or cards full of text, more than one thing competing for the eye, small print. Crowded fails: cut it down to the one point.
   - The idea: pause on the finished frame. Does the point read from that one still, as a picture, without the narration?
+  - Bare: dots, lines and labels standing in for things, an empty background, no drawn subject, no depth or light. Bare fails: draw the subject as an illustration, set it in a scene with layers, light and detail.
   - Thumbnail test: in the small copy, can you still tell what it shows and read the key word or number?
   - Timing (from the code): each beat starts at its kit.cue, in the order it's said.
   - Facts: every name, number, date and place exactly as in the FACTS; nothing invented, including headings and labels.

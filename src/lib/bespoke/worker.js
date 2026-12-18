@@ -408,7 +408,7 @@ function makeGeo(g) {
 // shape drawn later can never cover a word. Text drawn inside a clip (a wipe
 // reveal) is drawn at once, because the clip can't be carried over. With
 // audit on, each held word is measured and overlaps are reported.
-let deferring = false, held = [];
+let deferring = false, held = [], shapes = 0;
 const clipStack = [false];
 let rawFill = null, rawStroke = null;
 function hookText(c) {
@@ -427,6 +427,8 @@ function hookText(c) {
     });
   };
   c.fillText = hold("fill"); c.strokeText = hold("stroke");
+  // how much is drawn (shapes, not text): a bare frame is reported
+  for (const k of ["fill", "stroke", "fillRect", "strokeRect", "drawImage"]) { const f = c[k].bind(c); c[k] = (...a) => { if (deferring) shapes += k === "drawImage" && a[0] && a[0].width > 600 ? 40 : 1; return f(...a); }; }
 }
 function flushText(c, audit) {
   const boxes = [];
@@ -498,13 +500,16 @@ self.onmessage = async (e) => {
       ctx.clearRect(0, 0, W, H);
       ctx.fillStyle = C.bg1; ctx.fillRect(0, 0, W, H);
       ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-      deferring = true; held = []; clipStack.length = 1; clipStack[0] = false;
+      deferring = true; held = []; shapes = 0; clipStack.length = 1; clipStack[0] = false;
       try { draw(ctx, Number(m.t) || 0, Number(m.dur) || 6); }
       finally { deferring = false; }
       ctx.restore();
       // the held text, on top of everything, in the order it was drawn
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
       const issues = flushText(ctx, !!m.audit);
+      // the finished picture: thin if it's only a handful of shapes
+      const T = Number(m.t) || 0, D = Number(m.dur) || 6;
+      if (m.audit && T >= D * 0.7 && shapes < 60) issues.push(`too bare: the finished frame is only ${shapes} drawn shapes. Draw the subject as an illustration (buildings, people, seats, documents, objects built from paths), set it in a scene with a background, light, shadows and fine detail; keep the words as few as they are`);
       ctx.restore();
       const bmp = canvas.transferToImageBitmap();
       self.postMessage({ type: "frame", id: m.id, bmp, missing: [...missingIcons], issues }, [bmp]);
