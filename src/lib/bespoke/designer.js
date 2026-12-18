@@ -6,160 +6,73 @@ import { stills, changesAt } from "./sandbox";
 import { prepareGeo, describeGeo } from "./geo";
 import { estimateCues } from "../voPlan";
 
-const KIT_DOC = `THE KIT (the only things you may use besides the canvas 2D API on ctx)
-  kit.W = 1920, kit.H = 1080, kit.FPS = 30
-  kit.colors: bg0 "#17131A", bg1 "#0B0A0D", white, soft (72% white), faint (45% white), dim (18% white), red "#E3261E", redBright "#FF4A3D", blue "#2F5BFF", blueBright "#4F7BFF", peach "#FF9A6B", panel "#1C181D", panelEdge "#2E282F", paper "#EDE6D9", paperInk "#1A1714"
-  kit.font(weight, size) / kit.serif(weight, size) → a ctx.font string (Figtree sans; Source Serif for quotes and documents)
-  kit.ease.push / out / outQuart / inOut / in / back / spring / linear (x 0..1 → 0..1); push is the house arrival curve (cubic-bezier 0.16, 1, 0.3, 1), kit.step(t, start, duration) → 0..1, kit.clamp, kit.lerp(a, b, p)
-  kit.rand(seed) → a function giving the same sequence every time (never use Math.random); kit.noise(x, seed) smooth 0..1
-  kit.hexA("#E3261E", 0.4) → rgba string
-  kit.background(ctx) — the house background; call it first in every frame
-  kit.glow(ctx, x, y, radius, color, strength 0..1, squash) — a soft pool of light behind the focus
-  kit.text(ctx, str, { x, y, size, weight, color, align, maxWidth, lineHeight, serif, alpha, maxLines, tracking, upper, baseline }) → { width, height, lines, size } — wraps inside maxWidth, and sets the text smaller (down to about half size) rather than drop words when it needs more than maxLines, so give it room; y is the top of the first line by default
-  kit.fit(ctx, str, maxWidth, size, weight, min, serif) → the largest size that fits one line
-  kit.kicker(ctx, str, x, y, { alpha, color, size }) — small red letter-spaced label
-  kit.num(value, decimals, { prefix, suffix }) → "12,345.6"
-  kit.roundRect(ctx, x, y, w, h, r) (a path), kit.panel(ctx, x, y, w, h, { alpha, fill, edge, radius }) — a glass card
-  kit.path(ctx, [[x, y], …], progress 0..1, { color, width, dash }) → draws a line up to progress, returns its tip
-  kit.arrow(ctx, x1, y1, x2, y2, { progress, color, width, head })
-  kit.ring(ctx, x, y, radius, progress 0..1, { color, width }) — a call-out circle that draws itself around something
-  kit.stagger(i, start, gap = 0.12) → the start time of the i-th item in a staggered row
-  BUILDING BLOCKS (well-made common pieces; use them as parts of your own design, styled and placed for this moment, never as the whole idea):
-    kit.arc(ctx, x1, y1, x2, y2, { progress, lift 0.25, flip, color, width, dash, head }) → a curved route or flow drawn to progress; returns its tip
-    kit.bars(ctx, t, { x, y, w, rowH, labelW, items: [{ label, value, color, note }], max, start, gap, dur, highlight, prefix, suffix, decimals }) → horizontal bars that grow in turn with labels and counting values; returns each row's { x, y, w, h }
-    kit.timeline(ctx, t, { x, y, w, start, draw, labelW, events: [{ date, label, at 0..1, start, color }] }) → a time axis that draws itself with events popping in, labels alternating above and below; returns each event's { x, y }
-  kit.icon(ctx, name, cx, cy, size, { color, alpha }) — any Phosphor icon (about 1,500) by its Phosphor name, duotone, centred: e.g. bird, fish, boat, anchor, drop, waves, fire, factory, gas-pump, police-car, siren, person, users-three, buildings, house, hospital, ambulance, car, train, airplane, money, scales, gavel, newspaper, microphone, shield, warning, flag, globe, map-pin, lifebuoy, first-aid, syringe, heartbeat, thermometer, lightning, wind, tree, mountains, paw-print, leaf. kit.hasIcon(name) says whether one exists; a missing one draws nothing
-  kit.cue(phrase, fallback) → when the narrator says these words, in seconds from the animation's start (the first word's time; phrase copied from the narration, case and punctuation ignored; fallback if it isn't found). kit.cue.end → when the last word is said
-  kit.geo — real geography, when the animation has a MAP (see MAPS):
+// What the animator gets besides the canvas: only plumbing (timing to the
+// narration, real geography, the source line). No house look, no ready-made
+// pieces: it draws everything itself with the canvas 2D API.
+const KIT_DOC = `WHAT YOU HAVE
+  The canvas 2D API on ctx, nothing else for drawing. Fonts: "FP Figtree" (weights 400, 500, 600, 700) and "FP Serif" (400, 600), or the generic sans-serif, serif and monospace. The frame starts black each time; paint your own background.
+  kit.W = 1920, kit.H = 1080
+  kit.rand(seed) → a function giving the same random sequence every time (never use Math.random)
+  kit.cue(phrase, fallback) → when the narrator says these words, in seconds from the animation's start (phrase copied from the narration, case and punctuation ignored; fallback if it isn't found). kit.cue.end → when the last word is said
+  kit.geo — real geography, when the animation has a MAP:
     kit.geo.ready (true when there is a map), kit.geo.base(ctx, { alpha }) draws the real map image filling the frame (OpenStreetMap, no labels; credit added automatically)
     kit.geo.places → [{ name, x, y }] at their true positions; kit.geo.place(name) → one of them
     kit.geo.project(lon, lat) → [x, y] for a coordinate given in the FACTS
-    kit.geo.region(ctx, name, { fill, fillAlpha, stroke, width, progress }) draws a real state or country outline (progress draws the stroke on)
+    kit.geo.region(ctx, name, { fill, fillAlpha, stroke, width, progress }) draws a real state or country outline
     kit.geo.zoom(ctx, x, y, scale) pushes in on a point (inside ctx.save()/restore(); draw the base map and what sits on it after it)
-  kit.finish(ctx, t, { source, sourceX, vignette, grain }) — vignette, film grain, "Source: …" and the quill; call it LAST in every frame`;
+  kit.finish(ctx, t, { source, vignette: 0, grain: 0 }) — the source line and the channel's small mark in the bottom-right; call it LAST in every frame, exactly as given under SOURCE LINE ON SCREEN`;
 
-const DESIGNER_RULES = `You are the motion designer for Founding Press, a YouTube channel that makes explainer videos about the news: what happened, how it works and why it matters. You design ONE animation for a moment in a voice-over explainer, and you build it as JavaScript that draws each frame on a 1920x1080 canvas.
-
-THE BAR
-  The best explainer channels and graphics desks: Vox, Kurzgesagt, Johnny Harris, Wendover Productions, The New York Times, Bloomberg, the BBC. If it wouldn't survive in one of their videos, it isn't done. An animation's job is to make something click: the viewer understands in three seconds, as a picture, what the narration takes fifteen to say.
-
-ONE IDEA, BUILT IN BEATS, RICH IN DETAIL
-  - One idea per animation, but not one element. Like the best explainers, the frame is a small world that builds up as the narrator speaks: a subject drawn with care (a coastline with its bays and beaches, a ship in cross-section with its tanks, a field of birds), then layer on layer of what explains it: the data, the annotations, the comparison, the scale, the second thing that changes how the first one looks.
-  - Build it in beats that follow the narration: usually two to four. Each beat adds something new or transforms what's there (the samples appear; the traces draw; they slide together; MATCH; the tally of samples fills). By the end the frame is dense with meaning, yet the eye always knows where to look, because each new beat is the brightest, largest or only moving thing at its moment and what came before dims a little.
-  - Depth and craft: a lit focus and supporting layers behind it, fine secondary detail (tick marks, small labels, gridlines, texture, a dashed ghost of where something started, a scale bar), real proportions. Detail that rewards a second look, never clutter that hides the point.
-  - The subject is drawn, not described: shapes, icons, maps and data you construct. Never a slide of text, bullet points or a stack of sentences, and never one small object floating in an empty frame.
-  - Shared elements move rather than being redrawn: a number or a marker that matters in two beats travels from one place to the other. Premium motion is one thing growing or turning into another, never a fade from one picture to a different picture.
-
-THE HOUSE LOOK (Founding Press)
-  - The dark house background, kit.background. White for the main subject; red for the focus, danger or the thing that changed; blue for contrast or the other side; peach sparingly. At most three colours at once, and every colour means something.
-  - Flat, clean, stylised vector drawing with consistent line weights; shapes with a sense of depth (a lit focus with kit.glow behind it, supporting elements dimmer, a soft shadow or a frosted kit.panel). Icons for small objects.
-  - Type: Figtree. A headline, if it helps, 72 to 110 px weight 600; the hero number 140 px or more; labels 30 to 40 px; nothing under 28 px (small secondary labels and tick marks may be 24 px). Words are for labels, numbers and short headings; around 35 words on screen at most by the final beat. Labels sit right next to what they label. A short kicker above a headline is optional.
-  - Grids and rows are symmetrical: equal sizes, equal gaps. A lopsided layout reads as a mistake.
-
-TIMED TO THE NARRATION
-  - When a STORYBOARD is given, it is the plan: one beat per entry, in order, each entering at kit.cue(its words) - 0.15, and what each beat shows is what those words are about. Only a base layer (the map, the stage the beats build on) is there before the first beat. Everything else comes in at its own beat, never earlier, so the picture follows the voice.
-  - The animation plays over the narration line above, and the viewer hears it while watching. Each element that the narration names arrives as its words are said: start its entrance a beat before its cue, const tPin = kit.cue("Monterey", 2.0) - 0.15. Elements arrive in the order the narrator says them.
-  - Copy cue phrases from the narration exactly as written there ("four hundred twenty one" if that is how it's written, not "421"); use one to three distinctive words. Always give a fallback time.
-  - Things the narration doesn't name (the base map, the hero's ghost, supporting marks) arrive in reading order around the cued ones; the hero or its ghost is still on screen from the first frame.
-  - Compute cue times once at the top (const T = { pin: kit.cue("Monterey", 2), count: kit.cue("four hundred", 3) }) and use them in draw. Never hard-code the times from the NARRATION TIMING list: they change when the real voice is recorded, and kit.cue follows them.
-
-MOTION
-  - Something is on screen from the first frame: by 0.3 s the hero (or its ghost) is already there. An empty opening second gets cut by the editor.
-  - Elements that aren't cued arrive in reading order, staggered by a beat (0.08 to 0.15 s apart), never all at once (that reads as a slide transition).
-  - Easing: kit.ease.push (fast start, long soft landing) for things arriving and growing; kit.ease.inOut for things travelling from A to B; a spring with a small settle only for something physical landing. Never linear, except a counter or a line being drawn at constant speed.
-  - Lines and routes are drawn on (kit.path with progress), never switched on. A marker circle draws itself around the thing it calls out (kit.ring), then its label appears.
-  - Numbers count up to their exact value (kit.num), never jump.
-  - The finished frame stays alive in the hold: calm loops on the focus and gentle life in the layers (a pulse, rings rippling from markers, particles drifting, a shimmer along a slick, light breathing), never anything that pulls the eye away from the point.
-
-EXPLAINER MOVES THAT WORK
-  Pick the one that makes THIS idea click; vary them across a video.
-  - How it works: the mechanism drawn step by step (a valve opening, oil seeping from a hull, money moving between accounts), each step appearing as the narration reaches it, with the current step lit.
-  - Cutaway or cross-section: open the thing up to show what's inside or underneath (a ship on the seafloor with its tanks, layers of rock, the floors of a building).
-  - Zoom from big to small (or back): start wide (the coast, the country, the whole system), then push in to the one place or part that matters, so the viewer always knows where they are.
-  - Scale made visible: the number drawn to its true proportion (100 birds as 100 marks, a distance as a ruler along a coast), or compared to something familiar the facts give (a length in football fields, a weight in cars).
-  - Comparison: two or three things side by side at the same scale, so the difference is obvious without reading.
-  - Route, flow or spread: a line drawn from one place to another, a pulse travelling along a connection and the node it reaches answering, a shape growing across a map-like drawing.
-  - Change over time: the same object at two moments with a date chip that flips, or a timeline treated as a physical path the viewer travels along.
-  - Call-out: a ring draws around one thing inside a picture, then its label.
-  - Counter: a number that grows to its exact value, with what it counts drawn beside it.
-  - Grid: many identical tiles, then one breaks the pattern or lights up.
-  - The open question: what is known drawn as a picture, with a clear gap (a question mark, a dashed outline) where the answer will go.
-
-NEVER
-  - Typewriter text, text that bounces, glow or gradients on text, outlines on text.
-  - Emoji, clip art, grey placeholder bars, fake UI, real logos of brands or outlets.
-  - A table of text, bullet points, or a stack of sentences.
-  - Fading everything out at the end, or anything snapping or jumping.
-  - Saying "the reason" or "caused by" in on-screen text when the facts only support "one reason" or a link.
-
-MAPS
-  When the brief has a MAP, kit.geo holds the real geography and the places at their true positions. Build the design on it:
-  - Draw kit.geo.base(ctx) first (dim it with alpha 0.5 to 0.8 so your drawing reads on top), then everything that sits on the map.
-  - Never draw a coastline, border, river or landmass yourself. The geography comes only from kit.geo: the base image and kit.geo.region outlines.
-  - Put every marker, label, route and highlight at its kit.geo position. A place that couldn't be found stays off the map.
-  - Never measure or label a distance yourself. Show a distance only when it is in the FACTS, worded exactly as given.
-  - Make the map explain, not just locate: light up the region that matters, draw the route or the spread, ring the one place, count what happened there, push in from the wide view to the place (kit.geo.zoom). Labels sit next to their markers, large enough to read.
-
-FACTS
-  Every name, number, date, place and quote on screen comes from the FACTS you are given, exactly as written. Nothing invented to fill a gap; a scale or a count drawn to the true proportion. If a fact you'd like isn't given, design without it. Put the source in kit.finish(ctx, t, { source }).
-
-HOW TO WRITE IT
-  - Write the BODY of a function that receives (kit, data). Prepare everything once at the top (geometry, positions, random values via kit.rand), then return { seconds, draw }, where draw(ctx, t, dur) draws the whole frame for time t (seconds) from scratch. The frame must depend only on t — no state carried between calls, no Math.random, no Date.
-  - Timing: every element is in place by about 70% of seconds. From then on the finished picture stays up and readable and KEEPS MOVING in a gentle loop: the focus pulses or glows softly, a slick or a line shimmers, particles drift, markers ripple outward, the light breathes. Write this ambient motion as a function of t (Math.sin(t * …), (t * speed) % 1) so it never stops and never jumps. draw is called for t beyond seconds too (the export runs 2 seconds past it, so the editor can hold the shot); at those times everything stays in its final place while the loop keeps going. Nothing new enters in the last 30%, nothing exits or fades out, and nothing breaks or snaps when t passes seconds.
-  - Text is drawn on top of everything automatically, whatever order you draw in, so don't plan shapes to cover text. Keep every piece of text clear of other text, and of the shapes it sits beside, by giving it its own space.
-  - Frame safety: keep everything inside x 120–1800 and y 90–960; the bottom-left is kept for the source line (y about 1000) and the bottom-right for the quill. Text never overlaps text and never runs off the frame — use maxWidth and kit.fit.
-  - Start every frame with kit.background(ctx) and end with kit.finish(ctx, t, { source }). Use ctx.save()/ctx.restore() around transforms and alpha.
-  - Only the canvas 2D API and the kit. No DOM, no network, no images except kit icons, no async, no ctx.filter, no shadowBlur over large areas. It must draw a frame in under about 25 ms: keep it to a few thousand shapes per frame at most.
-  - Plain modern JavaScript, readable, up to about 400 lines: spend them on craft and detail, not on boilerplate.
-
-${KIT_DOC}
-
-Reply with ONE fenced code block (\`\`\`js … \`\`\`) holding the function body, ending with "return { seconds: N, draw };" — and nothing else.`;
-
-// The animator decides: no house look, no style or motion direction. Only
-// what keeps it correct and usable stays: the facts, real geography, timing
-// to the narration, and the technical rules of the canvas.
-const section = (name) => { const i = DESIGNER_RULES.indexOf(`\n${name}\n`); if (i < 0) return ""; const j = DESIGNER_RULES.indexOf("\n\n", i + name.length + 2); return DESIGNER_RULES.slice(i + 1, j < 0 ? undefined : j); };
-const FREE_RULES = `You are a motion designer. You design ONE animation for a moment in a YouTube explainer video about the news, and you build it as JavaScript that draws each frame on a 1920x1080 canvas.
+const RULES = `You are a motion designer making ONE animation for a political explainer on YouTube: the kind of video that explains what happened in politics, how the system works and why it matters. You build it as JavaScript that draws each frame on a 1920x1080 canvas.
 
 THE LOOK IS YOURS
-  You decide everything about how it looks and moves: the concept, the visual style, the colours, the background, the type sizes, the composition and the motion. There is no house style to follow. Make whatever best explains this moment and is best to watch.
+  You decide everything: the concept, the visual style, the colours, the background, the type, the composition and the motion. There is no house style and no template. Draw it yourself, the way a good explainer designer would for this one moment.
 
-${section("TIMED TO THE NARRATION")}
+CLEAR, NOT CROWDED
+  - One point per animation, and one focal point on screen at a time. The viewer gets it in three seconds, while also listening.
+  - Text is the exception, not the material. At any moment, no more than about 25 words are on screen in total, labels included. Short labels of a few words; no paragraphs, no sentences explaining sentences, no lists of more than three items, no small print, no letter-spaced kicker labels stacked over headings.
+  - Show it as a picture: a thing drawn, a count, a scale, a comparison, a route, a before and after, who is connected to whom. Not a slide of cards and panels full of text.
+  - Big and few: type large enough to read on a phone (nothing under about 36 px), generous empty space, a few elements rather than many.
+  - Beats move the story on: a new beat may clear or replace what came before, or dim it. The frame never has to hold everything that was said.
 
-${section("MAPS")}
+TIMED TO THE NARRATION
+  - Each beat in the STORYBOARD starts as its words are spoken: compute its time once at the top with kit.cue(its words, fallback) - 0.15, and nothing in a beat appears before then.
+  - Every element is in place by about 70% of seconds; after that the picture stays up and readable, with gentle movement so it never freezes. It must keep drawing correctly for times past seconds too (the video holds the last moment for two seconds).
 
-${section("FACTS")}
+MAPS
+  When there is a MAP, the geography comes only from kit.geo: draw kit.geo.base(ctx) or kit.geo.region outlines, and put every marker and label at its kit.geo position. Never draw a coastline or border yourself, and never measure a distance yourself.
+
+FACTS
+  Every name, number, date, place and quote on screen comes from the FACTS exactly as written. Nothing invented to fill space: no made-up headings, labels, case names, section numbers or legal-sounding phrases. If a fact you'd like isn't given, design without it.
 
 HOW TO WRITE IT
-  - Write the BODY of a function that receives (kit, data). Prepare everything once at the top, then return { seconds, draw }, where draw(ctx, t, dur) draws the whole frame for time t (seconds) from scratch. Use kit.rand for anything random (never Math.random), so every frame is the same each time it's drawn.
-  - Every element is in place by about 70% of seconds; after that the picture stays up and readable. It must keep drawing correctly for times past seconds too (the video holds the last moment for two seconds).
-  - Text is drawn on top of everything automatically. Keep every piece of text clear of other text and inside the frame (use maxWidth).
-  - Keep the bottom-left corner (around y 1000) free for the source line and the bottom-right for the channel's mark. Paint your own background, or use kit.background(ctx). End every frame with kit.finish(ctx, t, { source }).
-  - Only the canvas 2D API and the kit. No DOM, no network, no images except kit icons, no async, no ctx.filter. It must draw a frame in under about 25 ms.
-  - Plain modern JavaScript, up to about 400 lines.
+  - Write the BODY of a function that receives (kit, data). Prepare everything once at the top, then return { seconds, draw }, where draw(ctx, t, dur) draws the whole frame for time t (seconds) from scratch. The frame depends only on t: no state carried between calls, no Math.random, no Date.
+  - Keep everything inside x 100–1820 and y 80–960; the bottom-left (y about 1000) is for the source line and the bottom-right for the channel's mark. Text never overlaps text or runs off the frame: measure it with ctx.measureText and give it room. Text is drawn on top of everything automatically.
+  - No DOM, no network, no images, no async, no ctx.filter, no large shadowBlur. Under about 25 ms a frame.
+  - Plain modern JavaScript, up to about 300 lines.
 
 ${KIT_DOC}
 
 Reply with ONE fenced code block (\`\`\`js … \`\`\`) holding the function body, ending with "return { seconds: N, draw };" — and nothing else.`;
 
-
-const REVIEW_RULES = `You are the art director checking an animation before it goes into a Founding Press video. You get the brief, the facts, the code, and stills from the animation at the times given.
+const REVIEW_RULES = `You are checking an animation before it goes into a political explainer video. You get the brief, the facts, the code, and stills from the animation at the times given.
 
 Look hard at the stills (and the small copy of the finished frame) and check, in this order:
-  - Broken: text cut off or running off the frame, text overlapping text or a shape, something drawn in the wrong place, a missing icon (a gap where one should be), elements in the source line's or quill's corner. Anything listed under MEASURED BY THE APP is certain and must be fixed.
-  - The first frame: is the hero (or its ghost) already on screen in the earliest still? An empty or near-empty opening fails.
-  - The idea: pause on the finished frame. Does the point of the brief read from that single still, as a picture, without the narration? Is it rich (a drawn subject with layers of data and annotation that explain it) or thin (one shape and a label, small things floating in empty space, a slide of text)? Thin fails: add the layers the facts support.
-  - Thumbnail test: in the small copy, can you still tell what it shows and read the key number or label? If not, the hero or the type is too small.
-  - Craft: symmetrical grids and equal gaps; labels next to what they label; type at house sizes (nothing under 28 px); at most three colours, each meaning something; depth and light; no typewriter text, bouncing text, glow or gradients on text, emoji or clip art.
-  - Narration timing (from the code): every element the narration names enters at its kit.cue, in the order it is said, never at hard-coded times.
-  - Motion (from the stills over time and the code): elements arriving with a stagger, one clear change, lines drawn on rather than switched on, house easing (not linear), and a calm loop keeping the finished picture alive in the hold rather than freezing.
-  - Facts: every name, number, date and place exactly as in the FACTS; nothing invented; no causal claim the facts don't support.
+  - Broken: text cut off, off the frame or overlapping, something in the wrong place, anything in the source line's or the mark's corner. Anything under MEASURED BY THE APP is certain and must be fixed.
+  - Crowded: more than about 25 words on screen at once, panels or cards full of text, more than one thing competing for the eye, small print. Crowded fails: cut it down to the one point.
+  - The idea: pause on the finished frame. Does the point read from that one still, as a picture, without the narration?
+  - Thumbnail test: in the small copy, can you still tell what it shows and read the key word or number?
+  - Timing (from the code): each beat starts at its kit.cue, in the order it's said.
+  - Facts: every name, number, date and place exactly as in the FACTS; nothing invented, including headings and labels.
 
 If it is good enough to air, reply with exactly: VERDICT: OK
-Otherwise reply with: VERDICT: FIX, a short list of what is wrong, then ONE fenced code block (\`\`\`js … \`\`\`) with the complete corrected function body. Fix the real problems; keep what works.
+Otherwise reply with: VERDICT: FIX, a short list of what is wrong, then ONE fenced code block (\`\`\`js … \`\`\`) with the complete corrected function body.
 
 ${KIT_DOC}`;
+
+// Helpers from the old house kit. They still exist (older animations use
+// them), but new designs draw for themselves.
+const HOUSE_KIT = /kit\.(background|panel|kicker|text|fit|glow|icon|bars|timeline|arc|colors|font|serif|ring|path|arrow|roundRect|hexA|stagger|num)\b/g;
+const houseKitUsed = (code) => [...new Set([...String(code || "").matchAll(HOUSE_KIT)].map((m) => `kit.${m[1]}`))];
 
 // The code from a reply: the fenced block, or what follows an opening fence
 // that was never closed (a reply cut off at its length limit), or the whole
@@ -201,8 +114,8 @@ const describe = (g, dur) => { const onScreen = onScreenSource(g.source, g._outl
   `BRIEF: ${g.brief || g.title || ""}`,
   Array.isArray(g.beats) && g.beats.length ? `STORYBOARD (build exactly these beats, in this order; each one starts as its words are spoken, at kit.cue(those words) - 0.15, and nothing in a beat appears before its words):\n${g.beats.map((b, i) => `  ${i + 1}. at "${b.at}": ${b.show || ""}`).join("\n")}` : "",
   `FACTS (the only facts you may show):\n${(Array.isArray(g.facts) ? g.facts : [g.facts]).filter(Boolean).map((f) => `  - ${f}`).join("\n") || "  (none beyond the narration)"}`,
-  `SOURCE LINE ON SCREEN: ${onScreen ? `kit.finish(ctx, t, { source: ${JSON.stringify(onScreen)} }) — exactly this, nothing added` : "none: call kit.finish(ctx, t, {}) with no source"}`,
-  g.half ? "LAYOUT: half screen. The source clip plays in the left half of the frame (x 0–960, y 270–810), so draw everything in the right half only (x 1010–1800), on the house background." : "",
+  `SOURCE LINE ON SCREEN: ${onScreen ? `kit.finish(ctx, t, { source: ${JSON.stringify(onScreen)}, vignette: 0, grain: 0 }) — exactly this, nothing added` : "none: call kit.finish(ctx, t, { vignette: 0, grain: 0 }) with no source"}`,
+  g.half ? "LAYOUT: half screen. The source clip plays in the left half of the frame (x 0–960, y 270–810), so draw everything in the right half only (x 1010–1800), and keep the left half empty." : "",
 ].filter(Boolean).join("\n\n"); };
 
 // The narration's words with when each is spoken, for the designer to cue from.
@@ -274,7 +187,6 @@ function measuredText(shots) {
 
 // Design one custom animation. Returns { code, note } or throws.
 export async function designCustom(g0, { dur = 8, transcript = "", note = "", previous = "", apiKey, model, signal, onStatus, lean = false, outlet = "", free = false } = {}) {
-  const RULES = free ? FREE_RULES : DESIGNER_RULES;
   const g = { ...g0, _outlet: outlet };
   const ask = (system, content, stage = "Animation: design", maxTokens = 20000) => streamAndParse({ system, messages: [{ role: "user", content }], model, apiKey, maxTokens, maxSearches: 0, signal, stage });
   // real geography first, so the design is built on it
@@ -313,9 +225,10 @@ export async function designCustom(g0, { dur = 8, transcript = "", note = "", pr
     // timed to the words: the code has to read the narration's cues, not fixed seconds
     const untimed = cues.length > 1 && !/kit\.cue\s*\(/.test(code);
     const beatsOff = untimed ? [] : await beatProblems(code, g, cues, dur, data);
-    if (!left && !untimed && !beatsOff.length) return { code, note: "Measured: no overlaps or text off the frame; each beat lands on its words." };
+    const house = houseKitUsed(code);
+    if (!left && !untimed && !beatsOff.length && !house.length) return { code, note: "Measured: no overlaps or text off the frame; each beat lands on its words." };
     onStatus && onStatus(`Fixing “${g.title || "animation"}”…`);
-    const problems = [left ? `The app measured these layout problems in the drawn frames. Fix every one: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}` : "", untimed ? "It isn't timed to the narration: it never calls kit.cue. Build the STORYBOARD: each beat enters at kit.cue(its words, fallback) - 0.15, in order, with the times computed once at the top." : "", beatsOff.length ? `The storyboard isn't followed:\n${beatsOff.join("\n")}` : ""].filter(Boolean).join("\n\n");
+    const problems = [left ? `The app measured these layout problems in the drawn frames. Fix every one: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}` : "", untimed ? "It isn't timed to the narration: it never calls kit.cue. Build the STORYBOARD: each beat enters at kit.cue(its words, fallback) - 0.15, in order, with the times computed once at the top." : "", beatsOff.length ? `The storyboard isn't followed:\n${beatsOff.join("\n")}` : "", house.length ? `It uses ${house.join(", ")}, which are not available. Draw those parts yourself with ctx and the fonts given.` : ""].filter(Boolean).join("\n\n");
     const fix = await ask(RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\n${problems}\n\nChange nothing else. Return the corrected function body.`, (untimed || beatsOff.length) && !left ? "Animation: timing fix" : "Animation: layout fix");
     const next = codeOf(fix.text);
     if (next) {
@@ -333,7 +246,8 @@ export async function designCustom(g0, { dur = 8, transcript = "", note = "", pr
   onStatus && onStatus(`Checking “${g.title || "animation"}”…`);
   const times = at(dur);
   const images = run.shots.map((s) => [{ type: "text", text: `Still at ${s.t.toFixed(1)} s:` }, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: s.url.split(",")[1] } }]).flat();
-  const measured = measuredText(run.shots);
+  const houseNow = houseKitUsed(code);
+  const measured = [measuredText(run.shots), houseNow.length ? `  - the code uses ${houseNow.join(", ")}, which are not available: draw those parts with ctx` : ""].filter(Boolean).join("\n");
   const fin = run.shots[run.shots.length - 2];
   if (fin) {
     const small = await shrink(fin.url, 240);

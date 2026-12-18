@@ -546,10 +546,6 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
         <ChoiceGroup title="Models" testid="vo-mode"
           hint="The first model does all the thinking, for voice-over videos and clip packages alike: research, scripts, titles, thumbnails and descriptions, and what each animation and shot should show. The second only draws the animations from those plans. Prices are for one voice-over video, roughly; each package shows what it really cost."
           choices={VO_MODE_CHOICES.filter((m) => !m.test)} value={v.voMode} onPick={(id) => setV({ ...v, voMode: id })} />
-        <ChoiceGroup title="Animation style" testid="design-free"
-          hint="Whether the animator follows the Founding Press look (dark background, red, white and blue, Figtree, house motion), or decides the whole look itself for each animation. Facts, maps, timing to the narration, the source line and the quill stay either way."
-          choices={[{ id: "house", label: "House style", note: "Every animation follows the Founding Press look" }, { id: "free", label: "Animator decides", note: "No style or design direction: the animator picks the look each time" }]}
-          value={v.designFree ? "free" : "house"} onPick={(id) => setV({ ...v, designFree: id === "free" })} />
         <div style={{ borderColor: COLORS.border }} className="rounded-xl border px-3.5 py-3 flex flex-col gap-3" data-testid="other-providers">
           <ChoiceGroup title="Testing other providers" testid="vo-mode-test"
             hint="Other companies' models, so you can compare them with Claude on the same task. Each needs its own API key below."

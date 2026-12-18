@@ -455,6 +455,9 @@ function flushText(c, audit) {
   if (!audit) return [];
   const issues = [];
   const cut = (s) => (s.length > 40 ? `${s.slice(0, 40)}…` : s);
+  // crowding: words readable on screen at once (the source line excluded)
+  const words = boxes.filter((b) => !/^Source:/.test(b.text) && (b.y1 - b.y0) > 10).reduce((n, b) => n + b.text.trim().split(/\s+/).filter(Boolean).length, 0);
+  if (words > 32) issues.push(`too crowded: ${words} words on screen at once; cut it to about 25 (fewer, shorter labels; no sentences or lists), or let a beat replace what came before`);
   boxes.forEach((b) => {
     if (b.x0 < 24 || b.x1 > W - 24 || b.y0 < 12 || b.y1 > H - 12) issues.push(`"${cut(b.text)}" runs off the frame (x ${Math.round(b.x0)}–${Math.round(b.x1)}, y ${Math.round(b.y0)}–${Math.round(b.y1)})`);
   });
