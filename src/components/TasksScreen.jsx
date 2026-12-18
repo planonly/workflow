@@ -24,7 +24,7 @@ import { buildTeamNow } from "./Dashboard";
 import { resizeImageFile } from "../lib/image";
 import { lookUpVideo, youTubeId } from "../lib/linkInfo";
 import SourceDialog from "./SourceDialog";
-import { nameFromFile } from "../lib/sources";
+import { nameFromFile, parseSources } from "../lib/sources";
 import { cleanTranscript } from "../lib/ai";
 import { BulkBar, BulkNote, TaskCheck, countOf } from "./TaskBulk";
 
@@ -140,7 +140,7 @@ function Drawer({ open, onClose, label, keepMounted, children, wide }) {
   );
 }
 
-export default function TasksScreen({ loading = false, user, profiles, channels, tasks, skippedTasks = [], runs, isSupervisor, onCreate, onUpdateStatus, onUpdateTask, onDelete, onBack,
+export default function TasksScreen({ loading = false, onFetchTaskTranscript, user, profiles, channels, tasks, skippedTasks = [], runs, isSupervisor, onCreate, onUpdateStatus, onUpdateTask, onDelete, onBack,
   workflows, progress, clipPackages, liveActivity, attendance, targets, teamEditors, downloads }) {
   const todayDk = useTodayKey();
   const [panel, setPanel] = useState(null); // null | "new" | "script" | { edit: id }
@@ -237,7 +237,8 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
     closePanel();
   };
   const duplicate = (task) => {
-    const { id, status, doneAt, order, createdAt, assignedByUid, recordingLink, ...rest } = task;
+    // a copy doesn't carry the original's transcripts (they're stored under the original's id)
+    const { id, status, doneAt, order, createdAt, assignedByUid, recordingLink, sources, skippedAt, skippedByUid, ...rest } = task;
     onCreate({ ...rest, title: `${task.title} (copy)` });
   };
 
@@ -631,7 +632,7 @@ export default function TasksScreen({ loading = false, user, profiles, channels,
           preset={preset} queueCount={activeCount} onDiscard={() => { setNewKey((k) => k + 1); closePanel(); }} />
       </Drawer>
       <Drawer open={!!editingTask} onClose={closePanel} label="Edit task">
-        {editingTask && <TaskForm key={editingTask.id} initial={editingTask} teamMembers={teamMembers} channels={channels} onSubmit={submitTask} onCancel={closePanel} queueCount={activeCount} />}
+        {editingTask && <TaskForm key={editingTask.id} initial={editingTask} teamMembers={teamMembers} channels={channels} onSubmit={submitTask} onCancel={closePanel} queueCount={activeCount} onFetchTaskTranscript={onFetchTaskTranscript} />}
       </Drawer>
       <Drawer open={panel === "script"} onClose={closePanel} label="Send a script">
         <div className="p-4 sm:p-5">
@@ -1458,7 +1459,7 @@ function FormSection({ title, summary, filled, open = true, onToggle, testid, ch
   );
 }
 
-function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, queueCount, onDiscard }) {
+function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, queueCount, onDiscard, onFetchTaskTranscript }) {
   const [position, setPosition] = useState("end");
   const [title, setTitle] = useState(initial?.title || "");
   const [description, setDescription] = useState(initial?.description || "");
@@ -1486,6 +1487,23 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
   const [transcripts, setTranscripts] = useState([]);
   const [pendingTranscript, setPendingTranscript] = useState(null);
   const initialSources = (initial && Array.isArray(initial.sources)) ? initial.sources : [];
+  // editing: the transcripts already attached are loaded into the rows, so
+  // adding or replacing one keeps the others. If they can't be found (a copy
+  // of another task, say), the task stops claiming them.
+  const [attachedState, setAttachedState] = useState(initialSources.length ? "loading" : "none"); // loading | loaded | missing | none
+  useEffect(() => {
+    if (!initial || !initialSources.length || !onFetchTaskTranscript) return undefined;
+    let live = true;
+    onFetchTaskTranscript(initial.id).then((t) => {
+      if (!live) return;
+      const list = t ? parseSources(t) : [];
+      if (list.length) { setTranscripts(list.map((x) => ({ outlet: x.outlet, name: x.name, link: x.link, text: x.text, fileName: "attached" }))); setAttachedState("loaded"); }
+      else setAttachedState("missing");
+    });
+    return () => { live = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [transcriptsTouched, setTranscriptsTouched] = useState(false);
+  const putTranscripts = (list) => { setTranscriptsTouched(true); setTranscripts(list); };
   const [assignedToUid, setAssignedToUid] = useState(initial?.assignedToUid || "");
   const [channelId, setChannelId] = useState(initial?.channelId || (channels[0] ? channels[0].id : ""));
   const [dueDate, setDueDate] = useState(initial?.dueDate || "");
@@ -1615,7 +1633,7 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
       links: [...links, ...pending],
       event: cleanEv,
       ...(sourceThumbnail ? { sourceThumbnail } : {}),
-      ...(transcripts.length ? { _transcripts: transcripts } : {}),
+      ...(transcriptsTouched || attachedState === "missing" ? { _transcripts: transcripts } : {}),
       ...(initial ? {} : { _position: position }),
     });
   };
@@ -1764,36 +1782,71 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
           className="w-full rounded-lg border px-3 py-2 text-xs outline-none focus:ring-2" />
         <p style={{ color: COLORS.textFaint }} className="text-[10px] mt-1">The page the video came from. Editors never see this.</p>
           </label>
-          {/* transcripts, each added with where it's from; Clip Studio loads them with the task */}
+          {/* transcripts: one per video (matched to its link), plus any other source; Clip Studio loads them with the task */}
           <div className="flex flex-col gap-2 mt-3" data-testid="form-transcripts">
             <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Transcripts</span>
-            {transcripts.length === 0 && initialSources.length > 0 && (
-              <p style={{ color: COLORS.textMuted }} className="text-xs">Attached: {initialSources.map((x) => `${x.outlet}${x.name ? ` · ${x.name}` : ""}`).join(", ")}. Adding a file here replaces them.</p>
-            )}
-            {transcripts.map((x, i) => (
-              <div key={i} style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border }} className="rounded-lg border px-3 py-2 flex items-center gap-2" data-testid="form-transcript">
-                <span style={{ color: COLORS.violet }} className="text-xs font-bold w-4">{String.fromCharCode(65 + i)}</span>
-                <span className="flex-1 min-w-0">
-                  <span style={{ color: COLORS.textPrimary }} className="block text-[13px] font-semibold truncate">{x.outlet}{x.name ? ` · ${x.name}` : ""}</span>
-                  <span style={{ color: COLORS.textMuted }} className="block text-[11px] truncate">{x.fileName} · {x.text.split(/\s+/).filter(Boolean).length.toLocaleString("en-US")} words{x.link ? " · with link" : ""}</span>
-                </span>
-                <button type="button" onClick={() => setTranscripts(transcripts.filter((_, k) => k !== i))} aria-label="Remove" style={{ color: COLORS.textMuted }} className="text-lg leading-none px-1">×</button>
-              </div>
-            ))}
+            {attachedState === "loading" && <p style={{ color: COLORS.textMuted }} className="text-xs">Loading the attached transcripts…</p>}
+            {attachedState === "missing" && <p style={{ color: COLORS.orange }} className="text-xs">This task listed transcripts ({initialSources.map((x) => x.name || x.outlet).join(", ")}), but they aren't stored with it (it may be a copy of another task). Add them below; saving clears the old listing.</p>}
+            {(() => {
+              const allLinks = [...links].filter((l) => l && l.url);
+              const fileTo = async (file, link) => {
+                if (!file) return;
+                const text = cleanTranscript(await file.text());
+                putTranscripts([...transcripts.filter((x) => x.link !== link.url), { outlet: ev.organization || (found && found.outlet) || "", name: link.label || nameFromFile(file.name), link: link.url, text, fileName: file.name }]);
+              };
+              return (
+                <>
+                  {allLinks.map((l) => {
+                    const k = transcripts.findIndex((x) => x.link === l.url);
+                    const x = k >= 0 ? transcripts[k] : null;
+                    return (
+                      <div key={l.url} style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border }} className="rounded-lg border px-3 py-2 flex items-center gap-2" data-testid="form-link-transcript">
+                        <span style={{ width: 8, height: 8, borderRadius: 4, flex: "none", background: x ? COLORS.teal : COLORS.border }} />
+                        <span className="flex-1 min-w-0">
+                          <span style={{ color: COLORS.textPrimary }} className="block text-[13px] font-semibold truncate">{l.label || l.url}</span>
+                          <span style={{ color: COLORS.textMuted }} className="block text-[11px] truncate">{x ? `${x.fileName === "attached" ? "attached" : x.fileName} · ${x.text.split(/\s+/).filter(Boolean).length.toLocaleString("en-US")} words` : "No transcript"}</span>
+                        </span>
+                        <label style={{ borderColor: COLORS.border, color: x ? COLORS.textMuted : COLORS.teal }} className="rounded-md border px-2.5 min-h-[32px] flex items-center text-xs font-semibold cursor-pointer shrink-0">
+                          <input type="file" accept=".txt,.srt,.vtt,text/plain" className="hidden" onChange={(e) => { fileTo(e.target.files && e.target.files[0], l); e.target.value = ""; }} />
+                          {x ? "Replace" : "Add transcript"}
+                        </label>
+                        {x && <button type="button" onClick={() => putTranscripts(transcripts.filter((_, j) => j !== k))} aria-label="Remove" style={{ color: COLORS.textMuted }} className="text-lg leading-none px-1">×</button>}
+                      </div>
+                    );
+                  })}
+                  {transcripts.map((x, i) => (allLinks.some((l) => l.url === x.link) ? null : (
+                    <div key={`o${i}`} style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border }} className="rounded-lg border px-3 py-2 flex items-center gap-2" data-testid="form-transcript">
+                      <span style={{ width: 8, height: 8, borderRadius: 4, flex: "none", background: COLORS.violet }} />
+                      <span className="flex-1 min-w-0">
+                        <span style={{ color: COLORS.textPrimary }} className="block text-[13px] font-semibold truncate">{x.outlet}{x.name ? ` · ${x.name}` : ""}</span>
+                        <span style={{ color: COLORS.textMuted }} className="block text-[11px] truncate">{x.fileName === "attached" ? "attached" : x.fileName} · {x.text.split(/\s+/).filter(Boolean).length.toLocaleString("en-US")} words{x.link ? " · with link" : ""}</span>
+                      </span>
+                      {allLinks.length > 0 && (
+                        <select value="" onChange={(e) => { const l = allLinks.find((z) => z.url === e.target.value); if (l) putTranscripts(transcripts.filter((z, j) => j === i || z.link !== l.url).map((z, j) => (z === x ? { ...z, link: l.url, name: l.label || z.name } : z))); }}
+                          style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border, color: COLORS.textPrimary }} className="rounded-md border px-2 min-h-[32px] text-xs" data-testid="form-assign">
+                          <option value="">Which video?</option>
+                          {allLinks.map((l) => <option key={l.url} value={l.url}>{l.label || l.url}</option>)}
+                        </select>
+                      )}
+                      <button type="button" onClick={() => putTranscripts(transcripts.filter((_, j) => j !== i))} aria-label="Remove" style={{ color: COLORS.textMuted }} className="text-lg leading-none px-1">×</button>
+                    </div>
+                  )))}
+                </>
+              );
+            })()}
             <label style={{ borderColor: COLORS.border, color: COLORS.teal }} className="self-start rounded-lg border border-dashed px-3 min-h-[38px] flex items-center text-[13px] font-semibold cursor-pointer" data-testid="form-add-transcript">
               <input type="file" accept=".txt,.srt,.vtt,text/plain" className="hidden" onChange={async (e) => {
                 const f = e.target.files && e.target.files[0]; e.target.value = "";
                 if (!f) return;
                 const text = cleanTranscript(await f.text());
-                const first = transcripts.length === 0;
-                setPendingTranscript({ fileName: f.name, text, outlet: first ? (ev.organization || (found && found.outlet) || "") : "", name: first ? (title.trim() || nameFromFile(f.name)) : nameFromFile(f.name), link: first ? (linkUrl.trim() || (links[0] && links[0].url) || "") : "" });
+                setPendingTranscript({ fileName: f.name, text, outlet: ev.organization || (found && found.outlet) || "", name: nameFromFile(f.name), link: "" });
               }} />
-              + Add a transcript file
+              {links.some((l) => l && l.url) ? "+ Another source (not one of these videos)" : "+ Add a transcript file"}
             </label>
-            <span style={{ color: COLORS.textFaint }} className="text-[11px]">Optional. Add one for each source video; you'll be asked where each is from. Clip Studio loads them when this task is picked.</span>
+            <span style={{ color: COLORS.textFaint }} className="text-[11px]">Optional. One transcript per video; Clip Studio loads them when this task is picked, and each clip says which video it's from.</span>
           </div>
           {pendingTranscript && <SourceDialog initial={pendingTranscript} adding={transcripts.length > 0} onCancel={() => setPendingTranscript(null)}
-            onConfirm={(meta) => { setTranscripts([...transcripts, { ...meta, text: pendingTranscript.text, fileName: pendingTranscript.fileName }]); setPendingTranscript(null); }} />}
+            onConfirm={(meta) => { putTranscripts([...transcripts, { ...meta, text: pendingTranscript.text, fileName: pendingTranscript.fileName }]); setPendingTranscript(null); }} />}
         </FormSection>
 
         {outputType === "voiceover" && !fullEvent ? (

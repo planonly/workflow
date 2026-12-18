@@ -1255,7 +1255,9 @@ function WorkflowController({ user }) {
   // transcripts (not in the task, which every screen syncs), under "task-<id>";
   // the task itself only records where each one is from.
   const attachTranscripts = (taskId, list) => {
-    if (!taskId || !Array.isArray(list) || !list.length) return null;
+    if (!taskId || !Array.isArray(list)) return null;
+    // all removed: the stored text goes and the task stops listing any
+    if (!list.length) { transcriptsCol().doc(`task-${taskId}`).delete().catch(() => {}); return []; }
     transcriptsCol().doc(`task-${taskId}`).set({ transcript: composeSources(list), taskId }).catch(() => setSyncStatus("error"));
     return list.map((x) => ({ outlet: x.outlet || "", name: x.name || "", link: x.link || "" }));
   };
@@ -1416,7 +1418,7 @@ function WorkflowController({ user }) {
   // Full edit of a task's content (title/description/links/assignee/channel/due date), not just its status.
   const updateTask = (taskId, fieldsIn) => {
     const { _transcripts, ...fields } = fieldsIn || {};
-    if (_transcripts && _transcripts.length) fields.sources = attachTranscripts(taskId, _transcripts);
+    if (Array.isArray(_transcripts)) fields.sources = attachTranscripts(taskId, _transcripts);
     setTasks((t) => t.map((x) => (x.id === taskId ? { ...x, ...fields } : x)));
     tasksCol().doc(taskId).update(fields).catch(() => setSyncStatus("error"));
   };
@@ -2125,6 +2127,7 @@ function WorkflowController({ user }) {
           channels={scopedChannels}
           tasks={tasks}
           skippedTasks={isSupervisor ? skippedTasks : []}
+          onFetchTaskTranscript={fetchTaskTranscript}
           runs={runs}
           isSupervisor={isSupervisor}
           onCreate={createTask}
