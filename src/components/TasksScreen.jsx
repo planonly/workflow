@@ -238,7 +238,7 @@ export default function TasksScreen({ loading = false, onFetchTaskTranscript, us
   };
   const duplicate = (task) => {
     // a copy doesn't carry the original's transcripts (they're stored under the original's id)
-    const { id, status, doneAt, order, createdAt, assignedByUid, recordingLink, sources, skippedAt, skippedByUid, ...rest } = task;
+    const { id, status, doneAt, order, createdAt, assignedByUid, recordingLink, sources, transcriptText, skippedAt, skippedByUid, ...rest } = task;
     onCreate({ ...rest, title: `${task.title} (copy)` });
   };
 
@@ -1499,9 +1499,10 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
       const list = t ? parseSources(t) : [];
       if (list.length) { setTranscripts(list.map((x) => ({ outlet: x.outlet, name: x.name, link: x.link, text: x.text, fileName: "attached" }))); setAttachedState("loaded"); }
       else setAttachedState("missing");
-    });
+    }).catch((e) => { if (live) { setAttachedState("unreadable"); setAttachedWhy((e && e.message) || ""); } });
     return () => { live = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [attachedWhy, setAttachedWhy] = useState("");
   const [transcriptsTouched, setTranscriptsTouched] = useState(false);
   const putTranscripts = (list) => { setTranscriptsTouched(true); setTranscripts(list); };
   const [assignedToUid, setAssignedToUid] = useState(initial?.assignedToUid || "");
@@ -1786,6 +1787,7 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
           <div className="flex flex-col gap-2 mt-3" data-testid="form-transcripts">
             <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Transcripts</span>
             {attachedState === "loading" && <p style={{ color: COLORS.textMuted }} className="text-xs">Loading the attached transcripts…</p>}
+            {attachedState === "unreadable" && <p style={{ color: COLORS.orange }} className="text-xs">The attached transcripts couldn't be read{attachedWhy ? ` (${attachedWhy})` : ""}. Adding files here replaces them.</p>}
             {attachedState === "missing" && <p style={{ color: COLORS.orange }} className="text-xs">This task listed transcripts ({initialSources.map((x) => x.name || x.outlet).join(", ")}), but they aren't stored with it (it may be a copy of another task). Add them below; saving clears the old listing.</p>}
             {(() => {
               const allLinks = [...links].filter((l) => l && l.url);

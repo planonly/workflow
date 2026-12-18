@@ -1256,14 +1256,33 @@ function WorkflowController({ user }) {
   // the task itself only records where each one is from.
   const attachTranscripts = (taskId, list) => {
     if (!taskId || !Array.isArray(list)) return null;
+    const del = firebase.firestore.FieldValue.delete();
     // all removed: the stored text goes and the task stops listing any
-    if (!list.length) { transcriptsCol().doc(`task-${taskId}`).delete().catch(() => {}); return []; }
-    transcriptsCol().doc(`task-${taskId}`).set({ transcript: composeSources(list), taskId }).catch(() => setSyncStatus("error"));
+    if (!list.length) {
+      transcriptsCol().doc(`task-${taskId}`).delete().catch(() => {});
+      tasksCol().doc(taskId).update({ transcriptText: del }).catch(() => {});
+      return [];
+    }
+    const text = composeSources(list);
+    // Kept apart from the task (which every screen syncs). If that save is
+    // refused, the text goes on the task itself so it's never lost.
+    transcriptsCol().doc(`task-${taskId}`).set({ transcript: text, taskId })
+      .then(() => tasksCol().doc(taskId).update({ transcriptText: del }).catch(() => {}))
+      .catch((e) => {
+        console.warn("Task transcript save refused, keeping it on the task instead:", e && e.code);
+        setTimeout(() => tasksCol().doc(taskId).update({ transcriptText: text }).catch(() => setSyncStatus("error")), 1500);
+      });
     return list.map((x) => ({ outlet: x.outlet || "", name: x.name || "", link: x.link || "" }));
   };
+  // The transcripts attached to a task: from their own store, else from the
+  // task itself. Throws (with the reason) when neither can be read.
   const fetchTaskTranscript = async (taskId) => {
     if (!taskId) return null;
-    try { const snap = await transcriptsCol().doc(`task-${taskId}`).get(); return snap.exists ? snap.data().transcript || null : null; } catch (e) { return null; }
+    let why = "";
+    try { const snap = await transcriptsCol().doc(`task-${taskId}`).get(); if (snap.exists && snap.data().transcript) return snap.data().transcript; } catch (e) { why = (e && (e.code || e.message)) || "read refused"; }
+    try { const t = await tasksCol().doc(taskId).get(); if (t.exists && t.data().transcriptText) return t.data().transcriptText; } catch (e) { why = why || (e && (e.code || e.message)) || "read refused"; }
+    if (why) { const err = new Error(why); err.code = why; throw err; }
+    return null;
   };
   const createTask = (taskDataIn) => {
     const { _transcripts, ...taskData } = taskDataIn || {};

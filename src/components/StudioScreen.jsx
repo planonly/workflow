@@ -568,16 +568,19 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const sourcesNow = useMemo(() => parseSources(transcript), [transcript]);
   // A task that came with transcripts: load them when it's picked, unless a
   // transcript for this task is already on screen.
+  const [taskTranscriptNote, setTaskTranscriptNote] = useState("");
   const taskSourcesSig = taskContext && taskContext.sources && taskContext.sources.length ? `${taskId}:${taskContext.sources.length}` : "";
   useEffect(() => {
     if (!taskSourcesSig || !onFetchTaskTranscript) return undefined;
     if (transcript.trim() && transcriptTaskId === taskId) return undefined;
     let live = true;
+    setTaskTranscriptNote("");
     onFetchTaskTranscript(taskId).then((t) => {
-      if (!live || !t) return;
+      if (!live) return;
+      if (!t) { setTaskTranscriptNote("This task lists transcripts, but none are stored with it. Add them here, or on the task (Edit)."); return; }
       setTranscript(t); setTranscriptTaskId(taskId);
       setFileName(parseSources(t).map((x) => x.name).join(" + "));
-    });
+    }).catch((e) => { if (live) setTaskTranscriptNote(`The transcripts added on the task couldn't be loaded${e && e.message ? ` (${e.message})` : ""}. Add them here for now.`); });
     return () => { live = false; };
   }, [taskSourcesSig]); // eslint-disable-line react-hooks/exhaustive-deps
   const confirmSource = ({ outlet, name, link }) => {
@@ -2487,6 +2490,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 {perLink ? (
                   <div style={{ ...wsCard }} className="flex flex-col gap-2.5 p-4" data-testid="ws-step-transcript">
                     <div className="flex items-center gap-2.5">{stepNum(2, sourceList.length > 0)}<span style={wsLabel}>Transcripts · one per video</span></div>
+                    {taskTranscriptNote && !sourceList.length && <p data-testid="ws-task-transcript-note" style={{ color: "#F5A524" }} className="text-xs">{taskTranscriptNote}</p>}
                     {linkedLinks.map((l) => {
                       const k = sourceList.findIndex((x) => x.link === l.url);
                       const src = k >= 0 ? sourceList[k] : null;
