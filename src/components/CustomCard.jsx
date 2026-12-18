@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { STYLES, styleById } from "../lib/bespoke/styles";
 import { COLORS } from "../lib/core";
 import { clock, len } from "../lib/voPlan";
 import { GFX, gfxName } from "./MotionCard";
@@ -104,11 +105,13 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
     setProgress(null);
   };
 
+  // the style it's drawn in; changing it here redesigns in that style
+  const [style, setStyle] = useState(g.style || STYLES[0].id);
   const redesign = async () => {
     if (!onDesign || designing) return;
     setErr(""); setDesigning("Designing…");
     try {
-      const r = await onDesign(g, { note: ask.trim(), previous: code, dur, onStatus: setDesigning });
+      const r = await onDesign({ ...g, style }, { note: ask.trim(), previous: code, dur, onStatus: setDesigning });
       setCode(r.code); setNote(r.note || ""); setAsk("");
       if (onSave) onSave(g.id, { code: r.code, note: r.note || "", at: Date.now() });
     } catch (e) {
@@ -137,6 +140,7 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
           </ol>
         )}
         {g.source && <span style={{ color: COLORS.textMuted }} className="text-xs">Facts from: {g.source}</span>}
+        <span style={{ color: COLORS.textMuted }} className="text-xs" data-testid={`gfx-style-name-${g.id}`}>Style: {style === "own" ? "animator's own look" : (styleById(style) || STYLES[0]).name}</span>
         {note && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">{note}</span>}
         <div className="flex flex-wrap items-center gap-2 mt-auto">
           {code && (
@@ -151,6 +155,11 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
           <div className="flex flex-wrap items-center gap-2">
             <input value={ask} onChange={(e) => setAsk(e.target.value)} disabled={!!designing} placeholder={code ? "What to change (optional), e.g. show the slick spreading south" : "Anything to steer it (optional)"} data-testid={`gfx-note-${g.id}`}
               style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }} className="flex-1 min-w-[180px] min-h-[40px] rounded-lg border px-3 text-[13px] outline-none" />
+            <select value={style} onChange={(e) => setStyle(e.target.value)} disabled={!!designing} aria-label="Style" data-testid={`gfx-style-${g.id}`}
+              style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }} className="min-h-[40px] rounded-lg border px-2 text-[13px]">
+              {STYLES.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              <option value="own">Animator's own look</option>
+            </select>
             <button type="button" onClick={redesign} disabled={!!designing} data-testid={`gfx-redesign-${g.id}`}
               style={{ borderColor: GFX.border, color: GFX.text }} className="min-h-[40px] px-3.5 rounded-lg border text-[13px] font-bold disabled:opacity-40">
               {designing ? "Designing…" : code ? "Redesign" : "Design it"}

@@ -5,6 +5,7 @@ import { streamAndParse } from "../ai";
 import { stills, changesAt } from "./sandbox";
 import { prepareGeo, describeGeo } from "./geo";
 import { estimateCues } from "../voPlan";
+import { styleById, STYLES } from "./styles";
 
 // What the animator gets besides the canvas: only plumbing (timing to the
 // narration, real geography, the source line). No house look, no ready-made
@@ -25,8 +26,8 @@ const KIT_DOC = `WHAT YOU HAVE
 
 const RULES = `You are a motion designer making ONE animation for a political explainer on YouTube: the kind of video that explains what happened in politics, how the system works and why it matters. You build it as JavaScript that draws each frame on a 1920x1080 canvas.
 
-THE LOOK IS YOURS
-  You decide everything: the concept, the visual style, the colours, the background, the type, the composition and the motion. There is no house style and no template. Draw it yourself, the way a good explainer designer would for this one moment.
+THE LOOK
+  When a STYLE is given below the brief, draw in it: its surface, palette, objects, motion and recipe, with your own concept and composition for this moment. When the style is "own", you decide everything: the concept, the look, the colours, the background, the type and the motion. Either way there are no templates: the picture is designed for this one moment.
 
 CLEAR, NOT CROWDED
   - One point per animation, and one focal point on screen at a time. The viewer gets it in three seconds, while also listening.
@@ -135,6 +136,7 @@ const describe = (g, dur) => { const onScreen = onScreenSource(g.source, g._outl
   `THE MOMENT IT PLAYS OVER (narration): "${g.covers || ""}"`,
   `DURATION: about ${Math.round(dur)} seconds`,
   `BRIEF: ${g.brief || g.title || ""}`,
+  g.style !== "own" && styleById(g.style || STYLES[0].id) ? `STYLE: ${styleById(g.style || STYLES[0].id).look}` : "STYLE: own (invent the look for this moment)",
   Array.isArray(g.beats) && g.beats.length ? `STORYBOARD (build exactly these beats, in this order; each one starts as its words are spoken, at kit.cue(those words) - 0.15, and nothing in a beat appears before its words):\n${g.beats.map((b, i) => `  ${i + 1}. at "${b.at}": ${b.show || ""}`).join("\n")}` : "",
   `FACTS (the only facts you may show):\n${(Array.isArray(g.facts) ? g.facts : [g.facts]).filter(Boolean).map((f) => `  - ${f}`).join("\n") || "  (none beyond the narration)"}`,
   `SOURCE LINE ON SCREEN: ${onScreen ? `kit.finish(ctx, t, { source: ${JSON.stringify(onScreen)}, vignette: 0, grain: 0 }) — exactly this, nothing added` : "none: call kit.finish(ctx, t, { vignette: 0, grain: 0 }) with no source"}`,

@@ -4,6 +4,7 @@ import { gapsIn } from "./coverage";
 import { snapClip } from "./clipSnap";
 import { sourceOf, parseSources, sourceLabel } from "./sources";
 import { providerOf, streamGemini } from "./providers";
+import { STYLES, styleById, styleMenu } from "./bespoke/styles";
 // Claude client for turning a clip transcript into a publishing package.
 //
 // The API key is held in this browser only — never committed, never synced to
@@ -1658,10 +1659,14 @@ SHOTS — footage and photos only:
 BESIDE A LONG CLIP — a source clip longer than about 25 seconds never plays alone full screen. Answer for that clip's id too, with "graphics" only: half-screen custom animations ("kind": "custom", "half": true) that play beside it while the clip runs in the left half of the frame. Each one's "covers" is a stretch of the clip's quote, copied exactly. The designer draws it in the right half only, so brief it for a tall, narrow space: what the speaker is talking about, as a picture (the figures, the dates, the document, the people named, the place), specific facts, never a restatement of the quote. One per 15 seconds or so of clip. No shots for clips.
 
 ANIMATIONS (graphics): every one is designed from scratch by a motion designer for its moment, the way the best explainer channels and graphics desks work (Vox, Kurzgesagt, Johnny Harris, the New York Times, Bloomberg). There are no templates. Each one is:
-    { "kind": "custom", "covers": "", "title": "a few words naming it for the editor", "brief": "the designer's brief (see below)", "beats": [ { "at": "the exact words of the narration where this beat starts, copied from covers", "show": "what appears or changes at that moment" } ], "facts": ["every name, number, date, place or quote it may show, exactly as the source states it"], "source": "the outlet or publication the facts come from, as a viewer would read it: 'CNN', 'Bloomberg', 'Congress.gov'. Never 'transcript', a timecode, a speaker label or 'the script'", "map": { … } only when it shows geography (see MAPS) }
+    { "kind": "custom", "covers": "", "title": "a few words naming it for the editor", "brief": "the designer's brief (see below)", "beats": [ { "at": "the exact words of the narration where this beat starts, copied from covers", "show": "what appears or changes at that moment" } ], "facts": ["every name, number, date, place or quote it may show, exactly as the source states it"], "source": "the outlet or publication the facts come from, as a viewer would read it: 'CNN', 'Bloomberg', 'Congress.gov'. Never 'transcript', a timecode, a speaker label or 'the script'", "style": "the style it is drawn in (see STYLES)", "map": { … } only when it shows geography (see MAPS) }
   - Use them for whatever a viewer would otherwise have to imagine: where something happened and how places relate, a figure and its scale, a comparison, the order of events, how something works, who is connected to whom, the key line of a document, a fact worth holding on screen.
   - "covers" is the exact sentence or sentences of this block's "text" that the animation plays over, copied character for character. The animation runs for exactly that stretch of the narration.
   - Plan them for the whole video before you write: count them against the voice-over length, and give every place a map the first time it matters. Vary them: no two in a row built on the same idea or layout.
+  - STYLES. Every animation names the style it is drawn in, from this library:
+${styleMenu()}
+  - "own": the animator invents a look for this one moment (only when no style above suits it).
+    Keep ONE style for the whole video so it looks like one piece; use another only for a moment that clearly needs it.
   - THE BRIEF is the idea, not the design: the ONE thing the viewer must understand by the end, in a sentence, and which words of the narration each fact belongs to. The animator decides everything about how it looks and moves. Don't describe layout, boxes, colours, icons or style.
   - ONE POINT, FEW FACTS. Each animation makes one point, with at most three or four facts. A frame a viewer can read in three seconds beats a frame that holds everything. If a moment has more to say, split it into two animations, or leave the rest to the narration.
   - Even a simple fact gets a picture: a figure is a counter with what it counts drawn beside it; a quote sits with its speaker and the moment it was said; a list of people or organisations is drawn as who they are and how they connect, never as a stack of text; "established versus speculation" is what is known drawn solid and what isn't drawn as an outline or a question mark.
@@ -2300,6 +2305,8 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         customs.forEach((g) => {
           const nw = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9%$\s]/g, " ").replace(/\s+/g, " ").trim();
           const cov = nw(g.covers); let from = 0;
+          // a style from the library, or the animator's own; unknown or missing → the library's first
+          g.style = g.style === "own" || styleById(g.style) ? g.style : STYLES[0].id;
           g.beats = (Array.isArray(g.beats) ? g.beats : []).filter((b) => { if (!b || !b.at) return false; const i = cov.indexOf(nw(b.at), from); if (i < 0) return false; from = i; return true; }).slice(0, 6);
         });
         customs.forEach((g) => { g._dur = Math.max(5, Math.min(20, Math.round(wordsIn(g.covers) / 2.5) || 8)); });
