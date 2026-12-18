@@ -936,11 +936,11 @@ function TaskDetail({ task, act, due, rank, profiles, channels, teamMembers, wor
         // with start/end points always gets the command button.
         // Streams first, then anything else the command-line downloader can fetch.
         (isYouTube(l.url) || l.start || l.end)
-          ? <YouTubeDownload key={i} link={l} taskTitle={task.title} onStarted={trackDl ? () => downloads.start(task.id, l.label) : null} />
+          ? <YouTubeDownload key={i} link={l} taskTitle={fileTitle(task, l)} onStarted={trackDl ? () => downloads.start(task.id, l.label) : null} />
           : (l.isStream || isM3u8(l.url))
-          ? <VideoDownload key={i} link={l} taskTitle={task.title} onStarted={trackDl ? () => downloads.start(task.id, l.label) : null} onFinished={trackDl ? finishDl : null} />
+          ? <VideoDownload key={i} link={l} taskTitle={fileTitle(task, l)} onStarted={trackDl ? () => downloads.start(task.id, l.label) : null} onFinished={trackDl ? finishDl : null} />
           : isDownloadable(l.url)
-          ? <YouTubeDownload key={i} link={l} taskTitle={task.title} onStarted={trackDl ? () => downloads.start(task.id, l.label) : null} />
+          ? <YouTubeDownload key={i} link={l} taskTitle={fileTitle(task, l)} onStarted={trackDl ? () => downloads.start(task.id, l.label) : null} />
           : (
             <a key={i} href={l.url} target="_blank" rel="noopener noreferrer" style={{ ...box, color: COLORS.teal }}
               className="flex items-center gap-2 rounded-lg border px-3 py-2.5 text-[13px] hover:opacity-80 transition-opacity"><LinkIcon size={13} /> {l.label}</a>
@@ -1899,6 +1899,15 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
   );
 }
 
+// The saved file's name: the task title, plus the link's own label when the
+// task has more than one link, so each download is its own file instead of
+// the second one being skipped as "already downloaded".
+function fileTitle(task, link) {
+  const many = (task.links || []).length > 1;
+  const label = (link && link.label || "").trim();
+  return many && label && label !== task.title ? `${task.title} ${label}` : task.title || label;
+}
+
 function VideoDownload({ link, taskTitle, onStarted, onFinished }) {
   const [state, setState] = useState("idle"); // idle | working | done | error
   const [progress, setProgress] = useState({ done: 0, total: 0, phase: "" });
@@ -1914,7 +1923,8 @@ function VideoDownload({ link, taskTitle, onStarted, onFinished }) {
   const manualInputRef = useRef(null);
   const abortRef = useRef(null);
 
-  const safeName = (taskTitle || link.label || "video").replace(/[^a-z0-9]+/gi, "_").slice(0, 60);
+  const full = (taskTitle || link.label || "video").replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "");
+  const safeName = full.length > 70 ? `${full.slice(0, 55)}_${full.slice(-14)}`.replace(/_+/g, "_") : full;
 
   const start = async () => {
     setState("working"); setError(null); setErrorCode(null); setProgress({ done: 0, total: 0, phase: "manifest" });

@@ -363,7 +363,9 @@ export function describeClip(clip) {
 
 export function ytDlpCommand(url, name, isStream, clip) {
   const hasClip = !!(clip && (clip.start || clip.end));
-  const safe = (name || "video").replace(/[^a-z0-9]+/gi, "_").slice(0, 60);
+  // keep the end of the name (a link's label like "cnn_2") when shortening
+  const full = (name || "video").replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "");
+  const safe = full.length > 70 ? `${full.slice(0, 55)}_${full.slice(-14)}`.replace(/_+/g, "_") : full;
   // Premiere can't decode AV1 or VP9, and YouTube now serves AV1 inside .mp4
   // containers — so asking for "mp4" isn't enough. Demand H.264 (avc1) video
   // and AAC (mp4a) audio explicitly, falling back progressively.
