@@ -141,7 +141,9 @@ const describe = (g, dur) => { const onScreen = onScreenSource(g.source, g._outl
   Array.isArray(g.beats) && g.beats.length ? `STORYBOARD (build exactly these beats, in this order; each one starts as its words are spoken, at kit.cue(those words) - 0.15, and nothing in a beat appears before its words):\n${g.beats.map((b, i) => `  ${i + 1}. at "${b.at}": ${b.show || ""}`).join("\n")}` : "",
   `FACTS (the only facts you may show):\n${(Array.isArray(g.facts) ? g.facts : [g.facts]).filter(Boolean).map((f) => `  - ${f}`).join("\n") || "  (none beyond the narration)"}`,
   `SOURCE LINE ON SCREEN: ${onScreen ? `kit.finish(ctx, t, { source: ${JSON.stringify(onScreen)}, vignette: 0, grain: 0 }) — exactly this, nothing added` : "none: call kit.finish(ctx, t, { vignette: 0, grain: 0 }) with no source"}`,
-  g.half ? "LAYOUT: half screen. The source clip plays in the left half of the frame (x 0–960, y 270–810), so draw everything in the right half only (x 1010–1800), and keep the left half empty." : "",
+  g.half && (g.style || STYLES[0].id) === "press"
+    ? "LAYOUT: beside the clip. The source clip is keyed into a green window on the left: draw it with kit.press.window(ctx, t, 96, 200, 1040, 585, { label: <where the clip is from, e.g. \"Senate Budget Committee\">, from: \"full\", at: 0.3, dur: 0.8 }) (the first animation beside a clip starts full screen with from: \"full\"; later ones leave from out, so the window is in place from the first frame). Your graphic goes on a card to its right, kit.press.card(ctx, t, 1176, 200, 648, 585, { at }), drawn in ink on the paper. Under them, kit.press.strip(ctx, t, { headline: <the point, as a news headline>, topic: <one word> }). Nothing may cover the green window."
+    : g.half ? "LAYOUT: half screen. The source clip plays in the left half of the frame (x 0–960, y 270–810), so draw everything in the right half only (x 1010–1800), and keep the left half empty." : "",
 ].filter(Boolean).join("\n\n"); };
 
 // The narration's words with when each is spoken, for the designer to cue from.

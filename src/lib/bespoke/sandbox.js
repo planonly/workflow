@@ -16,6 +16,11 @@ import f600 from "@fontsource/figtree/files/figtree-latin-600-normal.woff2";
 import f700 from "@fontsource/figtree/files/figtree-latin-700-normal.woff2";
 import s400 from "@fontsource/source-serif-4/files/source-serif-4-latin-400-normal.woff2";
 import s600 from "@fontsource/source-serif-4/files/source-serif-4-latin-600-normal.woff2";
+import i500 from "@fontsource/inter-tight/files/inter-tight-latin-500-normal.woff2";
+import i700 from "@fontsource/inter-tight/files/inter-tight-latin-700-normal.woff2";
+import i800 from "@fontsource/inter-tight/files/inter-tight-latin-800-normal.woff2";
+import m500 from "@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2";
+import m700 from "@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-normal.woff2";
 
 const HTML = `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; img-src blob: data:; font-src blob: data:; connect-src 'none'">
@@ -40,7 +45,8 @@ window.parent.postMessage({ type: "loaded" }, "*");
 let assetsP = null;
 function brandAssets() {
   if (!assetsP) {
-    const fonts = [["FP Figtree", 400, f400], ["FP Figtree", 500, f500], ["FP Figtree", 600, f600], ["FP Figtree", 700, f700], ["FP Serif", 400, s400], ["FP Serif", 600, s600]];
+    const fonts = [["FP Figtree", 400, f400], ["FP Figtree", 500, f500], ["FP Figtree", 600, f600], ["FP Figtree", 700, f700], ["FP Serif", 400, s400], ["FP Serif", 600, s600],
+      ["FP Inter Tight", 500, i500], ["FP Inter Tight", 700, i700], ["FP Inter Tight", 800, i800], ["FP Mono", 500, m500], ["FP Mono", 700, m700]];
     assetsP = Promise.all([
       Promise.all(fonts.map(([family, weight, url]) => fetch(url).then((r) => r.arrayBuffer()).then((buf) => ({ family, weight, buf })).catch(() => null))),
       fetch(quillUrl).then((r) => r.blob()).catch(() => null),

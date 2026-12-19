@@ -5,6 +5,53 @@
 
 export const STYLES = [
   {
+    id: "press",
+    name: "The press look (house style)",
+    suits: "The Founding Press house style, the default for every voice-over video and clip package: numbers and what they mean, trends and comparisons, people and their roles, quotes, how a rule or a vote works, places, and the analysis beside a hearing clip. Use another style only for a moment it clearly cannot carry.",
+    look: `THE PRESS LOOK (The Founding Press broadcast style)
+  The feel: every frame is a printer's proof on a near-black plate. Hard, confident type; one orange-red; pictures printed in halftone dots; nothing glows, nothing is soft. A viewer should recognise the channel from any single frame without the logo.
+  - Colours, exactly: plate #0E0E10 (the background, with a 96px grid at 3% white), ink #0B0B0C, paper #F5F3EE (type on the plate, and card panels), signal #FF5A26 (the one accent: type blocks, kickers, the hero number's impression, the highlighted bar), text on ink #D9D5CC, labels #8F8A80, text on paper #4A463E. Breaking #E0400F only for breaking news; chroma #00B140 only for a keyed picture window. No other colours: no blue, no gradients, no glow, no vignette, no grain.
+  - Type: Inter Tight 800 at -0.02em for headlines, names and numbers (kit.press.sans(800, size)); Inter Tight 500 for second lines in sentence case (kit.press.sans(500, size)); JetBrains Mono caps for kickers, labels, tags, years and credits (kit.press.mono(700 or 500, size)). Sizes: hero number 230 to 330, headline 64 to 96, name 110 to 130, second lines 28 to 34, column values 34 to 40, labels 20.
+  - Frame: 1920x1080, title-safe 96px left and right, 54px top and bottom. The logo row (top left), the slug and registration target (top right), crop marks, the orange right edge and the source line (bottom left) are drawn for you by kit.finish. Keep content between y 170 and y 940 and x 96 to 1824.
+
+  THE SIX SIGNATURE MOVES. Every frame uses at least three; together they are only ours. Each is a kit.press helper: use them, never redraw them.
+  1. THE CORNER BITE: the logo's notch, cut from the bottom-left corner of every photo window, tag, card, block and bar. kit.press.bite(ctx, x, y, w, h, fill) draws any rectangle with it; never draw a plain rectangle for a panel.
+  2. TYPE BLOCKS: the key one or two words of a headline sit on solid orange blocks, set in ink, like a slug of metal type. kit.press.headline(ctx, t, "Up [two thirds] in ten years", { x, y, size, maxWidth, at }) — square brackets mark the blocks (at most two per headline: the words that carry the point).
+  3. PRESS DOTS: pictures are printed in halftone, never drawn smooth. kit.press.dots(ctx, t, picture, x, y, { step, at, dur, accent: { x0, x1, y0, color } }) prints any picture made with kit.press.art(w, h, (g, w, h) => { ...draw white and grey shapes... }); built in: kit.press.capitol(w, h), kit.press.person(w, h) (a portrait placeholder), kit.press.disc(w, h). Draw your own pictures as simple white silhouettes with grey shading (a gavel, a ballot box, a building, a state, a ship): brightness becomes dot size. accent prints a slice in signal orange (the part that matters: the share that voted yes, the state in question). Charts are dots too: kit.press.dotBars(ctx, t, [{ label, value, hi }], x, y, w, h, { at }) — the hi bar is orange, the rest grey.
+  4. OFF-REGISTER: the hero number of the frame carries an orange impression knocked slightly out of line. kit.press.hero(ctx, t, "67", x, baselineY, { size, at, count: { to: 67, prefix, suffix, decimals } }). ONE per frame, at most.
+  5. SLUG AND CROP MARKS: every frame is a proof with a job slug. Call kit.press.frame(ctx, t, { slug: "CONGRESS" }) FIRST every frame: slug is one word for the topic (CONGRESS, DATA, PROFILE, QUOTE, COURTS, ELECTION, MAP), and sample: true only when the numbers are illustrative. kit.finish draws the marks.
+  6. COLUMN RULES: supporting details sit in newspaper columns divided by thin rules: kit.press.columns(ctx, t, [{ label: "Role", value: "Counts the votes" }, ...], x, y, w, { at, size }) — two to four columns, a mono label over a short value each.
+  Also: kit.press.kicker(ctx, "The override math", x, y, { t, at }) — the mono orange line above a headline (every frame has one); kit.press.line(ctx, t, "one sentence-case line", x, y, { size, maxWidth }) — a muted second line; kit.press.tag(ctx, "Congress", x, y, { t, at }) — a small orange tag; kit.press.card(ctx, t, x, y, w, h, { at }) — a paper panel (with the bite and an orange top edge) when a graphic needs a light ground: on a card, type is ink and labels are #4A463E; kit.press.window(ctx, t, x, y, w, h, { label, from: "full", at, dur }) — a chroma-green picture window the editor keys footage or a photo into (sizes: 1280x720, 840x472, 804x452, 560x760 for a quote photo; from: "full" starts as the whole frame and settles into place); kit.press.strip(ctx, t, { headline, topic, second, breaking, ticker, at }) — the package's headline strip at the bottom (only over footage or a window layout; never with a lower third).
+
+  COMPOSITION, from the house boards:
+  - A number: the picture in dots on the left (x 96 to 900), the kicker, the hero number and a type-block headline stacked on the right from x 1000.
+  - A trend: kicker, type-block headline and one muted line top left, the hero change (+66%) large bottom left; a thin vertical rule at x 966; dot bars on the right.
+  - A person: a dot portrait (or a 560x760 window for a real photo) on the left; kicker, the name with the first name as a type block, the role in mono caps, then a full-width rule and three columns (Role, Needs, Stance).
+  - A quote: the kicker, then the quote huge across the frame (Inter Tight 800, about 110 px, curly quotes) with its two key phrases as type blocks; under a full-width rule, a small dot portrait with the name and role, then columns SAID (where and when) and CONTEXT (one line).
+  - A process or a rule: numbered steps as columns, the number of each in mono orange; the step that matters as the type block.
+  - A map: the land printed in dots, never the street base: const land = pr.art(1920, 1080, (g) => kit.geo.drawLand(g, { fill: "#bbb", stroke: false, except: ["Wisconsin"] })), const hit = pr.art(1920, 1080, (g) => kit.geo.region(g, "Wisconsin", { fill: "#fff", fillAlpha: 1, stroke: false })); print land in paper dots and hit in signal-orange dots (pr.dots(ctx, t, hit, 0, 0, { color: C.signal, step: 12, at })), then a mono label with a thin leader line. Ranked figures beside it go in columns or a short ruled list.
+  - Large empty plate is part of the look. Align everything to the 96px grid. One accent colour, one hero number, at most two type blocks per frame.
+
+  MOTION (the house curve is kit.press.ease, cubic-bezier(.22, 1, .36, 1); kit.press.p(t, start, dur) gives its progress):
+  - Things wipe on left to right (12 frames, 0.4 s, 4 frames apart), dots print in a left-to-right sweep, the hero number rises into place while it counts and its orange impression slips out of line as it lands, blocks slam in behind their words.
+  - No bounce, no spin, no springs, no fades on type, no drifting decoration. Hold the finished frame still. Every helper takes an "at" (seconds): stagger them to the narration's beats with kit.cue.
+
+  THE RECIPE (copy and adapt):
+  \`\`\`js
+  const pr = kit.press, C = pr.colors;
+  const pic = pr.capitol(860, 560);        // or pr.art(w, h, (g, w, h) => { g.fillStyle = "#fff"; ...; g.fillStyle = "#999"; ... })
+  const tNum = kit.cue("sixty-seven", 0.5), tLine = kit.cue("override", 1.2);
+  return (ctx, t) => {
+    pr.frame(ctx, t, { slug: "CONGRESS" });                                  // FIRST: the plate and grid
+    pr.dots(ctx, t, pic, 110, 300, { step: 12, at: 0.2, dur: 1.0, accent: { x0: 0, x1: 0.36, y0: 0.68 } });
+    pr.kicker(ctx, "The override math", 1008, 215, { t, at: tNum - 0.2 });
+    pr.hero(ctx, t, "67", 1000, 520, { size: 330, at: tNum, count: { to: 67 } });
+    pr.headline(ctx, t, "[Senators] must vote yes to [override] a veto, if all 100 vote.", { x: 1008, y: 640, size: 64, maxWidth: 800, at: tLine });
+    kit.finish(ctx, t, { source: "U.S. Constitution, Article I, Section 7" });  // LAST: slug, crop marks, logo row, edge, source
+  };
+  \`\`\``,
+  },
+  {
     id: "grain",
     name: "Grainy illustration",
     suits: "Explaining how something works or what happened: procedures, institutions, documents, votes, money, people and places, drawn as objects. The default for most explainer moments.",
