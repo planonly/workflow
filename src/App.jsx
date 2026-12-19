@@ -1407,6 +1407,32 @@ function WorkflowController({ user }) {
     });
   };
 
+  // One newsworthy moment from a clip package becomes its own voice-over
+  // task: the clip plays, then the channel's analysis. It carries the moment's
+  // transcript (with timecodes), why it is news, and the analysis angle.
+  const createAnalysisTask = ({ video, key, excerpt, sourceTaskId }) => {
+    const src = (tasks || []).find((t) => t.id === sourceTaskId) || {};
+    const nw = (video && video.newsworthy) || {};
+    const name = (video && (video.titleDescriptive || video.titleQuote || video.segmentLabel)) || "Moment";
+    const link = (src.links || []).find((l) => l && l.url);
+    return createTask({
+      title: `Analysis — ${name}`.slice(0, 140),
+      description: [nw.why ? `Why it's news: ${nw.why}` : "", video && video.segmentLabel ? `Moment: ${video.segmentLabel}` : "", src.title ? `From: ${src.title}` : ""].filter(Boolean).join("\n"),
+      outputType: "voiceover",
+      voFormat: "clipAnalysis",
+      voAngle: nw.angle || "",
+      momentWhy: nw.why || "",
+      momentKey: key || "",
+      sourceTaskId: sourceTaskId || null,
+      links: src.links || [],
+      channelId: src.channelId || null,
+      assignedToUid: src.assignedToUid || null,
+      dueDate: src.dueDate || null,
+      ...(src.event ? { event: src.event } : {}),
+      _transcripts: excerpt ? [{ outlet: (src.autoSource && src.autoSource.channelName) || "Source", name: video && video.segmentLabel ? video.segmentLabel : name, link: link ? link.url : "", text: excerpt }] : [],
+    });
+  };
+
   const updateTaskStatus = (taskId, status) => {
     // doneAt is what lets daily targets count "tasks finished today" — status
     // alone says a task is done but not when. Moving a task back out of done
@@ -2196,7 +2222,7 @@ function WorkflowController({ user }) {
           channels={scopedChannels} workflows={scopedWorkflows} aiConfig={aiConfig} aiConfigReady={aiConfigSynced}
           clipPackages={clipPackages} onSavePackage={saveClipPackage} onSaveTranscript={saveTranscript}
           onFetchTranscript={fetchTranscript} onFetchTaskTranscript={fetchTaskTranscript} onFetchTaskPackages={fetchPackagesForTask} isSupervisor={isSupervisor} onBack={goHome}
-          profiles={profiles} onCreateShortsTask={createShortsTask} onCreateScriptTask={createScriptTask}
+          profiles={profiles} onCreateShortsTask={createShortsTask} onCreateScriptTask={createScriptTask} onCreateAnalysisTask={createAnalysisTask}
           layoutPref={(profiles[user.uid] && profiles[user.uid].studioLayout) || "classic"} onSetLayoutPref={setStudioLayout}
           onSetVideoDone={setClipVideoDone}
           onUpdatePackage={updateClipPackage} onUploadVoAudio={uploadVoAudio} onUploadAsset={uploadMotionAsset}

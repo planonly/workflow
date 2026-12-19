@@ -102,7 +102,7 @@ function chipsFor(task, act, due) {
   if (lv) out.push({ key: "live", tone: lv.paused ? "orange" : "teal", text: `${lv.paused ? "Paused" : "Being edited"} · step ${lv.stepIndex} of ${lv.stepCount}` });
   if (task.taskType === "record") out.push({ key: "script", tone: "violet", text: task.recordingLink ? "Script · recorded" : "Script" });
   if (task.autoSource) out.push({ key: "yt", tone: task.autoSource.test ? "violet" : "orange", text: task.autoSource.test ? "Test run" : "From YouTube" });
-  if (task.outputType === "voiceover") out.push({ key: "vo", tone: "teal", text: "Voice-over video" });
+  if (task.outputType === "voiceover") out.push({ key: "vo", tone: "teal", text: task.voFormat === "clipAnalysis" ? "Clip analysis video" : "Voice-over video" });
   if (act.pkg && !lv && task.status !== "done") out.push({ key: "pkg", tone: "violet", text: "Package ready" });
   if (act.posted > 0) out.push({ key: "posted", tone: "grey", text: `${act.posted} posted` });
   if (due) out.push({ key: "due", tone: due.tone, text: due.text });
@@ -1671,7 +1671,7 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
           <div role="radiogroup" aria-label="What should Clip Studio make?" className="flex flex-col gap-2" data-testid="form-output">
             {lbl("What should Clip Studio make?")}
             <div className="grid gap-2.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
-              {[["package", "Clip package", "Cut the source into videos, with titles, thumbnail text and shorts."],
+              {[["package", "Clip package", "Finds the newsworthy moments in the source and makes a video of each, with titles, thumbnail text and shorts."],
                 ["voiceover", "Voice-over video", "A cold open from the source, then our own voice-over with source clips in between."]].map(([val, name, desc]) => (
                 <button key={val} type="button" role="radio" aria-checked={outputType === val} onClick={() => setOutputType(val)} data-testid={`form-output-${val}`}
                   style={{ backgroundColor: outputType === val ? "rgba(45,212,196,0.10)" : COLORS.bg, borderColor: outputType === val ? COLORS.teal : COLORS.border }}

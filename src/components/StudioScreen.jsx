@@ -257,6 +257,23 @@ function StatusIcon({ kind }) {
 // permanently taking up space in the container — used for Claude's own
 // commentary (caution, split reasoning) which is worth having available
 // but doesn't need to always be visible to read the actual package.
+// The transcript lines of one moment, from its in-point to the end of the line
+// holding its out-point (timecodes kept, so clips still point at the source).
+function momentExcerpt(transcript, startsWith, endsWith) {
+  const t = String(transcript || "");
+  if (!startsWith) return t;
+  const norm = (x) => String(x || "").replace(/\s+/g, " ").trim();
+  let a = t.indexOf(startsWith);
+  if (a < 0) { const n = norm(startsWith).slice(0, 40); a = n ? t.indexOf(n) : -1; }
+  if (a < 0) return t;
+  a = t.lastIndexOf("\n", a) + 1;
+  let b = endsWith ? t.indexOf(endsWith, a) : -1;
+  if (b < 0 && endsWith) { const n = norm(endsWith).slice(-40); b = n ? t.indexOf(n, a) : -1; }
+  if (b < 0) return t.slice(a);
+  const e = t.indexOf("\n", b + (endsWith || "").length);
+  return t.slice(a, e < 0 ? t.length : e).trim();
+}
+
 function InfoNote({ children, accent = COLORS.orange }) {
   const [open, setOpen] = useState(false);
   const modal = (
@@ -301,7 +318,7 @@ const errorText = (e, isSupervisor) => {
   return isSupervisor && e && e.detail ? `${base}\n\nAdmin detail: ${e.detail}` : base;
 };
 
-export default function StudioScreen({ loading = false, packagesLoading = false, tasks, channels, workflows, aiConfig, aiConfigReady = true, clipPackages, onSavePackage, onSaveTranscript, onFetchTranscript, onFetchTaskTranscript, onFetchTaskPackages, isSupervisor, onBack, profiles, onCreateShortsTask, onCreateScriptTask, layoutPref, onSetLayoutPref, onSetVideoDone, onStudioBeat, onUpdatePackage, onUploadVoAudio, onUploadAsset }) {
+export default function StudioScreen({ loading = false, packagesLoading = false, tasks, channels, workflows, aiConfig, aiConfigReady = true, clipPackages, onSavePackage, onSaveTranscript, onFetchTranscript, onFetchTaskTranscript, onFetchTaskPackages, isSupervisor, onBack, profiles, onCreateShortsTask, onCreateScriptTask, onCreateAnalysisTask, layoutPref, onSetLayoutPref, onSetVideoDone, onStudioBeat, onUpdatePackage, onUploadVoAudio, onUploadAsset }) {
   // Two layouts over the same logic: "classic" is the original two-column
   // screen; "workspace" puts the videos in a list down the left. Everything
   // underneath — generating, saving, history, regenerating — is shared, so a
@@ -479,6 +496,9 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
       aiContext: t.aiContext || "",
       outputType: t.outputType || "package",
       voAngle: t.voAngle || "",
+      // a voice-over made from one moment of a clip package
+      voFormat: t.voFormat || "",
+      momentWhy: t.momentWhy || "",
       // the source video's own thumbnail (tasks made from a YouTube upload)
       sourceThumbnail: t.sourceThumbnail || (t.autoSource && t.autoSource.thumbnail) || "",
       sourceChannel: (t.autoSource && t.autoSource.channelName) || "",
@@ -922,6 +942,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   // so regenerating one block never disables or misrepresents the state of
   // any other, even though only one is ever actually in flight at a time in
   // this UI.
+  const [analysisBusy, setAnalysisBusy] = useState(null);
   const [regeneratingSection, setRegeneratingSection] = useState(null);
   const [regenerateErrors, setRegenerateErrors] = useState({});
   const [regenerateStatus, setRegenerateStatus] = useState(null); // { icon, text } for whichever section is currently regenerating
@@ -1563,6 +1584,39 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 </div>
               )}
 
+              {!ws && !isVoTask && activeVideo && (activeVideo.newsworthy || onCreateAnalysisTask) && (() => {
+                const nw = activeVideo.newsworthy || {};
+                const key = activeVideo.segmentStartsWith || activeVideo.titleDescriptive || activeVideo.titleQuote || "";
+                const made = (tasks || []).find((x) => x.sourceTaskId === taskId && x.momentKey === key && x.voFormat === "clipAnalysis");
+                return (
+                  <div className="cs-glass rounded-xl p-3 cs-rise" data-testid="moment-analysis" style={{ borderColor: "rgba(255,90,38,0.45)" }}>
+                    <p style={{ color: "#FF5A26" }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-1.5">
+                      Why this moment is news{Number.isFinite(Number(nw.strength)) && nw.strength ? ` · strength ${nw.strength}/10` : ""}
+                    </p>
+                    {nw.why && <p style={{ color: "rgba(255,255,255,0.82)" }} className="text-xs leading-relaxed mb-1.5">{nw.why}</p>}
+                    {nw.angle && <p style={{ color: "rgba(255,255,255,0.55)" }} className="text-xs leading-relaxed mb-2"><span style={{ color: "rgba(255,255,255,0.4)" }}>Analysis angle: </span>{nw.angle}</p>}
+                    {onCreateAnalysisTask && (made ? (
+                      <p style={{ color: "rgba(255,255,255,0.5)" }} className="text-[11px]">Analysis video task created: “{made.title}”. Open it from the task list to generate the voice-over.</p>
+                    ) : (
+                      <button disabled={analysisBusy === key} onClick={async () => {
+                        setAnalysisBusy(key);
+                        try {
+                          await onCreateAnalysisTask({
+                            video: activeVideo, key,
+                            excerpt: momentExcerpt(transcript, activeVideo.segmentStartsWith, activeVideo.segmentEndsWith),
+                            sourceTaskId: taskId || null,
+                          });
+                        } finally { setAnalysisBusy(null); }
+                      }}
+                        className="cs-glass-cta rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50" style={{ borderColor: "#FF5A26" }}
+                        title="Makes a voice-over task for this moment: the clip plays, then the channel's analysis. Animations are drawn in the house style, beside the clip.">
+                        {analysisBusy === key ? "Creating…" : "Make analysis video from this moment"}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
+
               {onCreateScriptTask && videos.some((v) => v.anchorScript) && (
                 <div className="cs-glass rounded-xl p-3 cs-rise" style={{ borderColor: "rgba(167,139,250,0.4)" }}>
                   <div className="flex items-center justify-between gap-2 mb-2">
@@ -1652,7 +1706,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                     Left out · {notUsed.length} part{notUsed.length === 1 ? "" : "s"}
                   </p>
                   <p style={{ color: "rgba(255,255,255,0.4)" }} className="text-[11px] leading-relaxed mb-1">
-                    Ceremony, introductions and opening statements with no news in them. No video was made for these. If you disagree with one, make a video from it.
+                    Everything that wasn't one of the newsworthy moments. No video was made for these. If you disagree with one, make a video from it.
                   </p>
                   {notUsed.map((n, i) => {
                     const key = n.startsWith || n.label;

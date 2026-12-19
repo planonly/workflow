@@ -702,6 +702,27 @@ function contextBits(task) {
   return bits;
 }
 
+// Clip packages make videos only from the newsworthy moments of a session.
+// This overrides the base prompt's "every round is a video" rules.
+export const MOMENTS_RULES = `NEWSWORTHY MOMENTS ONLY — this overrides the MULTIPLE VIDEOS and LEAVING PARTS OUT rules above wherever they conflict. Nobody watches a video of every speaker's round. Make videos ONLY from the moments a sharp political editor would put on the channel, and leave everything else out.
+
+WHAT MAKES A MOMENT. Judge it with real political knowledge, using web search to check what you need. Not just drama on the surface: what it means beyond the room.
+  - Significance beyond the room: a quiet, technical answer that is really the news (a nominee revealing how they would use the job, an official confirming a policy change, a date, a figure, a commitment on the record).
+  - Breaks from type: a member breaking with their own party or president; unexpected agreement across parties; someone contradicting their own earlier votes or statements (check them).
+  - The news cycle: it touches a story people are following now, or a fight that is live this week.
+  - What is at stake next: a vote, a deadline, a court case, a confirmation, a race this could move.
+  - What it reveals: strategy, motive, a crack in a coalition, an agency's real priorities: the line a seasoned observer would flag even if the room barely reacted.
+  - The clash, the admission, the refusal to answer, the striking figure, the sharp line, when they carry one of the above.
+  - Who is speaking matters (a well-known figure draws more interest), but a little-known member saying something significant still counts.
+  - The honest test: is there a title and thumbnail a curious viewer would click, without exaggerating? If not, it is not a moment.
+There is NO target number. A long hearing may hold one moment or six; a dull one may hold none worth a video, and then return only the single strongest moment and say plainly in splitReasoning that the rest is weak. Never make a video to fill a quota or to give every speaker one.
+
+A MOMENT IS TIGHT. Cut each video to the exchange itself: from the question or line that sets it up to the end of the answer or the point where the subject moves on. Usually one to six minutes, not a whole round. A round that holds two separate moments gives two videos; the dull minutes around them go to notUsed.
+
+EVERYTHING ELSE goes in "notUsed", in transcript order, so videos and notUsed entries together still cover the whole transcript with no gaps (the join checks above still apply). Any kind of stretch may go there now, not only ceremony, introductions and dull openings: a round with nothing in it, a repeated talking point, a technical exchange with no news. Each entry's reason says honestly what it holds and why it isn't a moment, so the editor can disagree and ask for it.
+
+FOR EVERY VIDEO, add "newsworthy" (right after "clipType"): { "why": "one or two sentences: why this matters beyond the room, the real significance, specific", "angle": "the analysis a voice-over should add after the clip plays: the context, history, motive or consequence that the clip itself doesn't give, as one line", "strength": a number from 1 to 10 }. List the videos strongest first. splitReasoning says which moments you chose and why, and what kind of material you left out.`;
+
 export function buildPrompt(transcript, task) {
   const bits = contextBits(task);
   if (task && task.monetised) {
@@ -734,6 +755,7 @@ export function buildPrompt(transcript, task) {
     if (task.wantShorts === false) {
       bits.push("SHORTS: the editor has turned this off for this generation — skip the whole shorts section entirely. Return \"shorts\": [] and do not spend any effort hunting for short-form moments.");
     }
+    if (task.wantMultipleVideos !== false && task.contentFormat !== "short" && task.momentsOnly !== false) bits.push(MOMENTS_RULES);
     if (task.wantMultipleVideos === false) {
       bits.push("MULTIPLE VIDEOS: the editor has turned this off for this generation — always return exactly one video covering the whole transcript, regardless of how many distinct subjects it covers, and leave nothing out: return \"notUsed\": []. Leave segmentStartsWith and segmentEndsWith empty, and set splitReasoning to state plainly that splitting was skipped because the editor turned it off, not because the transcript was actually judged to be one topic.");
     }
@@ -767,7 +789,7 @@ export function buildPrompt(transcript, task) {
   const minutes = Math.round(estimateSeconds(cleaned) / 60);
   if (words > 0) {
     const multiOff = task && (task.wantMultipleVideos === false || task.contentFormat === "short");
-    bits.push(`TRANSCRIPT LENGTH: about ${words.toLocaleString("en-US")} words — roughly ${minutes < 1 ? "under a minute" : `${minutes} minute${minutes === 1 ? "" : "s"}`} of speech.${!multiOff && minutes >= 20 ? " A transcript this long is very unlikely to be a single video when different people take turns or the speaker moves between subjects — apply the MULTIPLE VIDEOS rules strictly: one video per speaker's round, newsworthy opening statement or distinct subject, unless two are genuinely about the same specific subject, with ceremony and non-newsworthy introductions and opening statements listed in notUsed." : ""}`);
+    bits.push(`TRANSCRIPT LENGTH: about ${words.toLocaleString("en-US")} words — roughly ${minutes < 1 ? "under a minute" : `${minutes} minute${minutes === 1 ? "" : "s"}`} of speech.${!multiOff && minutes >= 20 && task && task.momentsOnly === false ? " A transcript this long is very unlikely to be a single video when different people take turns or the speaker moves between subjects — apply the MULTIPLE VIDEOS rules strictly: one video per speaker's round, newsworthy opening statement or distinct subject, unless two are genuinely about the same specific subject, with ceremony and non-newsworthy introductions and opening statements listed in notUsed." : ""}`);
   }
   const head = bits.length ? `${bits.join("\n")}\n\n` : "";
   return `${head}Transcript:\n\n${cleaned}`;
@@ -1698,11 +1720,23 @@ Return ONLY this JSON, one entry per voice-over block, in order. Begin with { an
 // The first message of a voice-over run: the task's facts, the producer's
 // angle and the transcript. The rules are in VO_SYSTEM.
 export { VO_SYSTEM };
+// A voice-over video built around ONE newsworthy moment picked from a clip
+// package: the moment plays, the channel's analysis carries the rest.
+export const CLIP_ANALYSIS_FORMAT = `FORMAT: CLIP ANALYSIS. This source is ONE newsworthy moment cut from a longer session (a hearing, a briefing, a floor speech). The video is built around that moment: the viewer sees what happened in the speakers' own words, and the channel's narration gives what the moment itself doesn't: insight and political analysis. This changes the usual shape:
+  1. COLD OPEN: the moment's sharpest line.
+  2. SETUP, one or two sentences (under about twelve seconds): only what the viewer needs to follow the exchange: who is speaking, where, and what is at stake. It never describes what they are about to hear, never previews the answer, never says "watch" or "listen".
+  3. THE EXCHANGE PLAYS: the moment itself as source clips, in order, from the line that sets it up to the end of the answer. Cut a long exchange to its essential parts (the question that sets it up, the key answer, the turn, the sharpest follow-up) rather than playing every minute. At a natural turn inside a long exchange, a short analysis beat (one or two sentences) may sit between two clips.
+  4. THE ANALYSIS, after the exchange, sixty to ninety seconds: why it matters beyond the room. The context, the history, the motive, the precedent, the consequence, what to watch next, with specific facts from your research, and the channel's clearly labelled reading of what it means.
+  THE NARRATION NEVER REPEATS what a clip just showed ("as we just heard", restating the answer, paraphrasing a quote) and NEVER TELLS what is about to happen. Every sentence adds something the clips don't contain.
+  In this format the clips may run up to about half of the video (not the usual third); the narration is still at least half, because a video that is mostly someone else's footage is treated as reused content. Long clips get half-screen analysis animations beside them, as usual.`;
+
 export function buildVoiceoverPrompt(transcript, task) {
   const bits = contextBits(task);
   if (task && task.title) bits.push(`Assignment: ${task.title}`);
   if (task && task.channelName) bits.push(`Channel: ${task.channelName}`);
   if (task && task.description) bits.push(`Notes from the assignment:\n${task.description}`);
+  if (task && task.voFormat === "clipAnalysis") bits.push(`\n${CLIP_ANALYSIS_FORMAT}`);
+  if (task && task.momentWhy) bits.push(`\nWHY THIS MOMENT IS NEWS (from the clip package that picked it): ${task.momentWhy}`);
   const angle = task && task.voAngle && task.voAngle.trim();
   if (angle) bits.push(`\nANGLE FROM THE PRODUCER (follow it: it decides the video's question and what gets cut): ${angle}`);
   const cleaned = cleanTranscript(transcript);
