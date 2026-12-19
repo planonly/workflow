@@ -2340,7 +2340,8 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
           const nw = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9%$\s]/g, " ").replace(/\s+/g, " ").trim();
           const cov = nw(g.covers); let from = 0;
           // a style from the library, or the animator's own; unknown or missing → the library's first
-          g.style = g.style === "own" || styleById(g.style) ? g.style : STYLES[0].id;
+          // a clip-analysis video (made from a clip package moment) is always in the house style
+          g.style = task && task.voFormat === "clipAnalysis" ? "press" : g.style === "own" || styleById(g.style) ? g.style : STYLES[0].id;
           g.beats = (Array.isArray(g.beats) ? g.beats : []).filter((b) => { if (!b || !b.at) return false; const i = cov.indexOf(nw(b.at), from); if (i < 0) return false; from = i; return true; }).slice(0, 6);
         });
         customs.forEach((g) => { g._dur = Math.max(5, Math.min(20, Math.round(wordsIn(g.covers) / 2.5) || 8)); });
