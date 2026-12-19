@@ -1490,7 +1490,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
               )}
 
               {result.kind === "voiceover" && result.voiceover && (
-                <VoiceoverPanel result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""}
+                <VoiceoverPanel result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""} clipAnalysis={!!(taskContext && taskContext.voFormat === "clipAnalysis")}
                   packageId={viewedPkg ? viewedPkg.id : savedPkgId}
                   serverPkg={(clipPackages || []).find((p) => p.id === (viewedPkg ? viewedPkg.id : savedPkgId)) || viewedPkg || null}
                   aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}

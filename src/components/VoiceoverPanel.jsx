@@ -37,7 +37,7 @@ function Label({ children, color }) {
 }
 const ghost = "min-h-[40px] px-3 rounded-lg border text-[13px] font-semibold hover:brightness-125 transition-all disabled:opacity-40";
 
-export default function VoiceoverPanel({ result, transcript, packageId, serverPkg, aiConfig, aiConfigReady = true, isSupervisor, onUpdatePackage, onUploadAudio, onUploadAsset, onDesign, title }) {
+export default function VoiceoverPanel({ result, transcript, packageId, serverPkg, aiConfig, aiConfigReady = true, isSupervisor, onUpdatePackage, onUploadAudio, onUploadAsset, onDesign, title, clipAnalysis = false }) {
   // Screenshots and photos editors add to 3D animations: shown at once from
   // this browser, then saved with the package so everyone sees them.
   const [localAssets, setLocalAssets] = useState({});
@@ -238,7 +238,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
       {result.visualsNote && <p style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid="vo-visuals-note">{result.visualsNote}</p>}
       {!items.some((i) => i.type === "open") && <p style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid="vo-no-open">No cold open from the source was picked. Ask for one with the refine box, or generate again.</p>}
       {!items.some((i) => i.type === "clip") && <p style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid="vo-no-clips">No source clips in this video. Ask for clips with the refine box, or generate again.</p>}
-      {plan.voShare < 50 && <p style={{ color: COLORS.orange }} className="text-xs">Source clips are more than half the running time. Videos that are mostly another outlet's footage risk YouTube's reused-content rules.</p>}
+      {(clipAnalysis ? plan.voShare < 30 : plan.voShare < 50) && <p style={{ color: COLORS.orange }} className="text-xs">{clipAnalysis ? `The narration is only ${plan.voShare}% of the running time; aim for 30 to 45%. Cut the exchange down or add analysis.` : "Source clips are more than half the running time. Videos that are mostly another outlet's footage risk YouTube's reused-content rules."}</p>}
     </div>
   );
 
