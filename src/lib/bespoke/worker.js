@@ -371,7 +371,8 @@ const pathCache = {};
 function makeKit() {
   const kit = {
     W, H, FPS, colors: C, ease, clamp, lerp, step, rand, noise, hexA,
-    font: (weight = 500, size = 40) => `${weight} ${size}px ${FONT_SANS}`,
+    // in a press-style frame every plain text is Inter Tight (500 and below → 500, 600–700 → 700, 800+ → 800)
+    font: (weight = 500, size = 40) => (kit.press && kit.press.state.used ? `${weight >= 800 ? 800 : weight >= 600 ? 700 : 500} ${size}px ${SANS}` : `${weight} ${size}px ${FONT_SANS}`),
     serif: (weight = 400, size = 40) => `${weight} ${size}px ${FONT_SERIF}`,
 
     // the house background: near-black with a soft centre
