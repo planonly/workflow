@@ -88,7 +88,8 @@ function taskFor({ video, details, ch, cfg, order, now, newId }) {
       hearingType: "other", congress: "", committee: "", subcommittee: "", witnesses: [], chamber: "", measure: "",
       spokespeople: [], otherEventType: "", participants: [], location: "",
     },
-    outputType: ch.outputType || "voiceover", voAngle: "",
+    // every watched upload is another outlet's news segment: a News Desk task
+    outputType: "segment", voAngle: "",
     taskType: "edit", script: "", recordingLink: null, longFormCount: 0, shortsCount: 0,
     editorUid: null, contentType: null, sourceRecordingId: null,
     channelId: ch.ourChannelId || cfg.defaultOurChannelId || null,

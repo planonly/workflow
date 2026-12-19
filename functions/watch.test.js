@@ -17,7 +17,7 @@ assert(W.classify({ snippet: { liveBroadcastContent: "none" } }, { isShort: true
 assert(W.classify({ snippet: { liveBroadcastContent: "none" } }, { isShort: false }) === "task", "regular video becomes a task");
 const t = W.taskFor({ video: f[0], details: { snippet: { title: "Birds", publishedAt: "2026-12-16T15:00:00Z", thumbnails: { high: { url: "h" }, maxres: { url: "m" } } }, contentDetails: { duration: "PT4M12S" } },
   ch: { id: "c1", name: "NBC News", channelId: "UCx", assignToUid: "sam", ourChannelId: "fp", outputType: "voiceover" }, cfg: { overrideUid: "" }, order: 7, now: "2026-12-16T15:01:00Z", newId: "t1" });
-assert(t.assignedToUid === "sam" && t.channelId === "fp" && t.outputType === "voiceover" && t.order === 7 && t.status === "pending", "task assignment and type");
+assert(t.assignedToUid === "sam" && t.channelId === "fp" && t.outputType === "segment" && t.order === 7 && t.status === "pending", "task assignment and type");
 assert(t.links[0].url === "https://www.youtube.com/watch?v=abc123DEF45" && t.originalLink === t.links[0].url, "task link");
 assert(t.sourceThumbnail === "m" && t.autoSource.seconds === 252 && t.event.sourceType === "news" && t.event.organization === "NBC News", "thumbnail, length, event");
 const t2 = W.taskFor({ video: f[0], details: null, ch: { id: "c1", name: "NBC", assignToUid: "sam" }, cfg: { overrideUid: "joe", defaultOurChannelId: "fp" }, order: 1, now: "n", newId: "t2" });

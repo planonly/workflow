@@ -13,7 +13,6 @@ export const STARTER_CHANNELS = [
   "https://www.youtube.com/@ABCNews/videos", "https://www.youtube.com/@msnow/videos", "https://www.youtube.com/@CNN/videos",
   "https://www.youtube.com/@FoxNews/videos", "https://www.youtube.com/@thehill/videos",
 ];
-const OUTPUTS = [["segment", "News Desk"], ["voiceover", "Explainer Desk"], ["package", "Hill Desk"]];
 
 const ref = () => firebase.firestore().collection("meta").doc("youtubeWatch");
 const cid = () => Math.random().toString(36).slice(2, 10);
@@ -176,9 +175,6 @@ export default function YouTubeWatch({ profiles, channels, Card, Field, Secret, 
                   <select value={c.assignToUid || ""} onChange={(e) => setChannel(c.id, { assignToUid: e.target.value })} style={field} className={`${sel} flex-1`} aria-label="Assign its tasks to">
                     <option value="">Unassigned</option>
                     {editors.map((e) => <option key={e.uid} value={e.uid}>{e.name}</option>)}
-                  </select>
-                  <select value={c.outputType || "voiceover"} onChange={(e) => setChannel(c.id, { outputType: e.target.value })} style={field} className={`${sel} flex-1`} aria-label="Kind of task">
-                    {OUTPUTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
                   {(channels || []).length > 1 && (
                     <select value={c.ourChannelId || ""} onChange={(e) => setChannel(c.id, { ourChannelId: e.target.value })} style={field} className={`${sel} flex-1`} aria-label="Our channel">
