@@ -1728,7 +1728,7 @@ export const CLIP_ANALYSIS_FORMAT = `FORMAT: CLIP ANALYSIS. This source is ONE n
   3. THE EXCHANGE PLAYS: the moment itself as source clips, in order, from the line that sets it up to the end of the answer. Cut a long exchange to its essential parts (the question that sets it up, the key answer, the turn, the sharpest follow-up) rather than playing every minute. At a natural turn inside a long exchange, a short analysis beat (one or two sentences) may sit between two clips.
   4. THE ANALYSIS, after the exchange, sixty to ninety seconds: why it matters beyond the room. The context, the history, the motive, the precedent, the consequence, what to watch next, with specific facts from your research, and the channel's clearly labelled reading of what it means.
   THE NARRATION NEVER REPEATS what a clip just showed ("as we just heard", restating the answer, paraphrasing a quote) and NEVER TELLS what is about to happen. Every sentence adds something the clips don't contain.
-  In this format the clips may run up to about half of the video (not the usual third); the narration is still at least half, because a video that is mostly someone else's footage is treated as reused content. Long clips get half-screen analysis animations beside them, as usual.`;
+  In this format the moment carries most of the video: the narration (setup, beats and analysis together) is about 30 to 45 percent of the running time, and the clips the rest. This replaces the usual rule that clips stay under a third. Long clips get half-screen analysis animations beside them, as usual.`;
 
 export function buildVoiceoverPrompt(transcript, task) {
   const bits = contextBits(task);
