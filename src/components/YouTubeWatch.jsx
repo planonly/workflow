@@ -13,7 +13,7 @@ export const STARTER_CHANNELS = [
   "https://www.youtube.com/@ABCNews/videos", "https://www.youtube.com/@msnow/videos", "https://www.youtube.com/@CNN/videos",
   "https://www.youtube.com/@FoxNews/videos", "https://www.youtube.com/@thehill/videos",
 ];
-const OUTPUTS = [["voiceover", "Voice-over video"], ["package", "Clip package"]];
+const OUTPUTS = [["segment", "News Desk"], ["voiceover", "Explainer Desk"], ["package", "Hill Desk"]];
 
 const ref = () => firebase.firestore().collection("meta").doc("youtubeWatch");
 const cid = () => Math.random().toString(36).slice(2, 10);
@@ -73,7 +73,7 @@ export default function YouTubeWatch({ profiles, channels, Card, Field, Secret, 
     setBusy("Adding…");
     const made = [];
     for (const input of fresh) {
-      const ch = { id: cid(), input, handle: handleOf(input), channelId: "", name: "", thumb: "", assignToUid: "", ourChannelId: "", outputType: "voiceover", on: true, addedAt: now(), primedAt: null, error: "" };
+      const ch = { id: cid(), input, handle: handleOf(input), channelId: "", name: "", thumb: "", assignToUid: "", ourChannelId: "", outputType: "segment", on: true, addedAt: now(), primedAt: null, error: "" };
       if (cfg.apiKey) { try { Object.assign(ch, await lookUp(input, cfg.apiKey)); } catch (e) { ch.error = e.message; } }
       made.push(ch);
     }

@@ -498,6 +498,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
       voAngle: t.voAngle || "",
       // a voice-over made from one moment of a clip package
       voFormat: t.voFormat || "",
+      sourceKind: t.sourceKind || "",
       momentWhy: t.momentWhy || "",
       // the source video's own thumbnail (tasks made from a YouTube upload)
       sourceThumbnail: t.sourceThumbnail || (t.autoSource && t.autoSource.thumbnail) || "",
@@ -517,7 +518,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const [olderPackages, setOlderPackages] = useState({});
   const selectedTask = (tasks || []).find((x) => x.id === taskId);
   const selectedDone = !!(selectedTask && selectedTask.status === "done");
-  const isVoTask = !!(selectedTask && selectedTask.outputType === "voiceover");
+  const isVoTask = !!(selectedTask && (selectedTask.outputType === "voiceover" || selectedTask.outputType === "segment"));
+  const isSegment = !!(selectedTask && selectedTask.outputType === "segment");
   useEffect(() => {
     if (!taskId || !selectedDone || !onFetchTaskPackages || olderPackages[taskId]) return;
     let cancelled = false;
@@ -1490,7 +1492,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
               )}
 
               {result.kind === "voiceover" && result.voiceover && (
-                <VoiceoverPanel result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""} clipAnalysis={!!(taskContext && taskContext.voFormat === "clipAnalysis")}
+                <VoiceoverPanel result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""} clipAnalysis={!!(taskContext && taskContext.voFormat === "clipAnalysis")} format={taskContext && taskContext.outputType === "segment" ? "segment" : taskContext && taskContext.sourceKind === "article" ? "article" : ""}
                   packageId={viewedPkg ? viewedPkg.id : savedPkgId}
                   serverPkg={(clipPackages || []).find((p) => p.id === (viewedPkg ? viewedPkg.id : savedPkgId)) || viewedPkg || null}
                   aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
@@ -2151,7 +2153,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
   }, [ws, selectedVideoIndex, result]);
   const wordCount = transcript.trim() ? transcript.trim().split(/\s+/).length : 0;
-  const optionsSummary = isVoTask ? `Voice-over video · ${!noSearch ? "Search" : "No search"}${taskContext && taskContext.voAngle ? " · angle set" : ""}` : [
+  const optionsSummary = isVoTask ? `${isSegment ? "News Desk" : "Explainer Desk"} · ${!noSearch ? "Search" : "No search"}${taskContext && taskContext.voAngle ? " · angle set" : ""}` : [
     wantMultipleVideos ? "Split" : null, wantShorts ? "Shorts" : null, !noSearch ? "Search" : "No search",
     wantAnchorScript ? "Anchor" : null, wantInterviewScript ? "Interview" : null, wantReactionScript ? "Reaction" : null,
   ].filter(Boolean).join(" · ");
@@ -2274,7 +2276,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
           <button onClick={() => { setOptionsOpen(false); generate(); }} disabled={!transcript.trim() || missingKey} data-testid="ws-generate"
             style={{ ...wsBtn, background: COLORS.teal, color: "#04211D", borderColor: COLORS.teal, fontWeight: 700, padding: "0 20px", opacity: (!transcript.trim() || missingKey) ? 0.4 : 1 }}
             className="disabled:cursor-not-allowed">
-            {liveResult ? "Generate again" : isVoTask ? "Generate voice-over video" : "Generate package"}
+            {liveResult ? "Generate again" : isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : "Generate package"}
           </button>
         )}
         {onSetLayoutPref && (
@@ -2649,7 +2651,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   <div className="flex flex-wrap gap-2 mt-auto">
                     <button onClick={() => { setOptionsOpen(false); generate(); }} disabled={!transcript.trim() || missingKey} data-testid="ws-home-generate"
                       style={{ ...wsBtn, background: COLORS.teal, color: "#04211D", borderColor: COLORS.teal, fontWeight: 700, opacity: (!transcript.trim() || missingKey) ? 0.4 : 1 }}
-                      className="disabled:cursor-not-allowed">{isVoTask ? "Generate voice-over video" : "Generate package"}</button>
+                      className="disabled:cursor-not-allowed">{isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : "Generate package"}</button>
                     <button onClick={() => setOptionsOpen(true)} style={wsBtn}>Change options</button>
                   </div>
                   {!transcript.trim() && <p style={{ color: WS.muted }} className="text-xs">Add a transcript first.</p>}
@@ -2864,7 +2866,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
             <button onClick={generate} disabled={busy || !transcript.trim() || missingKey}
               style={{ color: COLORS.teal, opacity: (busy || !transcript.trim() || missingKey) ? 0.4 : 1 }}
               className="cs-glass cs-glass-hover cs-spring w-full rounded-xl py-3.5 text-sm font-bold disabled:cursor-not-allowed mt-2">
-              {busy ? "Working…" : isVoTask ? "Generate voice-over video" : "Generate package"}
+              {busy ? "Working…" : isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : "Generate package"}
             </button>
           </div>
 

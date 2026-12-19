@@ -5,6 +5,7 @@ import { snapClip } from "./clipSnap";
 import { sourceOf, parseSources, sourceLabel } from "./sources";
 import { providerOf, streamGemini } from "./providers";
 import { STYLES, styleById, styleMenu } from "./bespoke/styles";
+import { pressTemplate, PRESS_OVERLAYS } from "./pressTemplates";
 // Claude client for turning a clip transcript into a publishing package.
 //
 // The API key is held in this browser only — never committed, never synced to
@@ -309,7 +310,7 @@ THUMBNAIL VISUAL AND SEARCH TERMS — each of the three thumbnail texts gets its
 
 thumbnailVisualX describes the image an editor should actually use for that one variant. It has to agree with its own thumbnail text, not be invented independently of it — a thumbnail is the image and the text working as one unit. If the text is a denial, the visual should show something that reads as a denial. If the text names a specific number or document, the visual's supporting element should be that number or document, not a generic shot of the room.
 
-thumbnailSearchTermsX carries real responsibility: the editor pastes these into a Google image search and uses whatever comes up, without independently judging whether the search itself was a good idea — that judgment has to happen here, at generation time, not there. Write each one the way an experienced news photo editor searches, so the first results are the exact picture: the full name in quotes and what makes the picture specific (the occasion, the outlet or agency that released it, the month and year), the place by its official name — "\"Jacky Liang\" family photo GoFundMe", "\"First Avenue\" L station NYPD December 2026". Never a generic search ("subway platform crime scene New York"), never the word "photo" or "image" as padding, never a name the source does not establish.
+thumbnailSearchTermsX carries real responsibility: the editor pastes these into a Google image search and uses whatever comes up, without independently judging whether the search itself was a good idea — that judgment has to happen here, at generation time, not there. Write each one the way a picture editor types into Google Images: short (three to six words), the name and what makes the picture specific (the occasion or setting), the place by its common name — "Jacky Liang GoFundMe", "Pete Hegseth Senate hearing", "First Avenue L station NYPD". Give the specific search first and a wider one after it so there is always a usable result. Never a generic search ("subway platform crime scene New York"), never padding words ("photo", "image", "high quality"), never a date unless it is the only way to tell two events apart, never a name the source does not establish.
 
 THE RULE THAT MATTERS MOST: never generate a search term for whoever is actually speaking or visible in this clip's own footage. The editor is cutting this exact clip right now — they already have frame grabs of the visible speaker(s) pulled directly from the timeline. A search term like "[Speaker Name] official portrait" or "[Speaker Name] at [event]" is useless to someone who already has that person's face on their own timeline; it wastes the one thing this field is supposed to save them time on. Search terms exist ONLY for whatever the visual calls for that is genuinely NOT already visible in this footage: a document being referenced but not shown on screen, a chart, a specific building or location not filmed in this clip, or a second person who is named or discussed but does not appear in this footage. If a variant's visual is just the speaker's own expression with nothing external needed, thumbnailSearchTermsX for that variant is an empty array — do not invent a search term just to fill the field. An empty array is the correct, honest answer when nothing external is actually needed, not a gap to paper over.
 
@@ -1667,12 +1668,13 @@ SHOTS — footage and photos only:
   { "covers": "", "show": "", "from": "", "find": [ { "q": "", "where": "video" } ], "links": [ { "label": "", "url": "" } ] }
   - "show" is what the viewer sees, concretely, in a few words: "Haren Prison's main gate from the road", "Jessica Lancini, the police wanted photo". Not a direction to the editor ("establishing shot of…", "use B-roll of…").
   - "from": if it is in the source video, "source HH:MM:SS" (or the first words spoken over it when there are no timestamps); otherwise empty, and then "find" and "links" say where the exact picture is.
-  - "find": two or three searches that land on that exact footage or photo, each with where to run it: "video" (YouTube), "images" (Google Images), "news" (Google News) or "x" (posts on X). Write them the way an experienced news editor searches, not as a description:
-      · the exact names in quotes, the place as it is officially called, the month and year: "\"First Avenue\" L train attack teens December 2026"
-      · the outlet that filmed it or the agency that released it, when you know it: "NBC New York First Avenue L station attack video", "NYPD DCPI press conference subway attack December 2026"
-      · for a person: their full name and role, and the occasion: "\"John Chell\" NYPD press conference subway"; for an official portrait: "\"Full Name\" official portrait"
-      · for a document: its exact title or number: "\"Raise the Age\" New York law text"
-    Never a generic search ("subway platform", "police car", "teenagers arrested"), never words like "footage of", "image of", "B-roll", and never an invented detail.
+  - "find": two or three searches, each with where to run it: "video" (YouTube), "images" (Google Images), "news" (Google News) or "x" (posts on X). Write them the way a picture editor actually types into a search box: SHORT (three to six words), the way people and outlets title their pictures, so the first page of results is usable:
+      · the most specific first, then one wider so there is always a result: "Pete Hegseth Senate hearing" then "Pete Hegseth"; "Brown University shooting vigil" then "Brown University campus".
+      · a person: their name and the occasion or the setting ("Chuck Schumer Senate floor", "Kristi Noem press conference"); a portrait: just the full name and title ("Senator Tim Kaine").
+      · a place: its common name and city ("Rayburn House Office Building", "Union Station Washington"); an event: the name people use for it and the year if it isn't this year.
+      · a document or post: its title or number and who issued it ("Raise the Age law New York", "Trump Truth Social tariff post").
+      · names exactly as the source or your research gives them; never a detail you invented, never a date unless it is the only thing that tells two events apart, never quotation marks around more than a name, never padding words ("footage of", "image of", "photo", "B-roll", "high quality").
+      · never generic ("police car", "courtroom", "money"): if nothing specific exists, the closest real thing the sentence is about, named.
   - "links": pages your own web searches turned up that show or carry this exact footage or photo — the outlet's article or video page, the agency's post, the official page — with a short label ("NBC New York video, Dec 11"). Only addresses that appeared in your search results, copied exactly; never build or guess an address. [] when you found none.
   - Empty "find" and "links" when "from" is set. Never for someone who appears in the source footage.
   - One shot covers one to two sentences. A thirty-second block has three to five shots or graphics, not one.
@@ -1730,19 +1732,34 @@ export const CLIP_ANALYSIS_FORMAT = `FORMAT: CLIP ANALYSIS. This source is ONE n
   THE NARRATION NEVER REPEATS what a clip just showed ("as we just heard", restating the answer, paraphrasing a quote) and NEVER TELLS what is about to happen. Every sentence adds something the clips don't contain.
   In this format the moment carries most of the video: the narration (setup, beats and analysis together) is about 30 to 45 percent of the running time, and the clips the rest. This replaces the usual rule that clips stay under a third. Long clips get half-screen analysis animations beside them, as usual.`;
 
+// NEWS DESK: our own anchored news segment, built on another outlet's segment.
+export const NEWS_SEGMENT_FORMAT = `FORMAT: NEWS SEGMENT (the News Desk). The source is a segment from another news channel. Make The Founding Press's OWN segment on the story, the way a network newscast runs it, with the channel's point of view.
+  SHAPE, in order:
+  1. ANCHOR INTRO (the first narration block, about 15 to 25 seconds): the news in the first sentence, present tense, then why it matters tonight. No cold open from the source unless one line is so striking it IS the news; then use it after the first sentence of the intro, never before it.
+  2. THE PACKAGE: narration reported like a correspondent's package, carrying the facts in order of importance, with soundbites from the source (the newsmakers, officials, witnesses: never the other outlet's own anchors or reporters as the voice of the story) cut in where they prove a point. Every claim is attributed: "the senator said", "according to the Justice Department", "Reuters reported".
+  3. OUR TAKE: The Founding Press has a point of view, the way every network does. State it plainly as the channel's view, built on the facts just reported: who is right, what is being missed, what should happen, who should be held to account. Make it clearly opinion ("Our view:", "Here is what we think is being missed:", "Make no mistake:") and never present an opinion as a reported fact. Fair to the facts, firm in the judgment.
+  4. THE CLOSE (one or two sentences): what happens next and when, said like an anchor signing off the story.
+  TONE: a network news anchor. Authoritative, clear, short declarative sentences, present tense, active verbs, names and titles in full the first time. No explainer devices: no question to the viewer as a hook, no "let's break it down", no "here's the thing", no withheld answer. The news first, always.
+  LENGTH: the segment runs two to five minutes. The narration carries at least half; soundbites are short (six to twenty seconds each).`;
+
+// EXPLAINER DESK with an article as the source: no footage to cut from.
+export const ARTICLE_FORMAT = `FORMAT: ARTICLE (the Explainer Desk). The source is a news article (text), not a broadcast. There is NO source footage: no cold open from the source and no source clips. Every block is narration ("type": "vo"); the video opens on a narrated hook instead of a clip. Where the article quotes someone, the narration quotes them directly and attributes the quote ("Smith told Reuters, quote, ..."), and the pictures layer shows that person. Credit the article's outlet the first time its reporting is used. The usual rules about clips (how long, how many, the share of the running time) do not apply.`;
+
 export function buildVoiceoverPrompt(transcript, task) {
   const bits = contextBits(task);
   if (task && task.title) bits.push(`Assignment: ${task.title}`);
   if (task && task.channelName) bits.push(`Channel: ${task.channelName}`);
   if (task && task.description) bits.push(`Notes from the assignment:\n${task.description}`);
   if (task && task.voFormat === "clipAnalysis") bits.push(`\n${CLIP_ANALYSIS_FORMAT}`);
+  if (task && task.outputType === "segment") bits.push(`\n${NEWS_SEGMENT_FORMAT}`);
+  else if (task && task.sourceKind === "article") bits.push(`\n${ARTICLE_FORMAT}`);
   if (task && task.momentWhy) bits.push(`\nWHY THIS MOMENT IS NEWS (from the clip package that picked it): ${task.momentWhy}`);
   const angle = task && task.voAngle && task.voAngle.trim();
   if (angle) bits.push(`\nANGLE FROM THE PRODUCER (follow it: it decides the video's question and what gets cut): ${angle}`);
   const cleaned = cleanTranscript(transcript);
   const minutes = Math.round(estimateSeconds(cleaned) / 60);
   bits.push(`\nTRANSCRIPT LENGTH: roughly ${minutes < 1 ? "under a minute" : `${minutes} minute${minutes === 1 ? "" : "s"}`} of speech.`);
-  return `${bits.join("\n")}\n\nWrite the voice-over video for this source.\n\nTranscript:\n\n${cleaned}`;
+  return `${bits.join("\n")}\n\nWrite the ${task && task.outputType === "segment" ? "news segment" : "voice-over video"} for this source.\n\n${task && task.sourceKind === "article" && task.outputType !== "segment" ? "Article" : "Transcript"}:\n\n${cleaned}`;
 }
 
 // Metadata for a finished voice-over script: the clip-package prompt's
@@ -1838,7 +1855,8 @@ function vagueValues(g) {
   return [...new Set(out)];
 }
 
-function checkVisuals(parsed, targets, blocks = []) {
+const PKG_TYPES = new Set(["strip", "lowerThird", "twoGuests", "locator", "quoteCard", "articleCard", "socialCard"]);
+function checkVisuals(parsed, targets, blocks = [], fmt = "explainer") {
   const byId = {};
   ((parsed && parsed.blocks) || []).forEach((b) => { if (b && b.id) byId[b.id] = b; });
   // sentences with nothing on screen
@@ -1851,7 +1869,7 @@ function checkVisuals(parsed, targets, blocks = []) {
   });
   const short = [], all = [];
   // long clips need half-screen scenes beside them
-  blocks.filter((b) => b.type === "clip").forEach((b) => {
+  blocks.filter((b) => b.type === "clip" && fmt !== "segment").forEach((b) => {
     const sec = Math.round(wordsIn(b.quote || "") / 2.5);
     if (sec <= 25) return;
     const need = Math.max(1, Math.round(sec / 15));
@@ -1880,12 +1898,27 @@ function checkVisuals(parsed, targets, blocks = []) {
   if (questionCards.length > 1) short.push(`${questionCards.length} animations are built around a question (${questionCards.map((g) => `"${g.title || g.covers}"`).join(", ")}). At most one, for the main question; animate what the others are about instead`);
   // every animation is custom, with a brief
   const scenes = all.filter((g) => g.kind === "custom" && g.brief).length;
-  const needScenes = all.length;
+  const needScenes = all.filter((g) => g.kind !== "pkg").length;
+  if (fmt === "segment") {
+    const customs = all.filter((g) => g.kind === "custom");
+    if (customs.length > 2) short.push(`${customs.length} custom animations: a news segment has at most two, only where a picture can't show the point. Keep the strongest and remove the rest`);
+    all.filter((g) => g.kind === "pkg" && !PKG_TYPES.has(g.type)).forEach((g) => short.push(`unknown package graphic type "${g.type}": use strip, lowerThird, twoGuests, locator, quoteCard, articleCard or socialCard`));
+  }
   const vague = [];
   all.forEach((g) => { const v = vagueValues(g); if (v.length) vague.push({ what: g.title || g.kicker || g.kind, values: v }); });
   const repeats = [];
   for (let i = 1; i < all.length; i++) if (all[i].map && all[i - 1].map) repeats.push("two maps in a row");
   return { byId, short, scenes, needScenes, gaps, vague, total: all.length, ok: !short.length && scenes >= needScenes && !gaps.length && !vague.length, repeats };
+}
+
+// A package graphic from the visual director, made into a ready animation:
+// the house template's code, so it is never sent to the designer.
+function pkgGraphic(g) {
+  const code = pressTemplate(g.type, { ...g, desk: "NEWS" });
+  if (!code) return null;
+  const name = { strip: "Headline strip", lowerThird: "Lower third", twoGuests: "Lower thirds · two guests", locator: "Locator", quoteCard: "Quote card", articleCard: "Article card", socialCard: "Post card" }[g.type] || "Package graphic";
+  const label = g.headline || g.name || g.place || g.outlet || "";
+  return { kind: "custom", pkg: g.type, overlay: PRESS_OVERLAYS.has(g.type), covers: g.covers || "", title: label ? `${name} · ${label}` : name, code, designNote: PRESS_OVERLAYS.has(g.type) ? "House template, on green: key it over the footage." : "House template.", fields: g };
 }
 
 // A ready-made graphic turned into a brief for the custom designer, keeping
@@ -1918,11 +1951,26 @@ function toCustom(g) {
 }
 
 // The second step: plan shots and animations for the finished script.
-export async function generateVisuals({ voiceover, transcript = "", title = "", noSearch = false, apiKey, model, onStatus, signal, lean = false, free = false }) {
+// The News Desk's graphics: only the house package, filled in by the visual
+// director and drawn by the app from fixed templates (pressTemplates.js).
+export const SEGMENT_GRAPHICS = `THIS IS A NEWS SEGMENT (the News Desk). It looks like a real newscast: the house graphics package, and almost nothing else.
+PACKAGE GRAPHICS go in "graphics" as { "kind": "pkg", "type": ..., "covers": "the exact words it appears over", ...fields }. The app draws them from the house templates; you only fill them in, with facts from the script, the source or the research, exactly as stated:
+  - "strip": the headline strip over footage. { "type": "strip", "headline": "the news in at most 7 words, sentence case", "second": "an optional second line, sentence case, or empty", "topic": "one word: Politics, Congress, Courts, World, Economy, Election, Crime", "breaking": true only when the story broke within the last few hours, "ticker": [ three or four short real related headlines from your research, or [] ] }. One at the start of the package on the first footage; a second one only if the story turns to a new development.
+  - "lowerThird": names a person the first time they appear in a soundbite. Put it on that SOURCE CLIP's entry. { "type": "lowerThird", "name": "Full Name", "role": "their title, sentence case", "place": "optional: where they spoke, e.g. Capitol Hill", "tag": "optional: one or two words, e.g. Senate floor" }. Never the other outlet's own anchors.
+  - "twoGuests": two people side by side in one shot. { "type": "twoGuests", "name": "", "role": "", "name2": "", "role2": "" }
+  - "locator": where the story is, the first time the place matters. { "type": "locator", "place": "CITY, STATE or COUNTRY in the house style, e.g. Washington, D.C.", "detail": "optional: the building or site" }
+  - "quoteCard": a statement that matters but is not on video (a written statement, a ruling, a quote reported by others). { "type": "quoteCard", "quote": "the exact words", "highlights": ["the one or two key phrases, copied exactly from the quote"], "name": "", "role": "", "said": "where and when", "context": "one line the narration builds on", "source": "where it was said or published" }
+  - "articleCard": when the story rests on another outlet's reporting. { "type": "articleCard", "outlet": "", "section": "", "headline": "the article's real headline", "byline": "", "date": "", "before": "a sentence before the key line, or empty", "quote": "the key sentence, exactly", "after": "", "note": "one line the narration builds on" }
+  - "socialCard": when a post is itself news. { "type": "socialCard", "name": "", "handle": "@handle", "date": "", "text": "the post, exactly", "highlight": "the key phrase, copied exactly", "platform": "X, Truth Social, Instagram...", "note": "why it matters, one line" }
+  Never invent a quote, a headline, a handle or a date: if the source and research don't give it exactly, leave that graphic out.
+CUSTOM ANIMATIONS: only when the story needs something explained that a picture of the person, the place or the document can't show: where places are relative to each other, the scale of a number, how a process works. Usually none; at most two in the whole segment. Each is "kind": "custom" with a brief, as described above, drawn in the house style.
+FOOTAGE AND PHOTOS still cover every sentence, with search terms: that is most of what the viewer sees.`;
+
+export async function generateVisuals({ voiceover, transcript = "", title = "", noSearch = false, apiKey, model, onStatus, signal, lean = false, free = false, fmt = "explainer" }) {
   // lean: no searching here; the script step already searched, and every search is a cent
   if (lean) noSearch = true;
   const blocks = (voiceover.blocks || []);
-  const targets = animationTargets(blocks);
+  const targets = animationTargets(blocks).map((t) => (fmt === "segment" ? { ...t, need: 0 } : t));
   const tById = Object.fromEntries(targets.map((t) => [t.id, t]));
   const script = blocks.map((b) => b.type === "vo"
     ? `[${b.id}] VOICE-OVER — ${b.label || ""} (about ${tById[b.id].seconds}s; at least ${tById[b.id].need} animation${tById[b.id].need > 1 ? "s" : ""}, and shots for every sentence)${Array.isArray(b.pictures) && b.pictures.length ? `\nTHE PICTURES THE WRITER BUILT THESE WORDS FOR (start from these; storyboard each on the words that carry it): ${b.pictures.join(" | ")}` : ""}\n${b.text}`
@@ -1936,7 +1984,7 @@ THE SCRIPT, IN ORDER (voice-over blocks carry the ids you answer for):
 
 ${script}
 
-HOW MANY: ${total} animations in all — at least the number given for each block — each one explaining something visually. AND footage or photos for every sentence, as its own layer. Every animation is a custom animation with a brief. A place goes on a map (a custom animation with "map") the first time where it is matters to the story; a place that is only a name (a company's home country, where someone works) doesn't need one.
+${fmt === "segment" ? `HOW MANY: the package graphics where they belong (a strip, a lower third for each person in a soundbite, a locator, cards for statements, reports and posts that matter), custom animations only where something must be explained (usually none, at most two), AND footage or photos for every sentence.\n\n${SEGMENT_GRAPHICS}` : `HOW MANY: ${total} animations in all — at least the number given for each block — each one explaining something visually. AND footage or photos for every sentence, as its own layer. Every animation is a custom animation with a brief. A place goes on a map (a custom animation with "map") the first time where it is matters to the story; a place that is only a name (a company's home country, where someone works) doesn't need one.`}
 
 THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
 ${String(transcript || "").slice(0, 60000)}`;
@@ -1945,7 +1993,7 @@ ${String(transcript || "").slice(0, 60000)}`;
   const messages = [{ role: "user", content: user + freeNote }];
   const status = (s) => onStatus && onStatus(s.phase === "writing" ? { ...s, field: "Designing the animations and shots…", labels: [] } : s);
   let { parsed, text } = await streamAndParse({ system: VISUALS_RULES, messages, model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 5, onStatus: status, signal, stage: "Planning animations and shots" });
-  let check = checkVisuals(parsed, targets, blocks);
+  let check = checkVisuals(parsed, targets, blocks, fmt);
   if (parsed && !check.ok) {
     // One round of corrections, naming exactly what is missing.
     const fix = [
@@ -1957,7 +2005,7 @@ ${String(transcript || "").slice(0, 60000)}`;
     ].filter(Boolean).join("\n");
     onStatus && onStatus({ phase: "writing", field: "Fixing what the check found…", labels: [] });
     const again = await streamAndParse({ system: VISUALS_RULES, messages: [...messages, { role: "assistant", content: text }, { role: "user", content: `Not enough yet:\n${fix}\n\nReturn the complete JSON again, for every block, with these fixed.` }], model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 3, onStatus: status, signal, stage: "Planning: correction round" });
-    if (again.parsed && Array.isArray(again.parsed.blocks)) { parsed = again.parsed; check = checkVisuals(parsed, targets, blocks); }
+    if (again.parsed && Array.isArray(again.parsed.blocks)) { parsed = again.parsed; check = checkVisuals(parsed, targets, blocks, fmt); }
   }
   if (!parsed || !Array.isArray(parsed.blocks)) return null;
   // Anything still bare gets a small, separate request: just shots, just for those sentences.
@@ -2075,7 +2123,7 @@ function researchText(vo) {
 // Mechanical checks for the narration failures that keep coming back. Each
 // finding names the block and the sentence, and goes to the review as a must-fix.
 const sentencesIn = (t) => String(t || "").match(/[^.!?]+[.!?]+["”’]?|[^.!?]+$/g)?.map((x) => x.trim()).filter(Boolean) || [];
-export function narrationFlaws(vo) {
+export function narrationFlaws(vo, fmt = "explainer") {
   const out = [];
   const blocks = (vo && vo.blocks) || [];
   const firstVo = blocks.find((b) => b.type === "vo");
@@ -2099,7 +2147,7 @@ export function narrationFlaws(vo) {
       || /\b(nobody|no one|no-one)\b[^.]*\b(knew|knows|could|can|has|had|was able)\b/i.test(x)
       || /\b(the question|the mystery|a mystery|unanswered|unclear|unknown|still (don'?t|do not) know|not yet (known|clear|confirmed)|yet to be (determined|confirmed|explained)|remains to be seen|no explanation)\b/i.test(x)
       || /\b(nobody|no one)\b/i.test(x) && /\b(where|why|how|what|who|when)\b/i.test(x);
-    if (b === firstVo && ss.length && !ss.some(opensQuestion))
+    if (fmt !== "segment" && b === firstVo && ss.length && !ss.some(opensQuestion))
       out.push({ id: b.id, line: ss[ss.length - 1], why: "the first narration never opens the video's question" });
     ss.forEach((x) => {
       if (/\b(anchors?|hosts?|panel(ists)?|commentators?|pundits?)\b[^.?!]{0,40}\b(on air|on the air|on set)\b|\bon air\b|\bthe panel (noted|said|called|agreed)\b/i.test(x))
@@ -2118,7 +2166,7 @@ export function narrationFlaws(vo) {
 }
 const flawText = (flaws) => flaws.map((f) => `[${f.id}] "${f.line}" — ${f.why}`).join("\n");
 
-async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal, mustFix = [] }) {
+async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal, mustFix = [], extra = "" }) {
   const parts = [];
   if (vo.coldOpen && (vo.coldOpen.quote || vo.coldOpen.startsWith)) parts.push(`[open] COLD OPEN — ${vo.coldOpen.speaker || ""}: "${vo.coldOpen.quote || vo.coldOpen.startsWith}"`);
   vo.blocks.forEach((b) => parts.push(b.type === "vo"
@@ -2128,10 +2176,31 @@ async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal
   onStatus && onStatus({ phase: "writing", field: "Reading it as a viewer would…", labels: [] });
   const { parsed } = await streamAndParse({
     system: RETENTION_RULES,
-    messages: [{ role: "user", content: `${story}THE SCRIPT, IN ORDER:\n\n${parts.join("\n\n")}${mustFix.length ? `\n\nLINES THAT MUST BE FIXED (each one breaks a hard rule):\n${flawText(mustFix)}` : ""}\n\nTHE SOURCE TRANSCRIPT (for facts only):\n${String(transcript || "").slice(0, 40000)}` }],
+    messages: [{ role: "user", content: `${extra ? `${extra.trim()}\n\n` : ""}${story}THE SCRIPT, IN ORDER:\n\n${parts.join("\n\n")}${mustFix.length ? `\n\nLINES THAT MUST BE FIXED (each one breaks a hard rule):\n${flawText(mustFix)}` : ""}\n\nTHE SOURCE TRANSCRIPT (for facts only):\n${String(transcript || "").slice(0, 40000)}` }],
     model, apiKey, maxTokens: 16000, maxSearches: 0, signal, stage: "Retention review",
   });
   return parsed && Array.isArray(parsed.map) ? parsed : null;
+}
+
+// The Explainer Desk's short: its own vertical script, written to send
+// viewers to the long video (linked from the short).
+const SHORT_RULES = `You write a vertical YouTube Short (9:16) for a news channel, from a long explainer video's finished script. It is a NEW script, not a cut of the long one: one sharp piece of the story, told fast, that makes the viewer want the full video, which is linked from the Short.
+  - 40 to 55 seconds read aloud: about 100 to 140 words in all.
+  - THE HOOK, the first line, under two seconds: the most surprising true fact or tension in the story. No greeting, no "did you know", no question you then answer.
+  - Then three to five short lines, each one new fact or turn, building one clear point. Present tense, plain words, names in full once.
+  - THE PAYOFF leaves the bigger question open, and THE LAST LINE sends them to the long video by what it answers, not by asking for a click: "Why the Senate let it happen is in the full video, linked below."
+  - Only facts in the script. No opinion the long video doesn't make.
+  - For every line: the on-screen text (at most six words, the key words, not a transcript), and the picture with two or three short searches (three to six words, the exact names, where to run it: "images", "video", "news" or "x").
+Return ONLY JSON: { "title": "the Short's title, under 60 characters", "lines": [ { "say": "", "onScreen": "", "show": "what the viewer sees", "find": [ { "q": "", "where": "images" } ] } ], "pinnedComment": "one line pointing to the full video" }`;
+
+async function shortScript({ vo, meta, apiKey, model, signal }) {
+  const { parsed } = await streamAndParse({
+    system: SHORT_RULES,
+    messages: [{ role: "user", content: `THE LONG VIDEO: ${(meta && (meta.titleDescriptive || meta.titleQuote)) || vo.angle || ""}\nITS QUESTION: ${(vo.story && vo.story.question) || ""}\n\nITS SCRIPT:\n\n${scriptText(vo)}${researchText(vo)}` }],
+    model, apiKey, maxTokens: 6000, maxSearches: 0, signal, stage: "Vertical short",
+  });
+  if (!parsed || !Array.isArray(parsed.lines) || !parsed.lines.length) return null;
+  return { title: String(parsed.title || ""), pinnedComment: String(parsed.pinnedComment || ""), lines: parsed.lines.filter((l) => l && l.say).map((l) => ({ say: String(l.say), onScreen: String(l.onScreen || ""), show: String(l.show || ""), find: Array.isArray(l.find) ? l.find.filter((f) => f && f.q).slice(0, 3) : [] })) };
 }
 
 export async function generateVoiceover({ mode = "standard", designFree = false, ...opts }) {
@@ -2241,8 +2310,14 @@ async function stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, t
   return { ...out, searchCount };
 }
 
+// which kind of voice-over run this is: the format each pass writes to
+export const voFormatOf = (task) => (!task ? "explainer" : task.outputType === "segment" ? "segment" : task.voFormat === "clipAnalysis" ? "clipAnalysis" : task.sourceKind === "article" ? "article" : "explainer");
+const FORMAT_TEXT = { segment: () => NEWS_SEGMENT_FORMAT, article: () => ARTICLE_FORMAT, clipAnalysis: () => CLIP_ANALYSIS_FORMAT };
+const formatNote = (fmt) => (FORMAT_TEXT[fmt] ? `\n\nTHIS VIDEO'S FORMAT (it overrides the general rules where they differ):\n${FORMAT_TEXT[fmt]()}` : "");
+
 async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSearch = false, transcript = "", title = "", task = null }) {
   const model = plan.think;
+  const fmt = voFormatOf(task);
   // the stages of the run, for the live progress view
   const stage = (key, state) => onStatus && onStatus({ phase: "stage", key, state });
   stage("script", "active");
@@ -2272,7 +2347,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     // first draft stands.
     try {
       stage("script", "done"); stage("writer", "active");
-      const written = await writeNarration({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, extra: plan.steps ? STEP_WRITE_EXAMPLE : "" });
+      const written = await writeNarration({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, extra: (plan.steps && fmt !== "segment" ? STEP_WRITE_EXAMPLE : "") + formatNote(fmt) });
       if (written) {
         const byId = {};
         written.forEach((w) => { if (w && w.id && typeof w.text === "string" && wordsIn(w.text) >= 6) byId[w.id] = w.text.trim(); });
@@ -2290,22 +2365,22 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
       };
       // the review rewrites narration, analysis included: the script's model, not the cheap one
       stage("writer", "done"); stage("review", "active");
-      const first = narrationFlaws(vo);
+      const first = narrationFlaws(vo, fmt);
       // step by step: the free checks decide; one targeted rewrite only where they find problems
-      const rev = plan.steps && !first.length ? null : await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, mustFix: first });
+      const rev = plan.steps && !first.length ? null : await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, mustFix: first, extra: formatNote(fmt) });
       if (rev) {
         apply(rev);
         vo.retention = { verdict: String(rev.verdict || ""), map: (rev.map || []).filter((m) => m && m.id).map((m) => ({ id: String(m.id), hold: ["strong", "ok", "weak"].includes(m.hold) ? m.hold : "ok", note: String(m.note || "") })), rewrote: [] };
       }
-      const left = narrationFlaws(vo);
+      const left = narrationFlaws(vo, fmt);
       // step by step keeps to one targeted rewrite; anything left is shown to the editor
       if (left.length && !plan.steps) {
         onStatus && onStatus({ phase: "writing", field: "Tightening the lines that still drag…", labels: [] });
-        const again = await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus: null, signal, mustFix: left });
+        const again = await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus: null, signal, mustFix: left, extra: formatNote(fmt) });
         if (again) apply(again);
       }
       if (vo.retention) vo.retention.rewrote = [...rewrote];
-      const still = narrationFlaws(vo);
+      const still = narrationFlaws(vo, fmt);
       if (still.length) vo.flaws = still;
     } catch (e) { if (e && (e.cancelled || e.name === "AbortError")) throw e; }
 
@@ -2325,15 +2400,17 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     let visualsNote = "";
     try {
       stage("visuals", "active");
-      const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal, lean: plan.lean, free: plan.free });
+      const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal, lean: plan.lean, free: plan.free, fmt });
       if (vis) {
         // Custom animations: designed and checked now, a few at a time, so
         // they're ready when the package opens. One that fails keeps a note
         // and can be designed again from its card.
         // no templates: anything the planner still wrote as a ready-made kind becomes a custom brief
+        // news segment: package graphics are drawn by the house templates, not designed
+        Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.map((g) => (g && g.kind === "pkg" ? pkgGraphic(g) : g)).filter(Boolean); });
         Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.map((g) => (g && g.kind !== "custom" ? toCustom(g) : g)).filter(Boolean); });
         const clipIds = new Set(vo.blocks.filter((b) => b.type === "clip").map((b) => b.id));
-        Object.entries(vis.byId).forEach(([id, b]) => { if (clipIds.has(id)) (b.graphics || []).forEach((g) => { if (g) g.half = true; }); });
+        Object.entries(vis.byId).forEach(([id, b]) => { if (clipIds.has(id)) (b.graphics || []).forEach((g) => { if (g && !g.pkg) g.half = true; }); });
         const customs = Object.values(vis.byId).flatMap((b) => (Array.isArray(b.graphics) ? b.graphics : [])).filter((g) => g && g.kind === "custom" && g.brief);
         // keep only storyboard beats whose words are really in the narration, in order
         customs.forEach((g) => {
@@ -2345,6 +2422,8 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
           g.beats = (Array.isArray(g.beats) ? g.beats : []).filter((b) => { if (!b || !b.at) return false; const i = cov.indexOf(nw(b.at), from); if (i < 0) return false; from = i; return true; }).slice(0, 6);
         });
         customs.forEach((g) => { g._dur = Math.max(5, Math.min(20, Math.round(wordsIn(g.covers) / 2.5) || 8)); });
+        const desk = fmt === "segment" ? "NEWS" : fmt === "clipAnalysis" ? "HILL" : "EXPLAINER";
+        customs.forEach((g) => { g.desk = desk; });
         if (customs.length) {
           const { designAll } = await import("./bespoke/designer");
           stage("visuals", "done"); stage("animations", "active");
@@ -2359,7 +2438,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
       }
       if (vis) vo.blocks = vo.blocks.map((b) => (!vis.byId[b.id] ? b
         : b.type === "vo" ? { ...b, graphics: vis.byId[b.id].graphics || [], shots: vis.byId[b.id].shots || [] }
-        : { ...b, graphics: (vis.byId[b.id].graphics || []).filter((g) => g && (g.kind === "scene" || g.kind === "custom")).map((g) => ({ ...g, half: true })) }));
+        : { ...b, graphics: (vis.byId[b.id].graphics || []).filter((g) => g && (g.kind === "scene" || g.kind === "custom")).map((g) => (g.pkg ? g : { ...g, half: true })) }));
       else visualsNote = "The animations and shots couldn't be planned this time. Ask for them in the refine box, or generate again.";
     } catch (e) {
       if (e && (e.cancelled || e.name === "AbortError")) throw e;
@@ -2368,6 +2447,11 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     onStatus && onStatus({ phase: "writing", field: "Writing the title, thumbnail and description…", labels: [] });
     stage("visuals", "done"); stage("animations", "done");
     const meta = await metaRun;
+    // the Explainer Desk also makes a vertical short that points to this video
+    if (fmt === "article" || fmt === "explainer") {
+      try { onStatus && onStatus({ phase: "writing", field: "Writing the vertical short…", labels: [] }); vo.short = await shortScript({ vo, meta, apiKey, model: plan.writer, signal }); }
+      catch (e) { if (e && (e.cancelled || e.name === "AbortError")) throw e; }
+    }
     if (!meta) metaNote = `The titles, thumbnail and description couldn't be written this time${metaErr ? ` (${metaErr})` : ""}. Press Regenerate on each of those sections below.`;
     const videos = [meta || {}];
     return { ...parsed, kind: "voiceover", voiceover: vo, videos, notUsed: [], raw: text, searchCount, cacheInfo, truncated, stats, visualsNote, metaNote };

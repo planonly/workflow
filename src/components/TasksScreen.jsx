@@ -102,7 +102,7 @@ function chipsFor(task, act, due) {
   if (lv) out.push({ key: "live", tone: lv.paused ? "orange" : "teal", text: `${lv.paused ? "Paused" : "Being edited"} · step ${lv.stepIndex} of ${lv.stepCount}` });
   if (task.taskType === "record") out.push({ key: "script", tone: "violet", text: task.recordingLink ? "Script · recorded" : "Script" });
   if (task.autoSource) out.push({ key: "yt", tone: task.autoSource.test ? "violet" : "orange", text: task.autoSource.test ? "Test run" : "From YouTube" });
-  if (task.outputType === "voiceover") out.push({ key: "vo", tone: "teal", text: task.voFormat === "clipAnalysis" ? "Clip analysis video" : "Voice-over video" });
+  if (task.taskType !== "record") out.push({ key: "vo", tone: "teal", text: deskLabel(task) });
   if (act.pkg && !lv && task.status !== "done") out.push({ key: "pkg", tone: "violet", text: "Package ready" });
   if (act.posted > 0) out.push({ key: "posted", tone: "grey", text: `${act.posted} posted` });
   if (due) out.push({ key: "due", tone: due.tone, text: due.text });
@@ -139,6 +139,12 @@ function Drawer({ open, onClose, label, keepMounted, children, wide }) {
     </div>
   );
 }
+
+// The desk a task belongs to, as the team calls it
+export const deskLabel = (task) => (!task ? "Hill Desk"
+  : task.outputType === "segment" ? "News Desk"
+  : task.outputType === "voiceover" ? (task.voFormat === "clipAnalysis" ? "Hill Desk · analysis" : "Explainer Desk")
+  : "Hill Desk");
 
 export default function TasksScreen({ loading = false, onFetchTaskTranscript, user, profiles, channels, tasks, skippedTasks = [], runs, isSupervisor, onCreate, onUpdateStatus, onUpdateTask, onDelete, onBack,
   workflows, progress, clipPackages, liveActivity, attendance, targets, teamEditors, downloads }) {
@@ -706,7 +712,7 @@ function WaitingForEditor({ waiting, check, isPicked, onPick, teamMembers, chann
               <div className="flex-1 min-w-[200px]">
                 <a href={link || undefined} target="_blank" rel="noreferrer" style={{ color: COLORS.textPrimary }} className="text-sm font-semibold leading-snug hover:underline">{t.title}</a>
                 <p style={{ color: COLORS.textMuted }} className="text-xs mt-0.5">
-                  {[t.autoSource && (t.autoSource.test ? "Test run" : "From YouTube"), t.autoSource && t.autoSource.channelName, t.autoSource && t.autoSource.seconds ? `${Math.round(t.autoSource.seconds / 60)} min` : null, t.outputType === "voiceover" ? "Voice-over video" : null, ch && ch.name, agoText(t.createdAt)].filter(Boolean).join(" · ")}
+                  {[t.autoSource && (t.autoSource.test ? "Test run" : "From YouTube"), t.autoSource && t.autoSource.channelName, t.autoSource && t.autoSource.seconds ? `${Math.round(t.autoSource.seconds / 60)} min` : null, deskLabel(t), ch && ch.name, agoText(t.createdAt)].filter(Boolean).join(" · ")}
                 </p>
               </div>
               <select value="" onChange={(e) => e.target.value && onAssign(t.id, e.target.value)} aria-label={`Assign ${t.title}`} style={sel} className="min-h-[38px] rounded-lg border px-2.5 text-[13px] font-semibold">
@@ -1011,7 +1017,7 @@ function TaskDetail({ task, act, due, rank, profiles, channels, teamMembers, wor
               {dlStatusEl}
             </div>
             <div style={box} className={stepCard} data-testid="step-studio">
-              <SectionLabel>{task.outputType === "voiceover" ? "2 · Voice-over script and audio" : "2 · Titles and descriptions"}</SectionLabel>
+              <SectionLabel>{task.outputType === "voiceover" || task.outputType === "segment" ? "2 · Voice-over script and audio" : "2 · Titles and descriptions"}</SectionLabel>
               <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">{act.pkg ? "Package ready" : "No package yet"}</span>
               <span style={{ color: COLORS.textMuted }} className="text-xs">{act.pkg ? pkgText : "Add the transcript in Clip Studio to generate one."}</span>
               <StudioLink task={task} style={TONE.violet} className="mt-auto min-h-[44px] rounded-xl text-[13px] font-bold inline-flex items-center justify-center hover:brightness-110 transition-all" />
@@ -1477,7 +1483,9 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
   const [aiContext, setAiContext] = useState(initial?.aiContext || "");
   // What Clip Studio makes for this task: the usual clip package, or a
   // voice-over video (cold open, our narration, source clips in between).
-  const [outputType, setOutputType] = useState(initial?.outputType === "voiceover" ? "voiceover" : "package");
+  const [outputType, setOutputType] = useState(["voiceover", "segment"].includes(initial?.outputType) ? initial.outputType : "package");
+  // Explainer Desk: what the source is (an article, or a broadcast transcript as before)
+  const [sourceKind, setSourceKind] = useState(initial ? (initial.sourceKind || "broadcast") : "article");
   const [voAngle, setVoAngle] = useState(initial?.voAngle || "");
   const [originalLink, setOriginalLink] = useState(initial?.originalLink || "");
   // Filled from the link: who posted it, its title, its thumbnail
@@ -1538,7 +1546,7 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
     const e = initial?.event || {};
     return {
       // a voice-over video is almost always made from a broadcast
-      sourceType: e.sourceType || (initial?.outputType === "voiceover" ? "news" : "committee"), hearingType: e.hearingType || "other",
+      sourceType: e.sourceType || (["voiceover", "segment"].includes(initial?.outputType) ? "news" : "committee"), hearingType: e.hearingType || "other",
       title: e.title || "", congress: e.congress || "", committee: e.committee || "", subcommittee: e.subcommittee || "",
       witnesses: toList(e.witnesses),
       chamber: e.chamber || (formChannelEarly && formChannelEarly.country && !/^(us|usa|united states( of america)?)$/i.test(formChannelEarly.country.trim()) ? "" : "Senate"), measure: e.measure || "",
@@ -1551,7 +1559,7 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
   // A voice-over video starts out as a broadcast; the full event form is one tap away.
   const [fullEvent, setFullEvent] = useState(() => ev.sourceType !== "news");
   useEffect(() => {
-    if (outputType !== "voiceover" || hasExistingEventData) return;
+    if ((outputType !== "voiceover" && outputType !== "segment") || hasExistingEventData) return;
     setEv((e) => (e.sourceType === "news" ? e : { ...e, sourceType: "news" }));
     setFullEvent(false);
   }, [outputType]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1628,7 +1636,8 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
       // at least the first photo instead of nothing.
       editorNoteImage: editorNoteImages[0] || null,
       aiContext: aiContext.trim(), assignedToUid,
-      outputType, voAngle: outputType === "voiceover" ? voAngle.trim() : "",
+      outputType, voAngle: outputType === "voiceover" || outputType === "segment" ? voAngle.trim() : "",
+      ...(outputType === "voiceover" ? { sourceKind } : {}),
       originalLink: originalLink.trim(),
       channelId, dueDate: dueDate || null,
       links: [...links, ...pending],
@@ -1671,8 +1680,9 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
           <div role="radiogroup" aria-label="What should Clip Studio make?" className="flex flex-col gap-2" data-testid="form-output">
             {lbl("What should Clip Studio make?")}
             <div className="grid gap-2.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
-              {[["package", "Clip package", "Finds the newsworthy moments in the source and makes a video of each, with titles, thumbnail text and shorts."],
-                ["voiceover", "Voice-over video", "A cold open from the source, then our own voice-over with source clips in between."]].map(([val, name, desc]) => (
+              {[["package", "Hill Desk", "A Congress session (hearing, floor speech, briefing): finds the newsworthy moments and makes a video of each."],
+                ["segment", "News Desk", "A segment from another news channel: our own anchored news segment with our view, in the house graphics."],
+                ["voiceover", "Explainer Desk", "An article (or a broadcast): a long explainer video and a vertical short that points to it."]].map(([val, name, desc]) => (
                 <button key={val} type="button" role="radio" aria-checked={outputType === val} onClick={() => setOutputType(val)} data-testid={`form-output-${val}`}
                   style={{ backgroundColor: outputType === val ? "rgba(45,212,196,0.10)" : COLORS.bg, borderColor: outputType === val ? COLORS.teal : COLORS.border }}
                   className="rounded-xl border p-3.5 text-left flex flex-col gap-1">
@@ -1682,7 +1692,16 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
               ))}
             </div>
             {outputType === "voiceover" && (
-              <label className="flex flex-col gap-1.5">{lbl("Angle for the voice-over", " (optional)")}
+              <div className="flex gap-2 flex-wrap" role="radiogroup" aria-label="Source">
+                {[["article", "Source: an article"], ["broadcast", "Source: a broadcast transcript"]].map(([v, l]) => (
+                  <button key={v} type="button" role="radio" aria-checked={sourceKind === v} onClick={() => setSourceKind(v)} data-testid={`form-source-${v}`}
+                    style={{ backgroundColor: sourceKind === v ? "rgba(45,212,196,0.10)" : COLORS.bg, borderColor: sourceKind === v ? COLORS.teal : COLORS.border, color: sourceKind === v ? COLORS.teal : COLORS.textMuted }}
+                    className="rounded-lg border px-3 py-1.5 text-[13px] font-semibold">{l}</button>
+                ))}
+              </div>
+            )}
+            {(outputType === "voiceover" || outputType === "segment") && (
+              <label className="flex flex-col gap-1.5">{lbl(outputType === "segment" ? "Angle for the segment" : "Angle for the voice-over", " (optional)")}
                 <input value={voAngle} onChange={(e) => setVoAngle(e.target.value)} data-testid="form-vo-angle"
                   placeholder="For example: focus on the funding cut, not the procedural fight"
                   style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }}
@@ -1851,7 +1870,7 @@ function TaskForm({ initial, teamMembers, channels, onSubmit, onCancel, preset, 
             onConfirm={(meta) => { putTranscripts([...transcripts, { ...meta, text: pendingTranscript.text, fileName: pendingTranscript.fileName }]); setPendingTranscript(null); }} />}
         </FormSection>
 
-        {outputType === "voiceover" && !fullEvent ? (
+        {(outputType === "voiceover" || outputType === "segment") && !fullEvent ? (
           <FormSection title="3 · Broadcast" summary={ev.organization ? [ev.organization, (ev.participants || []).filter((p) => p.trim()).length ? `${(ev.participants || []).filter((p) => p.trim()).length} speaker${(ev.participants || []).filter((p) => p.trim()).length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") : "Who aired it, and who's speaking"} filled={!!ev.organization}
             open={eventOpen} onToggle={() => setEventOpen((o) => !o)} testid="sec-broadcast">
             <div className="flex flex-col gap-3">

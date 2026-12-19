@@ -85,7 +85,7 @@ function makePress(kit) {
     // The plate: near-black with the 96px grid at 3% white. Call FIRST every frame.
     // o.slug: the job slug's topic ("CONGRESS", "DATA", "PROFILE", "QUOTE"); o.sample: true if the numbers are illustrative
     frame(ctx, t, o = {}) {
-      S.used = true; S.strip = false; S.slug = o.slug || S.slug || "NEWS"; S.sample = !!o.sample; S.code = o.code || S.code; S.date = o.date || S.date;
+      S.used = true; S.overlay = false; S.strip = false; S.slug = o.slug || S.slug || "NEWS"; S.sample = !!o.sample; S.code = o.code || S.code; S.date = o.date || S.date;
       ctx.save(); ctx.fillStyle = P.plate; ctx.fillRect(0, 0, W, H);
       ctx.strokeStyle = "rgba(255,255,255,0.03)"; ctx.lineWidth = 1; ctx.beginPath();
       for (let x = 96; x < W; x += 96) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); }
@@ -299,13 +299,76 @@ function makePress(kit) {
     },
 
 
+    // OVERLAYS (lower thirds, strip, locator) render on chroma green for the editor to key over footage.
+    overlay(ctx) { S.used = true; S.overlay = true; S.strip = false; ctx.save(); ctx.fillStyle = P.chroma; ctx.fillRect(0, 0, W, H); ctx.restore(); },
+    // out: the wipe that takes an overlay off at the end (right to left), 0 = gone
+    out: (t, dur, d = WIPE) => 1 - pressEase(step(t, dur - d - 0.05, d)),
+
+    // THE LOWER THIRD (from the package): label row (logo + wordmark, or a tag), paper name bar with a signal edge, ink role bar.
+    lowerThird(ctx, t, o = {}) {
+      const x = o.x == null ? 96 : o.x, at = o.at || 0, k = o.out == null ? 1 : o.out, noRow = !!o.noRow;
+      const nameF = pr.sans(800, 54), roleF = pr.sans(500, 28);
+      ctx.save(); ctx.font = nameF; const nw = ctx.measureText(String(o.name || "")).width; ctx.font = roleF;
+      const extra = o.place ? 60 + String(o.place).length * 15 : 0;
+      const w = Math.max(620, nw + 100, ctx.measureText(String(o.role || "")).width + 80 + extra); ctx.restore();
+      const pRow = pr.p(t, at) * k, pBar = pr.p(t, at + GAP) * k, pRole = pr.p(t, at + GAP * 2) * k;
+      ctx.save();
+      if (!noRow) {
+        ctx.save(); ctx.beginPath(); ctx.rect(x, 846, 620 * pRow, 44); ctx.clip();
+        pr.mark(ctx, x, 846, 44);
+        const label = o.tag ? String(o.tag).toUpperCase() : "THE FOUNDING PRESS";
+        ctx.font = o.tag ? pr.mono(700, 19) : pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = o.tag ? "2px" : "3px";
+        const lw = ctx.measureText(label).width + 36; ctx.fillStyle = P.ink; ctx.fillRect(x + 44, 846, lw, 44);
+        ctx.fillStyle = o.tag ? P.signal : P.paper; ctx.textBaseline = "middle"; ctx.fillText(label, x + 62, 869);
+        ctx.restore();
+      }
+      ctx.save(); ctx.beginPath(); ctx.rect(x, 890, w * pBar, 88); ctx.clip();
+      ctx.fillStyle = P.paper; ctx.fillRect(x + 10, 890, w - 10, 88); ctx.fillStyle = P.signal; ctx.fillRect(x, 890, 10, 88);
+      ctx.font = nameF; if ("letterSpacing" in ctx) ctx.letterSpacing = "-1px"; ctx.fillStyle = P.ink; ctx.textBaseline = "alphabetic"; ctx.fillText(String(o.name || ""), x + 40, 952);
+      ctx.restore();
+      ctx.save(); ctx.beginPath(); ctx.rect(x, 978, w * pRole, 48); ctx.clip();
+      ctx.fillStyle = P.ink; ctx.fillRect(x, 978, w, 48);
+      ctx.font = roleF; if ("letterSpacing" in ctx) ctx.letterSpacing = "-0.3px"; ctx.fillStyle = P.onInk; ctx.textBaseline = "alphabetic"; ctx.fillText(String(o.role || ""), x + 40, 1011);
+      if (o.place) { const rw = ctx.measureText(String(o.role || "")).width; ctx.fillStyle = P.signal; ctx.fillRect(x + 40 + rw + 18, 999, 7, 7); ctx.font = pr.mono(700, 20); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; ctx.fillText(String(o.place).toUpperCase(), x + 40 + rw + 40, 1010); }
+      ctx.restore();
+      ctx.restore(); return { w };
+    },
+    // THE LOCATOR: where the story is, top left under the logo row
+    locator(ctx, t, o = {}) {
+      const x = 96, y = 140, at = o.at || 0, k = o.out == null ? 1 : o.out, place = String(o.place || "").toUpperCase(), detail = String(o.detail || "").toUpperCase();
+      ctx.save(); ctx.font = pr.sans(800, 30); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; const pw = ctx.measureText(place).width;
+      ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; const dw = detail ? ctx.measureText(detail).width + 40 : 0;
+      const w = pw + 70 + dw, p = pr.p(t, at) * k;
+      ctx.beginPath(); ctx.rect(x, y, w * p, 56); ctx.clip();
+      pr.bite(ctx, x, y, pw + 70, 56, P.ink, 12); ctx.fillStyle = P.signal; ctx.fillRect(x + 22, y + 18, 20, 20);
+      ctx.font = pr.sans(800, 30); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; ctx.fillStyle = P.paper; ctx.textBaseline = "middle"; ctx.fillText(place, x + 56, y + 30);
+      if (detail) { ctx.fillStyle = P.paper; ctx.fillRect(x + pw + 70, y, dw, 56); ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; ctx.fillStyle = P.onPaper; ctx.fillText(detail, x + pw + 90, y + 30); }
+      ctx.restore(); return { w };
+    },
+    // Rich text: words wrap within maxWidth; the "[...]" parts are marked: o.mark "under" (a thick signal underline behind them) or "block".
+    rich(ctx, t, str, o = {}) {
+      const x = o.x || 0, y = o.y || 0, size = o.size || 40, maxW = o.maxWidth || 1000, lh = o.lineHeight || 1.2, at = o.at || 0;
+      const toks = []; String(str || "").replace(/\[([^\]]+)\]|([^\s\[\]]+)/g, (m, a, b, off, all) => { if (a) a.split(/\s+/).forEach((w) => toks.push({ w, hi: true })); else toks.push({ w: b, hi: false, glue: off > 0 && !/\s/.test(all[off - 1]) }); return m; });
+      ctx.save(); ctx.font = pr.sans(o.weight || 800, size); if ("letterSpacing" in ctx) ctx.letterSpacing = `${-0.02 * size}px`;
+      const sp = ctx.measureText(" ").width; const lines = [[]]; let cx = 0;
+      toks.forEach((k) => { ctx.font = pr.sans(k.hi && o.hiWeight ? o.hiWeight : (o.weight || 800), size); const w = ctx.measureText(k.w).width; if (k.glue && lines[lines.length - 1].length) cx -= sp; else if (cx + w > maxW && lines[lines.length - 1].length) { lines.push([]); cx = 0; } lines[lines.length - 1].push({ ...k, x: cx, wd: w }); cx += w + sp; });
+      lines.forEach((ln, i) => {
+        const by = y + i * size * lh, pp = o.t === false ? 1 : pr.p(t, at + i * GAP, 0.45); if (pp <= 0) return;
+        ctx.save(); ctx.beginPath(); ctx.rect(x - 10, by - size * 1.05, (maxW + 20) * pp, size * 1.4); ctx.clip();
+        ln.forEach((k, j) => { if (!k.hi) return; const nx = ln[j + 1] && ln[j + 1].hi ? ln[j + 1].x : k.x + k.wd; const mp = pr.p(t, at + i * GAP + 0.25, 0.35);
+          ctx.fillStyle = o.hiColor || P.signal; if (o.mark === "block") pr.bite(ctx, x + k.x - 6, by - size * 0.84, (nx - k.x + 12) * mp, size, ctx.fillStyle, size * 0.12); else ctx.fillRect(x + k.x, by - size * 0.32, (nx - k.x) * mp, size * 0.34); });
+        ln.forEach((k) => { ctx.font = pr.sans(k.hi && o.hiWeight ? o.hiWeight : (o.weight || 800), size); ctx.fillStyle = k.hi ? (o.hiText || o.color || P.ink) : (o.color || P.ink); ctx.textBaseline = "alphabetic"; ctx.fillText(k.w, x + k.x, by); });
+        ctx.restore();
+      });
+      ctx.restore(); return { bottom: y + (lines.length - 1) * size * lh + size * 0.3, lines: lines.length };
+    },
     // THE HEADLINE STRIP (from the package): label row (logo, wordmark, topic), paper bar with a signal edge, optional second line,
     // optional LATEST ticker. o.breaking turns the bar Breaking orange. Wipes in left to right: label row, bar, ticker, 4 frames apart.
     // While a strip is up, the source line moves into the label row's right end. Never with a lower third.
     strip(ctx, t, o = {}) {
       S.strip = true;
       const L = 96, R = 1824, at = o.at || 0, br = !!o.breaking, second = o.second, barH = second ? 156 : 112, barY = 986 - barH, rowY = barY - 44;
-      const pRow = pr.p(t, at), pBar = pr.p(t, at + GAP), pTick = pr.p(t, at + GAP * 2);
+      const kOut = o.out == null ? 1 : o.out, pRow = pr.p(t, at) * kOut, pBar = pr.p(t, at + GAP) * kOut, pTick = pr.p(t, at + GAP * 2) * kOut;
       ctx.save();
       // label row
       ctx.save(); ctx.beginPath(); ctx.rect(L, rowY, (R - L) * pRow, 44); ctx.clip();
@@ -357,7 +420,7 @@ function makePress(kit) {
       ctx.font = pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "3px"; ctx.fillStyle = P.paper; ctx.textBaseline = "middle"; ctx.fillText("THE FOUNDING PRESS", 154, 87);
       // slug and registration target
       const date = (S.date || new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })).toUpperCase();
-      const doy = Math.floor((Date.now() - Date.UTC(new Date().getUTCFullYear(), 0, 0)) / 864e5), slug = `${S.code || `FP-${String(doy).padStart(3, "0")}`} · ${String(S.slug).toUpperCase()} · ${date}`;
+      const doy = Math.floor((Date.now() - Date.UTC(new Date().getUTCFullYear(), 0, 0)) / 864e5), slug = `${S.code ? (/\d/.test(S.code) ? S.code : `${S.code}-${String(doy).padStart(3, "0")}`) : `FP-${String(doy).padStart(3, "0")}`} · ${String(S.slug).toUpperCase()} · ${date}`;
       ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; ctx.fillStyle = P.label; ctx.textAlign = "right"; ctx.fillText(slug, 1784, 87);
       ctx.strokeStyle = P.label; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(1810, 87, 9, 0, Math.PI * 2); ctx.moveTo(1796, 87); ctx.lineTo(1824, 87); ctx.moveTo(1810, 73); ctx.lineTo(1810, 101); ctx.stroke();
       // the right edge
@@ -638,7 +701,7 @@ function makeKit() {
     // the standard finish for every frame: vignette, grain and the quill
     finish(ctx, t, o = {}) {
       // a press-style frame gets the proof chrome instead of the quill, vignette and grain
-      if (kit.press.state.used) { kit.press.finish(ctx, t, o); return; }
+      if (kit.press.state.used) { if (!kit.press.state.overlay) kit.press.finish(ctx, t, o); return; }
       if (o.source) kit.source(ctx, t, o.source, o.sourceX, !!o.light);
       if (kit.geo && kit.geo.usedBase && kit.geo.credit) {
         ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.font = kit.font(400, 20); ctx.fillStyle = C.faint; ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";

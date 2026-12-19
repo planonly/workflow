@@ -1,0 +1,106 @@
+// The house package graphics (The Founding Press broadcast style), drawn from
+// fixed templates with the facts the visual director filled in. Each returns
+// the body of an animation function (run in the sandbox with kit.press), the
+// same shape a designed custom animation has, so it previews and renders the
+// same way. Overlays draw on chroma green for the editor to key over footage.
+
+export const PRESS_OVERLAYS = new Set(["strip", "lowerThird", "twoGuests", "locator"]);
+
+const words = (t) => String(t || "").split(/\s+/).filter(Boolean).length;
+const clean = (v, n = 400) => String(v == null ? "" : v).replace(/[[\]]/g, "").trim().slice(0, n);
+
+// "[...]" around each highlight phrase found in the text (the template marks them)
+function marked(text, highlights) {
+  let out = clean(text, 600);
+  (Array.isArray(highlights) ? highlights : highlights ? [highlights] : []).slice(0, 2).forEach((h) => {
+    const p = clean(h, 200); if (!p) return;
+    const i = out.toLowerCase().indexOf(p.toLowerCase());
+    if (i >= 0) out = `${out.slice(0, i)}[${out.slice(i, i + p.length)}]${out.slice(i + p.length)}`;
+  });
+  return out;
+}
+
+const secondsFor = (g, min, max) => Math.max(min, Math.min(max, Math.round(words(g.covers) / 2.5) || min));
+
+export function pressTemplate(type, g = {}) {
+  const F = (o) => `const pr = kit.press, C = pr.colors, F = ${JSON.stringify({ ...o, desk: g.desk || "" })};\n`;
+  switch (type) {
+    case "lowerThird":
+      return `${F({ name: clean(g.name, 60), role: clean(g.role, 80), place: clean(g.place, 30), tag: clean(g.tag, 24) })}return { seconds: 6, draw(ctx, t, dur) {
+  pr.overlay(ctx);
+  pr.lowerThird(ctx, t, { ...F, at: 0.1, out: pr.out(t, dur) });
+} };`;
+    case "twoGuests":
+      return `${F({ name: clean(g.name, 60), role: clean(g.role, 80), name2: clean(g.name2, 60), role2: clean(g.role2, 80) })}return { seconds: 6, draw(ctx, t, dur) {
+  pr.overlay(ctx); const k = pr.out(t, dur);
+  pr.lowerThird(ctx, t, { name: F.name, role: F.role, noRow: true, at: 0.1, out: k });
+  pr.lowerThird(ctx, t, { name: F.name2, role: F.role2, noRow: true, x: 1000, at: 0.1 + pr.GAP * 2, out: k });
+} };`;
+    case "locator":
+      return `${F({ place: clean(g.place, 40), detail: clean(g.detail, 40) })}return { seconds: 5, draw(ctx, t, dur) {
+  pr.overlay(ctx);
+  pr.locator(ctx, t, { ...F, at: 0.1, out: pr.out(t, dur) });
+} };`;
+    case "strip": {
+      const ticker = (Array.isArray(g.ticker) ? g.ticker : []).map((x) => clean(x, 90)).filter(Boolean).slice(0, 5);
+      return `${F({ headline: clean(g.headline, 90), second: clean(g.second, 110), topic: clean(g.topic, 20) || "Politics", breaking: !!g.breaking, ticker })}return { seconds: ${secondsFor(g, 8, 20)}, draw(ctx, t, dur) {
+  pr.overlay(ctx);
+  pr.strip(ctx, t, { headline: F.headline, second: F.second || undefined, topic: F.topic, breaking: F.breaking, ticker: F.ticker, stamp: F.breaking ? "JUST IN" : false, at: 0.1, out: pr.out(t, dur) });
+} };`;
+    }
+    case "quoteCard":
+      return `${F({ quote: marked(g.quote, g.highlights), name: clean(g.name, 60), role: clean(g.role, 80), source: clean(g.source || g.said, 80) })}return { seconds: ${secondsFor(g, 7, 16)}, draw(ctx, t) {
+  pr.frame(ctx, t, { slug: "QUOTE", code: F.desk });
+  pr.window(ctx, t, 96, 150, 560, 760, { at: 0 });
+  ctx.save(); ctx.font = pr.sans(800, 300); ctx.fillStyle = C.signal; ctx.textBaseline = "alphabetic";
+  ctx.beginPath(); ctx.rect(720, 150, 300 * pr.p(t, 0.15, 0.3), 220); ctx.clip(); ctx.fillText("\\u201C", 728, 390); ctx.restore();
+  const q = pr.rich(ctx, t, F.quote, { x: 736, y: 420, size: F.quote.length > 140 ? 58 : 72, maxWidth: 1060, color: C.paper, hiText: C.ink, mark: "block", at: 0.35, lineHeight: 1.1 });
+  const y0 = Math.max(q.bottom + 50, 760), p = pr.p(t, 0.9);
+  ctx.save(); ctx.beginPath(); ctx.rect(736, y0, 1090 * p, 124); ctx.clip();
+  ctx.font = pr.sans(800, 44); const nw = ctx.measureText(F.name).width + 70;
+  ctx.fillStyle = C.paper; ctx.fillRect(746, y0, nw, 76); ctx.fillStyle = C.signal; ctx.fillRect(736, y0, 10, 76);
+  ctx.fillStyle = C.ink; ctx.textBaseline = "alphabetic"; if ("letterSpacing" in ctx) ctx.letterSpacing = "-0.9px"; ctx.fillText(F.name, 772, y0 + 54);
+  ctx.fillStyle = C.ink; ctx.fillRect(736, y0 + 76, 1080, 46); ctx.font = pr.sans(500, 26); if ("letterSpacing" in ctx) ctx.letterSpacing = "0px"; ctx.fillStyle = C.onInk; ctx.fillText(F.role, 772, y0 + 108);
+  if (F.source) { const rw = ctx.measureText(F.role).width; ctx.fillStyle = C.signal; ctx.fillRect(772 + rw + 18, y0 + 95, 7, 7); ctx.font = pr.mono(500, 18); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; ctx.fillStyle = C.label; ctx.fillText(("SOURCE: " + F.source).toUpperCase(), 772 + rw + 40, y0 + 106); }
+  ctx.restore();
+  kit.finish(ctx, t, {});
+} };`;
+    case "articleCard":
+      return `${F({ outlet: clean(g.outlet, 40), section: clean(g.section, 30), headline: clean(g.headline, 160), byline: clean(g.byline, 60), date: clean(g.date, 30), body: `${clean(g.before, 260)} [${clean(g.quote, 300)}] ${clean(g.after, 200)}`.trim(), note: clean(g.note, 110) })}return { seconds: ${secondsFor(g, 8, 18)}, draw(ctx, t) {
+  pr.frame(ctx, t, { slug: "PRESS", code: F.desk });
+  const tg = pr.tag(ctx, "In the press", 96, 150, { t, at: 0.05, size: 20 });
+  if (F.note) kit.text(ctx, F.note, { x: 96 + tg.w + 22, y: 154, size: 30, weight: 500, color: "#A8A398", maxWidth: 1180, maxLines: 1 });
+  pr.card(ctx, t, 96, 230, 1240, 640, { at: 0.15 });
+  if (t > 0.45) {
+    ctx.save(); ctx.font = pr.sans(800, 30); if ("letterSpacing" in ctx) ctx.letterSpacing = "3px"; ctx.fillStyle = C.ink; ctx.textBaseline = "alphabetic"; ctx.fillText(F.outlet.toUpperCase(), 160, 312);
+    ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; ctx.textAlign = "right"; ctx.fillStyle = C.stamp; ctx.fillText(F.section.toUpperCase(), 1272, 310);
+    ctx.fillStyle = C.ink; ctx.fillRect(160, 334, 1112 * pr.p(t, 0.45, 0.4), 2); ctx.restore();
+  }
+  const h = pr.rich(ctx, t, F.headline, { x: 160, y: 412, size: F.headline.length > 70 ? 50 : 58, maxWidth: 1112, color: C.ink, at: 0.55, lineHeight: 1.04 });
+  if (t > 0.8) { ctx.save(); ctx.font = pr.mono(500, 20); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; ctx.fillStyle = C.stamp; ctx.textBaseline = "alphabetic"; ctx.fillText([F.byline && "BY " + F.byline.toUpperCase(), F.date.toUpperCase()].filter(Boolean).join(" · "), 160, h.bottom + 34); ctx.restore(); }
+  pr.rich(ctx, t, F.body, { x: 160, y: h.bottom + 108, size: 36, weight: 500, hiWeight: 800, maxWidth: 1112, color: C.onPaper, hiText: C.ink, mark: "under", at: 0.95, lineHeight: 1.32 });
+  pr.kicker(ctx, "Source", 1400, 330, { t, at: 0.5, size: 22 });
+  kit.text(ctx, F.outlet, { x: 1400, y: 350, size: 46, weight: 800, color: C.paper, maxWidth: 420, maxLines: 2 });
+  kit.text(ctx, [F.date, "link in the description"].filter(Boolean).join(" · "), { x: 1400, y: 470, size: 26, weight: 500, color: "#A8A398", maxWidth: 420, maxLines: 2 });
+  kit.finish(ctx, t, {});
+} };`;
+    case "socialCard":
+      return `${F({ name: clean(g.name, 50), handle: clean(g.handle, 40), date: clean(g.date, 40), text: marked(g.text, g.highlight), platform: clean(g.platform, 30), note: clean(g.note, 120) })}return { seconds: ${secondsFor(g, 8, 18)}, draw(ctx, t) {
+  pr.frame(ctx, t, { slug: "SOCIAL", code: F.desk });
+  const tg = pr.tag(ctx, "On social media", 96, 150, { t, at: 0.05, size: 20 });
+  pr.card(ctx, t, 96, 220, 1240, 560, { at: 0.15 });
+  if (t > 0.4) {
+    ctx.save(); ctx.fillStyle = C.chroma; ctx.beginPath(); ctx.arc(222, 330, 52, 0, Math.PI * 2); ctx.fill();
+    ctx.font = pr.sans(800, 46); if ("letterSpacing" in ctx) ctx.letterSpacing = "-0.9px"; ctx.fillStyle = C.ink; ctx.textBaseline = "alphabetic"; ctx.fillText(F.name, 298, 330);
+    ctx.font = pr.mono(500, 22); if ("letterSpacing" in ctx) ctx.letterSpacing = "0.5px"; ctx.fillStyle = C.stamp; ctx.fillText(F.handle, 298, 368);
+    ctx.textAlign = "right"; ctx.fillText(F.date.toUpperCase(), 1272, 300); ctx.restore();
+  }
+  const b = pr.rich(ctx, t, F.text, { x: 170, y: 480, size: F.text.length > 160 ? 46 : 58, maxWidth: 1100, color: C.ink, hiText: C.ink, mark: "under", at: 0.55, lineHeight: 1.12 });
+  if (t > 1.0) { ctx.save(); ctx.fillStyle = "rgba(11,11,12,0.18)"; ctx.fillRect(170, Math.min(b.bottom + 30, 700), 1102, 2); ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; ctx.fillStyle = C.stamp; ctx.textBaseline = "alphabetic"; ctx.fillText(("SOURCE: " + (F.platform || "post") + (F.date ? " · " + F.date : "")).toUpperCase(), 170, Math.min(b.bottom + 74, 744)); ctx.restore(); }
+  if (F.note) { pr.kicker(ctx, "Why it matters", 1400, 252, { t, at: 0.6, size: 22 }); kit.text(ctx, F.note, { x: 1400, y: 276, size: 38, weight: 800, color: C.paper, maxWidth: 420, maxLines: 5, alpha: t > 0.8 ? 1 : 0 }); }
+  kit.finish(ctx, t, {});
+} };`;
+    default:
+      return null;
+  }
+}
