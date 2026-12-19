@@ -197,13 +197,13 @@ function makePress(kit) {
         }
         m[key] = { list, w, h };
       }
-      const { list, w: sw } = m[key], bt = o.bite === false ? 0 : (o.bite || Math.max(stp * 2, Math.min(sw, m[key].h) * 0.1)), at = o.at || 0, dur = o.dur || 0.9, sweep = step(t, at, dur), r0 = stp * 0.46 * (o.dim == null ? 1 : o.dim);
+      const { list, w: sw } = m[key], bt = o.bite === false ? 0 : (o.bite || Math.max(stp * 2, Math.min(sw, m[key].h) * 0.1)), at = o.at || 0, dur = o.dur || 0.9, sweep = step(t, at, dur), r0 = stp * 0.56 * (o.dim == null ? 1 : o.dim);
       ctx.save();
       const col = o.color || P.paper, acc = o.accent;
       for (const [xx, yy, v] of list) {
         const u = xx / sw; if (u > sweep * 1.08) continue;
         if (o.bite !== false && xx < bt && yy > m[key].h - bt) continue;
-        const pop = clamp((sweep * 1.08 - u) * 8); const r = r0 * Math.pow(v, o.gamma || 0.85) * pop; if (r < 0.4) continue;
+        const pop = clamp((sweep * 1.08 - u) * 8); const r = r0 * Math.pow(v, o.gamma || 0.6) * pop; if (r < 0.4) continue;
         ctx.fillStyle = acc && u >= (acc.x0 || 0) && u <= (acc.x1 == null ? 1 : acc.x1) && (acc.y0 == null || yy / m[key].h >= acc.y0) ? acc.color || P.signal : col;
         ctx.beginPath(); ctx.arc(x + xx, y + yy, r, 0, Math.PI * 2); ctx.fill();
       }
@@ -245,7 +245,7 @@ function makePress(kit) {
       });
     },
     disc(w = 400, h = 400) {
-      return pr.art(w, h, (g, w, h) => { const gr = g.createRadialGradient(w * 0.38, h * 0.36, 2, w / 2, h / 2, w / 2); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "#333"); g.fillStyle = gr; g.beginPath(); g.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2); g.fill(); pr.shade(g.canvas, 0.6); });
+      return pr.art(w, h, (g, w, h) => { const gr = g.createRadialGradient(w * 0.34, h * 0.3, 2, w / 2, h / 2, w / 2); gr.addColorStop(0, "#fff"); gr.addColorStop(0.4, "#eee"); gr.addColorStop(1, "#222"); g.fillStyle = gr; g.beginPath(); g.arc(w / 2, h / 2, w / 2, 0, Math.PI * 2); g.fill(); pr.shade(g.canvas, 0.6); });
     },
 
     // a bar chart printed in dots. bars: [{ label, value, hi }]. The hi bar prints in orange, the rest in grey.
