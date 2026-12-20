@@ -66,12 +66,17 @@ export async function credits(key) {
 // style, speaker boost): the same ones its preview uses. Only the speed is
 // ours. Fetched once per voice; the old fixed values if they can't be read.
 const settingsCache = {};
-async function voiceSettings(key, voiceId, speed) {
+// speed 1 ("Normal") means the voice's own saved speed. Eleven v3 has no speed setting at all, so
+// none is sent there.
+export const speedWorksWith = (modelId) => !/v3/.test(modelId || "");
+async function voiceSettings(key, voiceId, speed, modelId) {
   if (!(voiceId in settingsCache)) {
     settingsCache[voiceId] = call(`/voices/${encodeURIComponent(voiceId)}/settings`, key).then((r) => r.json()).catch(() => null);
   }
   const v = (await settingsCache[voiceId]) || { stability: 0.5, similarity_boost: 0.75 };
-  const out = { stability: v.stability, similarity_boost: v.similarity_boost, speed: Math.min(1.2, Math.max(0.7, speed || v.speed || 1)) };
+  const sp = speed && Number(speed) !== 1 ? Number(speed) : v.speed || 1;
+  const out = { stability: v.stability, similarity_boost: v.similarity_boost };
+  if (speedWorksWith(modelId)) out.speed = Math.min(1.2, Math.max(0.7, sp));
   if (v.style != null) out.style = v.style;
   if (v.use_speaker_boost != null) out.use_speaker_boost = v.use_speaker_boost;
   return out;
@@ -92,7 +97,7 @@ export async function speak({ key, voiceId, modelId, text, speed = 1, signal, pr
     body: JSON.stringify({
       text,
       model_id: modelId || "eleven_multilingual_v2",
-      voice_settings: await voiceSettings(key, voiceId, speed),
+      voice_settings: await voiceSettings(key, voiceId, speed, modelId),
       ...context(modelId, previous, next),
     }),
     signal,
@@ -115,7 +120,7 @@ export async function speakTimed({ key, voiceId, modelId, text, speed = 1, signa
       body: JSON.stringify({
         text,
         model_id: modelId || "eleven_multilingual_v2",
-        voice_settings: await voiceSettings(key, voiceId, speed),
+        voice_settings: await voiceSettings(key, voiceId, speed, modelId),
         ...context(modelId, previous, next),
       }),
       signal,

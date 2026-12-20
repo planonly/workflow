@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { COLORS, displayNameFor } from "../lib/core";
 import { LogOut, Plus, X } from "./Icon";
 import firebase from "../lib/firebase";
-import { listVoices, listModels, credits } from "../lib/eleven";
+import { listVoices, listModels, credits, speak, speedWorksWith } from "../lib/eleven";
 import YouTubeWatch from "./YouTubeWatch";
 
 // Settings: your own account for everyone; the team, Clip Studio and the
@@ -633,6 +633,17 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
     a.play().catch(() => setPlaying(null));
     audioRef.current = a; setPlaying(v.id);
   };
+  // a short sample with exactly the settings on screen (saved or not), so the speed can be heard before saving
+  const [testing, setTesting] = useState(false);
+  const testSpeed = async () => {
+    setTesting(true); setErr("");
+    try {
+      const blob = await speak({ key: key.trim(), voiceId, modelId: model, speed: Number(speed) || 1, text: "France has deployed seventy thousand police officers nationwide, ahead of new protests over the cost of living." });
+      if (audioRef.current) audioRef.current.pause();
+      const a = new Audio(URL.createObjectURL(blob)); a.onended = () => setPlaying(null); audioRef.current = a; a.play().catch(() => {});
+    } catch (e) { setErr(`${e.message}${e.detail ? ` (${e.detail})` : ""}`); }
+    setTesting(false);
+  };
   const dirty = key.trim() !== (cfg.elevenKey || "") || voiceId !== (cfg.elevenVoiceId || "") || model !== (cfg.elevenModel || "eleven_multilingual_v2") || Number(speed) !== Number(cfg.elevenSpeed || 1);
   const save = () => {
     onSave({ elevenKey: key.trim(), elevenVoiceId: voiceId, elevenVoiceName: voiceName, elevenModel: model, elevenSpeed: Number(speed) || 1 });
@@ -762,9 +773,15 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
           ) : <input value={model} onChange={(e) => setModel(e.target.value)} style={field} className={`${inputCls} font-mono`} />}
         </Field>
         <Field label="Reading speed">
-          <select value={speed} onChange={(e) => setSpeed(e.target.value)} style={field} className={inputCls}>
-            {["0.8", "0.9", "1", "1.1", "1.2"].map((s) => <option key={s} value={s}>{s === "1" ? "Normal" : `${s}×`}</option>)}
+          <select value={speed} onChange={(e) => setSpeed(e.target.value)} style={field} className={inputCls} disabled={!speedWorksWith(model)}>
+            {["0.8", "0.9", "1", "1.1", "1.2"].map((s) => <option key={s} value={s}>{s === "1" ? "Normal (the voice's own)" : `${s}×`}</option>)}
           </select>
+          {!speedWorksWith(model) && <span style={{ color: COLORS.orange }} className="text-xs mt-1 block">Eleven v3 has no speed setting, so this does nothing with it. Pick another model to change the speed.</span>}
+          {key.trim() && voiceId && (
+            <button type="button" onClick={testSpeed} disabled={testing} style={{ color: COLORS.teal }} className="text-xs font-bold mt-1.5" data-testid="eleven-test-speed">
+              {testing ? "Making a sample…" : "Hear a sample at this speed"}
+            </button>
+          )}
         </Field>
       </div>
       <SaveBar dirty={dirty} saved={saved} canSave={!!key.trim() && !!voiceId} onSave={save} onReset={reset} label={!voiceId ? "Pick a voice to save" : "Save for everyone"} testid="eleven-save" />

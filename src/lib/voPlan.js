@@ -149,7 +149,7 @@ export function locateClip(transcript, clip) {
 
 // The whole running order. audio: { [blockId]: { seconds, textHash, url } };
 // edits: { [blockId]: text }; speed: the voice's speaking speed (1 = normal).
-export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed = 1 } = {}) {
+export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed = 1, voice = null } = {}) {
   if (!voiceover) return null;
   const clean = cleanTranscript(transcript || "");
   const items = [];
@@ -164,7 +164,11 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
       n.vo += 1;
       const text = edits[b.id] != null ? edits[b.id] : b.text;
       const au = audio[b.id] || null;
-      const stale = !!(au && au.textHash !== textHash(text));
+      // out of date when the words changed, or the voice settings it was made with did (speed, voice, model)
+      const stale = !!(au && (au.textHash !== textHash(text)
+        || (voice && au.speed != null && Number(au.speed) !== Number(voice.speed))
+        || (voice && au.voiceId && voice.voiceId && au.voiceId !== voice.voiceId)
+        || (voice && au.model && voice.model && au.model !== voice.model)));
       const estimate = Math.max(1, Math.round(words(text) / WORDS_PER_SEC / (speed || 1)));
       items.push({ ...b, number: n.vo, text, edited: edits[b.id] != null && edits[b.id] !== b.text, audio: au, stale,
         seconds: au && !stale && au.seconds ? au.seconds : estimate, estimated: !(au && !stale && au.seconds) });

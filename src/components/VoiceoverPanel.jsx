@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
 import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL } from "../lib/voPlan";
-import { speakTimed, audioSeconds } from "../lib/eleven";
+import { speakTimed, audioSeconds, speedWorksWith } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
@@ -147,8 +147,9 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
   const audio = { ...(server.voAudio || {}), ...localAudio };
   const edits = { ...(server.voEdits || {}), ...localEdits };
   const cfg = aiConfig || {};
-  const speed = Number(cfg.elevenSpeed) || 1;
-  const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed }), [vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), speed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const speed = speedWorksWith(cfg.elevenModel) ? Number(cfg.elevenSpeed) || 1 : 1;
+  const voice = { speed, voiceId: cfg.elevenVoiceId || "", model: cfg.elevenModel || "eleven_multilingual_v2" };
+  const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed, voice }), [vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), speed, voice.voiceId, voice.model]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan) return null;
   const items = plan.items;
   // this video's own strip and locator, for the vertical layouts
@@ -175,7 +176,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
       const vos = items.filter((x) => x.type === "vo"), k = vos.indexOf(it);
       const { blob, timing } = await speakTimed({ key: cfg.elevenKey, voiceId: cfg.elevenVoiceId, modelId: cfg.elevenModel, text: it.text, speed, previous: k > 0 ? vos[k - 1].text : "", next: k >= 0 && k < vos.length - 1 ? vos[k + 1].text : "" });
       const seconds = (await audioSeconds(blob)) || Math.max(1, Math.round(words(it.text) / 2.5 / speed));
-      const rec = { seconds, textHash: textHash(it.text), chars: it.text.length, voiceId: cfg.elevenVoiceId, at: new Date().toISOString(), ...(timing ? { timing } : {}) };
+      const rec = { seconds, textHash: textHash(it.text), chars: it.text.length, voiceId: cfg.elevenVoiceId, model: voice.model, speed, at: new Date().toISOString(), ...(timing ? { timing } : {}) };
       setLocalAudio((a) => ({ ...a, [it.id]: { ...rec, url: URL.createObjectURL(blob), blob } }));
       let saved = false;
       if (packageId && onUploadAudio && onUpdatePackage) {
