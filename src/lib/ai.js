@@ -2085,6 +2085,41 @@ Return ONLY JSON:
 // that. The first pass chooses the story, the clips and the order while
 // juggling every other field; its narration reads like a bulletin. This pass
 // gets the plan and the clips, fixed, and writes every line of narration.
+// DELIVERY: how each narration block is read. A small pass after the writer marks each block's tone (which
+// sets the voice's stability) and adds a few audio tags for the models that follow them (Eleven v3 and v4).
+// The words themselves never change: the tagged copy is checked against the script word for word.
+export const DELIVERY_TAGS = ["serious", "calm", "concerned", "emphatic", "curious", "skeptical", "dry", "sarcastic", "sigh", "soft chuckle", "pause"];
+const DELIVERY_RULES = `You direct the voice actor (an AI voice) reading a news channel's narration. For each narration block, decide how it is read. You never change, add or remove a word of the script.
+For each block return:
+  - "tone": "steady" (straight news, facts, numbers: even and authoritative), "natural" (ordinary storytelling, the default) or "expressive" (the channel's opinion, irony, a dramatic turn, a hook: more varied and alive).
+  - "spoken": the block's text EXACTLY, character for character, with zero to two audio tags inserted in square brackets right before the words they colour. Only these tags: ${DELIVERY_TAGS.map((t) => `[${t}]`).join(", ")}. A tag colours the sentence after it. Use them where a real anchor would change delivery: [serious] before grim news, [skeptical] or [dry] before a claim the narration doubts, [emphatic] on the line that lands the point, [pause] before a reveal. Most blocks need none or one. Never two tags in a row, never inside a quotation, never on the first word of the video.
+Return ONLY JSON: { "blocks": [ { "id": "", "tone": "", "spoken": "" } ] }`;
+const stripTags = (t) => String(t || "").replace(/\[[^\]]{1,30}\]\s*/g, "").replace(/\s+/g, " ").trim();
+export function checkDelivery(blocks, vo) {
+  const byId = Object.fromEntries((vo.blocks || []).filter((b) => b.type === "vo").map((b) => [b.id, b]));
+  const out = {};
+  (Array.isArray(blocks) ? blocks : []).forEach((d) => {
+    const b = d && byId[d.id]; if (!b) return;
+    const tone = ["steady", "natural", "expressive"].includes(d.tone) ? d.tone : "natural";
+    let spoken = String(d.spoken || "");
+    const tags = spoken.match(/\[([^\]]{1,30})\]/g) || [];
+    // only the allowed tags, at most two, and the words must be the script's exactly
+    const ok = tags.length <= 2 && tags.every((x) => DELIVERY_TAGS.includes(x.slice(1, -1).toLowerCase().trim())) && stripTags(spoken) === String(b.text || "").replace(/\s+/g, " ").trim();
+    out[b.id] = { tone, spoken: ok && tags.length ? spoken : "" };
+  });
+  return out;
+}
+async function deliveryPass({ vo, apiKey, model, signal }) {
+  const blocks = (vo.blocks || []).filter((b) => b.type === "vo");
+  if (!blocks.length) return null;
+  const { parsed } = await streamAndParse({
+    system: DELIVERY_RULES,
+    messages: [{ role: "user", content: `THE VIDEO: ${vo.angle || ""}\n\nTHE NARRATION, IN ORDER:\n\n${blocks.map((b) => `[${b.id}] ${b.label || ""}\n${b.text}`).join("\n\n")}` }],
+    model, apiKey, maxTokens: 8000, maxSearches: 0, signal, stage: "Voice delivery",
+  });
+  return parsed ? checkDelivery(parsed.blocks, vo) : null;
+}
+
 const WRITER_RULES = `You are the scriptwriter for a YouTube news channel, writing the narration a synthetic voice will read between source clips. The editor has already chosen the story, the clips and their order. Your job is the words between them, and you rewrite every one of them.
 
 THE DIFFERENCE BETWEEN A BULLETIN AND A VIDEO
@@ -2405,6 +2440,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     let metaErr = "";
     stage("writer", "done"); stage("review", "done");
     stage("meta", "active");
+    const deliveryRun = deliveryPass({ vo, apiKey, model: plan.writer, signal }).catch((e) => { if (e && (e.cancelled || e.name === "AbortError")) throw e; return null; });
     const metaRun = voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal, lean: plan.lean }).then((m) => { stage("meta", m ? "done" : "failed"); return m; }, (e) => { stage("meta", "failed"); throw e; }).catch((e) => {
       if (e && (e.cancelled || e.name === "AbortError")) throw e;
       metaErr = String((e && e.message) || e || "").split("\n")[0].slice(0, 160);
@@ -2467,6 +2503,9 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     onStatus && onStatus({ phase: "writing", field: "Writing the title, thumbnail and description…", labels: [] });
     stage("visuals", "done"); stage("animations", "done");
     const meta = await metaRun;
+    // how each block is read: tone (stability) and audio tags, for the voice step
+    const delivery = await deliveryRun;
+    if (delivery) vo.blocks.forEach((b) => { if (delivery[b.id]) { b.tone = delivery[b.id].tone; if (delivery[b.id].spoken) b.spoken = delivery[b.id].spoken; } });
     // the Explainer Desk also makes a vertical short that points to this video
     if (fmt === "article" || fmt === "explainer") {
       try { onStatus && onStatus({ phase: "writing", field: "Writing the vertical short…", labels: [] }); vo.short = await shortScript({ vo, meta, apiKey, model: plan.writer, signal }); }

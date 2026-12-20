@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
 import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL } from "../lib/voPlan";
-import { speakTimed, audioSeconds, speedWorksWith } from "../lib/eleven";
+import { speakTimed, audioSeconds, speedWorksWith, tagsWorkWith } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
@@ -174,7 +174,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
       // the audio, and when each word is spoken in it (animations time themselves to it)
       // the narration either side, so the voice carries on from one block to the next
       const vos = items.filter((x) => x.type === "vo"), k = vos.indexOf(it);
-      const { blob, timing } = await speakTimed({ key: cfg.elevenKey, voiceId: cfg.elevenVoiceId, modelId: cfg.elevenModel, text: it.text, speed, previous: k > 0 ? vos[k - 1].text : "", next: k >= 0 && k < vos.length - 1 ? vos[k + 1].text : "" });
+      const { blob, timing } = await speakTimed({ key: cfg.elevenKey, voiceId: cfg.elevenVoiceId, modelId: cfg.elevenModel, text: it.text, speed, tone: it.tone || "", spoken: !it.edited && it.spoken && it.spoken.replace(/\[[^\]]{1,30}\]\s*/g, "").replace(/\s+/g, " ").trim() === String(it.text).replace(/\s+/g, " ").trim() ? it.spoken : "", previous: k > 0 ? vos[k - 1].text : "", next: k >= 0 && k < vos.length - 1 ? vos[k + 1].text : "" });
       const seconds = (await audioSeconds(blob)) || Math.max(1, Math.round(words(it.text) / 2.5 / speed));
       const rec = { seconds, textHash: textHash(it.text), chars: it.text.length, voiceId: cfg.elevenVoiceId, model: voice.model, speed, at: new Date().toISOString(), ...(timing ? { timing } : {}) };
       setLocalAudio((a) => ({ ...a, [it.id]: { ...rec, url: URL.createObjectURL(blob), blob } }));
@@ -372,6 +372,15 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
         ) : (
           <p style={{ color: COLORS.textPrimary }} className="text-[15px] leading-relaxed whitespace-pre-wrap" data-testid={`vo-text-${it.id}`}>{it.text}</p>
         )}
+        {editing !== it.id && it.tone && (() => {
+          const tags = !it.edited && it.spoken ? (it.spoken.match(/\[[^\]]{1,30}\]/g) || []) : [];
+          return (
+            <span style={{ color: COLORS.textMuted }} className="text-xs" data-testid={`vo-delivery-${it.id}`}>
+              Read {({ steady: "steady", natural: "naturally", expressive: "with more expression" })[it.tone] || "naturally"}
+              {tags.length > 0 && <> · tags: {tags.join(" ")}{tagsWorkWith(cfg.elevenModel) ? "" : " (followed on Eleven v3 and v4 only)"}</>}
+            </span>
+          );
+        })()}
         <div style={{ backgroundColor: COLORS.bg, borderColor: it.audio && !it.stale ? COLORS.border : "#3A4250", borderStyle: it.audio && !it.stale ? "solid" : "dashed" }}
           className="rounded-xl border px-3 py-2.5 flex flex-wrap items-center gap-2.5" data-testid={`vo-audio-${it.id}`}>
           {it.audio && !it.stale ? (
