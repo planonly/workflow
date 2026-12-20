@@ -71,19 +71,24 @@ const settingsCache = {};
 export const speedWorksWith = (modelId) => !/v3|v4/.test(modelId || "");
 // Audio tags ([serious], [dry]...) are followed by Eleven v3 and v4; older models would read them out, so they get the plain text.
 export const tagsWorkWith = (modelId) => /v3|v4/.test(modelId || "");
-// a block's tone sets how stable the voice is: lower is more varied and alive. v3 only takes 0, 0.5 or 1.
-const STABILITY = { v3: { steady: 0.5, natural: 0.5, expressive: 0 }, v4: { steady: 0.7, expressive: 0.3 }, other: { steady: 0.65, expressive: 0.35 } };
-function stabilityFor(modelId, tone, own) {
-  const t = /v3/.test(modelId || "") ? STABILITY.v3 : /v4/.test(modelId || "") ? STABILITY.v4 : STABILITY.other;
-  return tone && t[tone] != null ? t[tone] : own;
+// A block's reading (steady / natural / expressive) sets how stable the voice is: lower is more varied and
+// alive. Admins set the level for each reading in Settings (null = the voice's own); these are the defaults.
+// v3 only takes 0, 0.5 or 1, so a level is rounded to the nearest of those there.
+export const STABILITY_DEFAULTS = { steady: 0.65, natural: null, expressive: 0.35 };
+export function stabilityFor(modelId, tone, own, levels) {
+  const L = { ...STABILITY_DEFAULTS, ...(levels || {}) };
+  let v = tone && L[tone] != null ? Number(L[tone]) : own;
+  if (v == null || Number.isNaN(v)) return own;
+  v = Math.min(1, Math.max(0, v));
+  return /v3/.test(modelId || "") ? [0, 0.5, 1].reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a)) : Math.round(v * 100) / 100;
 }
-async function voiceSettings(key, voiceId, speed, modelId, tone) {
+async function voiceSettings(key, voiceId, speed, modelId, tone, levels) {
   if (!(voiceId in settingsCache)) {
     settingsCache[voiceId] = call(`/voices/${encodeURIComponent(voiceId)}/settings`, key).then((r) => r.json()).catch(() => null);
   }
   const v = (await settingsCache[voiceId]) || { stability: 0.5, similarity_boost: 0.75 };
   const sp = speed && Number(speed) !== 1 ? Number(speed) : v.speed || 1;
-  const out = { stability: stabilityFor(modelId, tone, v.stability), similarity_boost: v.similarity_boost };
+  const out = { stability: stabilityFor(modelId, tone, v.stability, levels), similarity_boost: v.similarity_boost };
   if (speedWorksWith(modelId)) out.speed = Math.min(1.2, Math.max(0.7, sp));
   if (v.style != null) out.style = v.style;
   if (v.use_speaker_boost != null) out.use_speaker_boost = v.use_speaker_boost;
@@ -97,7 +102,7 @@ const context = (modelId, previous, next) => (/v3/.test(modelId || "") ? {} : {
 });
 
 // One block of narration -> an MP3 blob.
-export async function speak({ key, voiceId, modelId, text, speed = 1, signal, previous = "", next = "", tone = "", spoken = "" }) {
+export async function speak({ key, voiceId, modelId, text, speed = 1, signal, previous = "", next = "", tone = "", spoken = "", levels = null }) {
   if (spoken && tagsWorkWith(modelId)) text = spoken;
   if (!voiceId) { const e = new Error("No voice is chosen for voice-overs yet. Tell an admin."); e.detail = "Pick a voice in settings."; throw e; }
   const res = await call(`/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, key, {
@@ -106,7 +111,7 @@ export async function speak({ key, voiceId, modelId, text, speed = 1, signal, pr
     body: JSON.stringify({
       text,
       model_id: modelId || "eleven_multilingual_v2",
-      voice_settings: await voiceSettings(key, voiceId, speed, modelId, tone),
+      voice_settings: await voiceSettings(key, voiceId, speed, modelId, tone, levels),
       ...context(modelId, previous, next),
     }),
     signal,
@@ -119,8 +124,8 @@ export async function speak({ key, voiceId, modelId, text, speed = 1, signal, pr
 // the words split the same way the timeline splits the script, so a sentence
 // can be found in it. If the timed endpoint fails, plain audio with no timing.
 const normWord = (t) => (t || "").toLowerCase().replace(/[^a-z0-9$%.\s]/g, " ").replace(/\s+/g, " ").trim();
-export async function speakTimed({ key, voiceId, modelId, text, speed = 1, signal, previous = "", next = "", tone = "", spoken = "" }) {
-  if (!voiceId) return { blob: await speak({ key, voiceId, modelId, text, speed, signal, previous, next, tone, spoken }), timing: null };
+export async function speakTimed({ key, voiceId, modelId, text, speed = 1, signal, previous = "", next = "", tone = "", spoken = "", levels = null }) {
+  if (!voiceId) return { blob: await speak({ key, voiceId, modelId, text, speed, signal, previous, next, tone, spoken, levels }), timing: null };
   const plain = text;
   if (spoken && tagsWorkWith(modelId)) text = spoken;
   let data;
@@ -131,7 +136,7 @@ export async function speakTimed({ key, voiceId, modelId, text, speed = 1, signa
       body: JSON.stringify({
         text,
         model_id: modelId || "eleven_multilingual_v2",
-        voice_settings: await voiceSettings(key, voiceId, speed, modelId, tone),
+        voice_settings: await voiceSettings(key, voiceId, speed, modelId, tone, levels),
         ...context(modelId, previous, next),
       }),
       signal,
@@ -139,7 +144,7 @@ export async function speakTimed({ key, voiceId, modelId, text, speed = 1, signa
     data = await res.json();
   } catch (e) {
     if (e && (e.cancelled || e.name === "AbortError")) throw e;
-    return { blob: await speak({ key, voiceId, modelId, text: plain, speed, signal, previous, next, tone, spoken }), timing: null };
+    return { blob: await speak({ key, voiceId, modelId, text: plain, speed, signal, previous, next, tone, spoken, levels }), timing: null };
   }
   const bin = atob(data.audio_base64 || "");
   const bytes = new Uint8Array(bin.length);

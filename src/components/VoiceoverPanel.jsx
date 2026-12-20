@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
 import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL } from "../lib/voPlan";
-import { speakTimed, audioSeconds, speedWorksWith, tagsWorkWith } from "../lib/eleven";
+import { speakTimed, audioSeconds, speedWorksWith, tagsWorkWith, stabilityFor } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
@@ -53,6 +53,12 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
   // house's vertical layouts (pillar, or the clip beside a shortened strip) filled from this video's own strip and
   // locator, for the shot's length. No AI call. Kept on the package.
   const [localVertical, setLocalVertical] = useState({});
+  // an editor's change to how a block is read (steady / natural / expressive): kept on the package
+  const [localTone, setLocalTone] = useState({});
+  const setTone = (id, v) => {
+    setLocalTone((m) => ({ ...m, [id]: v }));
+    if (packageId && onUpdatePackage) onUpdatePackage(packageId, { [`voTone.${id}`]: v });
+  };
   const verticalFor = (sid) => (localVertical[sid] !== undefined ? localVertical[sid] : (((serverPkg || {}).verticalShots || {})[sid] || ""));
   const setVertical = (sid, v) => {
     setLocalVertical((m) => ({ ...m, [sid]: v }));
@@ -137,7 +143,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
   // A different package on screen starts clean.
   const pkgKey = packageId || (result && result.createdAt) || "live";
   useEffect(() => {
-    setLocalAudio({}); setLocalEdits({}); setErrors({}); setNotSaved({}); setEditing(null); setSelected(null);
+    setLocalAudio({}); setLocalEdits({}); setLocalTone({}); setLocalVertical({}); setErrors({}); setNotSaved({}); setEditing(null); setSelected(null);
     if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
     setPlaying(null);
   }, [pkgKey]);
@@ -148,8 +154,13 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
   const edits = { ...(server.voEdits || {}), ...localEdits };
   const cfg = aiConfig || {};
   const speed = speedWorksWith(cfg.elevenModel) ? Number(cfg.elevenSpeed) || 1 : 1;
-  const voice = { speed, voiceId: cfg.elevenVoiceId || "", model: cfg.elevenModel || "eleven_multilingual_v2" };
-  const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed, voice }), [vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), speed, voice.voiceId, voice.model]); // eslint-disable-line react-hooks/exhaustive-deps
+  // each block's reading: the editor's choice, else the one Clip Studio set, else natural
+  const toneOf = (b) => (localTone[b.id] || ((server.voTone || {})[b.id]) || b.tone || "natural");
+  const levels = cfg.elevenStability || null;
+  // the stability a reading stands for (null = the voice's own), as sent for the current model
+  const levelOf = (tone) => { const v = stabilityFor(cfg.elevenModel, tone, null, levels); return v == null ? null : Number(v); };
+  const voice = { speed, voiceId: cfg.elevenVoiceId || "", model: cfg.elevenModel || "eleven_multilingual_v2", toneOf, levelOf };
+  const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed, voice }), [vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), speed, voice.voiceId, voice.model, JSON.stringify(localTone), JSON.stringify(server.voTone || {}), JSON.stringify(levels)]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan) return null;
   const items = plan.items;
   // this video's own strip and locator, for the vertical layouts
@@ -174,9 +185,9 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
       // the audio, and when each word is spoken in it (animations time themselves to it)
       // the narration either side, so the voice carries on from one block to the next
       const vos = items.filter((x) => x.type === "vo"), k = vos.indexOf(it);
-      const { blob, timing } = await speakTimed({ key: cfg.elevenKey, voiceId: cfg.elevenVoiceId, modelId: cfg.elevenModel, text: it.text, speed, tone: it.tone || "", spoken: !it.edited && it.spoken && it.spoken.replace(/\[[^\]]{1,30}\]\s*/g, "").replace(/\s+/g, " ").trim() === String(it.text).replace(/\s+/g, " ").trim() ? it.spoken : "", previous: k > 0 ? vos[k - 1].text : "", next: k >= 0 && k < vos.length - 1 ? vos[k + 1].text : "" });
+      const { blob, timing } = await speakTimed({ key: cfg.elevenKey, voiceId: cfg.elevenVoiceId, modelId: cfg.elevenModel, text: it.text, speed, tone: toneOf(it), levels, spoken: !it.edited && it.spoken && it.spoken.replace(/\[[^\]]{1,30}\]\s*/g, "").replace(/\s+/g, " ").trim() === String(it.text).replace(/\s+/g, " ").trim() ? it.spoken : "", previous: k > 0 ? vos[k - 1].text : "", next: k >= 0 && k < vos.length - 1 ? vos[k + 1].text : "" });
       const seconds = (await audioSeconds(blob)) || Math.max(1, Math.round(words(it.text) / 2.5 / speed));
-      const rec = { seconds, textHash: textHash(it.text), chars: it.text.length, voiceId: cfg.elevenVoiceId, model: voice.model, speed, at: new Date().toISOString(), ...(timing ? { timing } : {}) };
+      const rec = { seconds, textHash: textHash(it.text), chars: it.text.length, voiceId: cfg.elevenVoiceId, model: voice.model, speed, tone: toneOf(it), level: levelOf(toneOf(it)), at: new Date().toISOString(), ...(timing ? { timing } : {}) };
       setLocalAudio((a) => ({ ...a, [it.id]: { ...rec, url: URL.createObjectURL(blob), blob } }));
       let saved = false;
       if (packageId && onUploadAudio && onUpdatePackage) {
@@ -372,13 +383,20 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
         ) : (
           <p style={{ color: COLORS.textPrimary }} className="text-[15px] leading-relaxed whitespace-pre-wrap" data-testid={`vo-text-${it.id}`}>{it.text}</p>
         )}
-        {editing !== it.id && it.tone && (() => {
+        {editing !== it.id && (() => {
           const tags = !it.edited && it.spoken ? (it.spoken.match(/\[[^\]]{1,30}\]/g) || []) : [];
+          const t = toneOf(it), lv = levelOf(t);
           return (
-            <span style={{ color: COLORS.textMuted }} className="text-xs" data-testid={`vo-delivery-${it.id}`}>
-              Read {({ steady: "steady", natural: "naturally", expressive: "with more expression" })[it.tone] || "naturally"}
-              {tags.length > 0 && <> · tags: {tags.join(" ")}{tagsWorkWith(cfg.elevenModel) ? "" : " (followed on Eleven v3 and v4 only)"}</>}
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs" style={{ color: COLORS.textMuted }} data-testid={`vo-delivery-${it.id}`}>
+              <span>Read:</span>
+              {[["steady", "Steady"], ["natural", "Natural"], ["expressive", "More expression"]].map(([k, l]) => (
+                <button type="button" key={k} onClick={() => setTone(it.id, k)} aria-pressed={t === k} data-testid={`vo-tone-${it.id}-${k}`}
+                  style={{ backgroundColor: t === k ? TONE.vo.text : "transparent", color: t === k ? COLORS.bg : TONE.vo.text, borderColor: TONE.vo.text }}
+                  className="rounded-lg border px-2 py-0.5 font-semibold">{l}</button>
+              ))}
+              <span>· stability {lv == null ? "the voice's own" : lv}</span>
+              {tags.length > 0 && <span>· tags: {tags.join(" ")}{tagsWorkWith(cfg.elevenModel) ? "" : " (followed on Eleven v3 and v4 only)"}</span>}
+            </div>
           );
         })()}
         <div style={{ backgroundColor: COLORS.bg, borderColor: it.audio && !it.stale ? COLORS.border : "#3A4250", borderStyle: it.audio && !it.stale ? "solid" : "dashed" }}
