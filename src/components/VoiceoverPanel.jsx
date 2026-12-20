@@ -348,12 +348,20 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
                 </div>
                 {x.covers && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">Over: "{x.covers}"</span>}
                 <div className="flex flex-wrap items-center gap-1.5" data-testid={`shot-vertical-${x.id}`}>
-                  <span style={{ color: COLORS.textMuted }} className="text-xs">Vertical footage?</span>
-                  {[["pillar", "Pillar"], ["strip", "With strip"]].map(([k, l]) => (
-                    <button type="button" key={k} onClick={() => setVertical(x.id, verticalFor(x.id) === k ? "" : k)}
-                      style={{ backgroundColor: verticalFor(x.id) === k ? TONE.vis.text : "transparent", color: verticalFor(x.id) === k ? COLORS.bg : TONE.vis.text, borderColor: TONE.vis.text }}
-                      className="rounded-lg border px-2 py-1 text-xs font-semibold" data-testid={`shot-vertical-${x.id}-${k}`}>{l}</button>
-                  ))}
+                  {!verticalFor(x.id) ? (
+                    <button type="button" onClick={() => setVertical(x.id, "pillar")} style={{ borderColor: TONE.vis.text, color: TONE.vis.text }}
+                      className="rounded-lg border px-2.5 py-1 text-xs font-semibold" data-testid={`shot-vertical-${x.id}-go`}>Regenerate for vertical footage</button>
+                  ) : (
+                    <>
+                      <span style={{ color: COLORS.textMuted }} className="text-xs">Vertical footage:</span>
+                      {[["pillar", "Pillar"], ["strip", "With strip"]].map(([k, l]) => (
+                        <button type="button" key={k} onClick={() => setVertical(x.id, k)}
+                          style={{ backgroundColor: verticalFor(x.id) === k ? TONE.vis.text : "transparent", color: verticalFor(x.id) === k ? COLORS.bg : TONE.vis.text, borderColor: TONE.vis.text }}
+                          className="rounded-lg border px-2 py-1 text-xs font-semibold" data-testid={`shot-vertical-${x.id}-${k}`}>{l}</button>
+                      ))}
+                      <button type="button" onClick={() => setVertical(x.id, "")} style={{ color: COLORS.textMuted }} className="px-1.5 py-1 text-xs font-semibold" data-testid={`shot-vertical-${x.id}-undo`}>Back to normal</button>
+                    </>
+                  )}
                 </div>
                 {verticalFor(x.id) && <MotionCard g={verticalGraphic(x, verticalFor(x.id), story)} lockStyle saved={null} />}
                 <div className="flex flex-wrap items-center gap-1.5">
