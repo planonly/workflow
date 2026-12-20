@@ -3,6 +3,7 @@ import { COLORS } from "../lib/core";
 import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL } from "../lib/voPlan";
 import { speakTimed, audioSeconds } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
+import { pressTemplate } from "../lib/pressTemplates";
 
 // The voice-over video Clip Studio wrote: a cold open, narration blocks and
 // source clips, shown as a running order (Package) or as edit tracks
@@ -47,6 +48,26 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
   const saveDesign = (gid, rec) => {
     setLocalDesigns((d) => ({ ...d, [gid]: rec }));
     if (packageId && onUpdatePackage) onUpdatePackage(packageId, { [`bespoke.${gid}`]: rec });
+  };
+  // A B-roll shot that turns out to be vertical (phone footage): the editor marks it, and it gets one of the
+  // house's vertical layouts (pillar, or the clip beside a shortened strip) filled from this video's own strip and
+  // locator, for the shot's length. No AI call. Kept on the package.
+  const [localVertical, setLocalVertical] = useState({});
+  const verticalFor = (sid) => (localVertical[sid] !== undefined ? localVertical[sid] : (((serverPkg || {}).verticalShots || {})[sid] || ""));
+  const setVertical = (sid, v) => {
+    setLocalVertical((m) => ({ ...m, [sid]: v }));
+    if (packageId && onUpdatePackage) onUpdatePackage(packageId, { [`verticalShots.${sid}`]: v });
+  };
+  const verticalGraphic = (x, kind, story) => {
+    const desk = format === "segment" ? "NEWS" : clipAnalysis ? "HILL" : "EXPLAINER";
+    const st = story.strip || {}, loc = story.loc || {};
+    const covers = String(x.covers || "");
+    const g = kind === "pillar"
+      ? { place: st.place || loc.place || "", detail: loc.detail || "", kicker: st.topic || "", headline: st.headline || title || "", line: covers.length > 160 ? `${covers.slice(0, 157).replace(/\s+\S*$/, "")}…` : covers, desk }
+      : { headline: st.headline || title || "", second: st.second || "", topic: st.topic || "", place: st.place || loc.place || "", breaking: !!st.breaking, kicker: st.topic || "", line: covers.length > 120 ? "" : covers, desk };
+    const seconds = Math.max(4, Math.min(30, Math.round(x.seconds || 6)));
+    const code = (pressTemplate(kind === "pillar" ? "pillar" : "verticalStrip", g) || "").replace(/return \{ seconds: \d+/, `return { seconds: ${seconds}`);
+    return { id: `vert-${x.id}-${kind}`, kind: "custom", pkg: kind === "pillar" ? "pillar" : "verticalStrip", styleLocked: true, code, covers, at: x.at, seconds, title: kind === "pillar" ? "Vertical clip · pillar" : "Vertical clip · with strip" };
   };
   const cardProps = (g) => ({ lockStyle: format === "segment" || clipAnalysis, g, saved: designFor(g.id), onDesign, onSave: saveDesign });
   const assetsFor = (gid) => ({ ...(((serverPkg || {}).motionAssets || {})[gid] || {}), ...(localAssets[gid] || {}) });
@@ -93,6 +114,12 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
   const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed }), [vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), speed]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan) return null;
   const items = plan.items;
+  // this video's own strip and locator, for the vertical layouts
+  const story = (() => {
+    const gs = items.flatMap((it) => it.graphics || []);
+    const f = (type) => ((gs.find((g) => g && g.pkg === type) || {}).fields || null);
+    return { strip: f("strip"), loc: f("locator") };
+  })();
   const selGfx = plan.graphics.find((g) => g.id === selected) || null;
   const sel = (selGfx && items.find((i) => i.id === selGfx.blockId)) || items.find((i) => i.id === selected) || items.find((i) => i.type === "clip") || items[0];
   const pending = items.filter((i) => i.type === "vo" && (!i.audio || i.stale));
@@ -320,6 +347,15 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
                   <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">{x.show}</span>
                 </div>
                 {x.covers && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">Over: "{x.covers}"</span>}
+                <div className="flex flex-wrap items-center gap-1.5" data-testid={`shot-vertical-${x.id}`}>
+                  <span style={{ color: COLORS.textMuted }} className="text-xs">Vertical footage?</span>
+                  {[["pillar", "Pillar"], ["strip", "With strip"]].map(([k, l]) => (
+                    <button type="button" key={k} onClick={() => setVertical(x.id, verticalFor(x.id) === k ? "" : k)}
+                      style={{ backgroundColor: verticalFor(x.id) === k ? TONE.vis.text : "transparent", color: verticalFor(x.id) === k ? COLORS.bg : TONE.vis.text, borderColor: TONE.vis.text }}
+                      className="rounded-lg border px-2 py-1 text-xs font-semibold" data-testid={`shot-vertical-${x.id}-${k}`}>{l}</button>
+                  ))}
+                </div>
+                {verticalFor(x.id) && <MotionCard g={verticalGraphic(x, verticalFor(x.id), story)} lockStyle saved={null} />}
                 <div className="flex flex-wrap items-center gap-1.5">
                   {x.from && <span style={{ backgroundColor: TONE.clip.soft, color: TONE.clip.text }} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold">From the source · {x.from.replace(/^source\s*/i, "")}</span>}
                   {(x.searches || []).map((f) => <a key={f.where + f.q} href={searchUrl(f)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: TONE.vis.soft, color: TONE.vis.text }} className="rounded-lg px-2.5 py-1.5 text-xs hover:brightness-125"><span className="font-bold">{WHERE_LABEL[f.where]}:</span> {f.q}</a>)}

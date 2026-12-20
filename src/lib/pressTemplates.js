@@ -112,7 +112,7 @@ return { seconds: ${g.seconds || 6}, draw(ctx, t) {
 } };`;
     case "verticalStrip": {
       const n = String(g.number || "").trim();
-      return `${F({ headline: clean(g.headline, 70), second: clean(g.second, 90), topic: clean(g.topic, 20) || "Politics", place: clean(g.place, 40), detail: clean(g.detail, 40), kicker: clean(g.kicker, 40), number: clean(n, 14), quote: clean(g.quote, 160), name: clean(g.name, 60), breaking: !!g.breaking, loop: g.noLoop ? "" : "cycle", words: cycleWords(g, g.breaking ? "Just In" : ""), flip: [g.date ? clean(g.date, 20) : today()] })}return { seconds: ${secondsFor(g, 6, 30)}, draw(ctx, t) {
+      return `${F({ headline: clean(g.headline, 70), second: clean(g.second, 90), topic: clean(g.topic, 20) || "Politics", place: clean(g.place, 40), detail: clean(g.detail, 40), kicker: clean(g.kicker, 40), number: clean(n, 14), quote: clean(g.quote, 160), name: clean(g.name, 60), line: clean(g.line, 160), breaking: !!g.breaking, loop: g.noLoop ? "" : "cycle", words: cycleWords(g, g.breaking ? "Just In" : ""), flip: [g.date ? clean(g.date, 20) : today()] })}return { seconds: ${secondsFor(g, 6, 30)}, draw(ctx, t) {
   pr.frame(ctx, t, { slug: "VIDEO", code: F.desk });
   const X = 1343, Y = 130, Wd = 481, Ht = 856, o = pr.p(t, 0.25, 0.6), r = pr.p(t, 0.05, 0.6);
   ctx.save(); ctx.fillStyle = C.signal; ctx.fillRect(X - 18 * o, Y + 18 * o, Wd, Ht * r); ctx.restore();
@@ -123,9 +123,10 @@ return { seconds: ${g.seconds || 6}, draw(ctx, t) {
     if (F.kicker) pr.kicker(ctx, F.kicker, 150, 340, { t, at: 0.6, color: C.ink });
     if (F.number) pr.hero(ctx, t, F.number, 150, 580, { size: F.number.length > 7 ? 150 : 210, color: C.ink, at: 0.7 });
     else { const q = pr.rich(ctx, t, "\u201C" + F.quote + "\u201D", { x: 150, y: 430, size: F.quote.length > 90 ? 44 : 56, maxWidth: 1000, color: C.ink, at: 0.7, lineHeight: 1.12 }); if (F.name) pr.kicker(ctx, F.name, 150, Math.min(q.bottom + 60, 640), { t, at: 1.0, color: C.stamp, size: 22 }); }
-  } else if (F.kicker) {
-    pr.kicker(ctx, F.kicker, 96, 330, { t, at: 0.4 });
-    pr.headline(ctx, t, F.second || F.place || F.topic, { x: 96, y: 460, size: 96, maxWidth: 1100, maxLines: 3, at: 0.5 });
+  } else if (F.kicker || F.line) {
+    if (F.kicker) pr.kicker(ctx, F.kicker, 96, 330, { t, at: 0.4 });
+    const big = F.line || F.second || F.place || F.topic;
+    pr.headline(ctx, t, big, { x: 96, y: 460, size: big.length > 60 ? 64 : 96, maxWidth: 1100, maxLines: 3, at: 0.5 });
   }
   pr.strip(ctx, t, { headline: F.headline, second: F.second || undefined, topic: F.topic, breaking: F.breaking, loop: F.loop, words: F.words, flip: F.flip, right: 1270, at: 0.3 });
   kit.finish(ctx, t, {});
