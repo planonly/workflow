@@ -21,6 +21,7 @@ import AttendanceScreen from "./components/AttendanceScreen";
 import MessagesScreen from "./components/MessagesScreen";
 import PartnerDashboard from "./components/PartnerDashboard";
 import StudioScreen from "./components/StudioScreen";
+import ToolsScreen from "./components/ToolsScreen";
 import { GapPrompt, IdleNudge, DaySummary, WeekTimeScreen } from "./components/DayTime";
 import { computeDay, newLogId, normalizeExpect } from "./lib/dayLog";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -1863,6 +1864,7 @@ function WorkflowController({ user }) {
       : mode === "channel" ? (activeChannel ? `Channel — ${activeChannel.name}` : "Channel")
       : mode === "day" ? `Daily View — ${formatFullDate(selectedDayKey)}`
       : mode === "studio" ? "Clip Studio"
+      : mode === "tools" ? "Tools · Graphics"
       : mode === "tasks" ? "Tasks"
       : mode === "targets" ? (isSupervisor ? "Targets" : "My targets")
       : mode === "attendance" ? "Attendance"
@@ -2228,6 +2230,8 @@ function WorkflowController({ user }) {
           onUpdatePackage={updateClipPackage} onUploadVoAudio={uploadVoAudio} onUploadAsset={uploadMotionAsset}
           onStudioBeat={tracksTime ? dayApi.studioBeat : null}
         />
+      ) : mode === "tools" ? (
+        <ToolsScreen onClose={goHome} />
       ) : mode === "messages" ? (
         <MessagesScreen
           user={user} profiles={profiles}
@@ -2324,6 +2328,7 @@ function WorkflowController({ user }) {
           onUndoPunchOut={undoPunchOut}
           myPendingTaskCount={tasks.filter((t) => t.assignedToUid === user.uid && t.status !== "done").length}
           onOpenTasks={() => setMode("tasks")}
+          onOpenTools={() => setMode("tools")}
           pendingAttendanceCount={isSupervisor ? Object.values(attendance).filter((r) => !r.validated).length : 0}
           onOpenAttendance={() => setMode("attendance")}
           onOpenMessages={() => setMode("messages")}

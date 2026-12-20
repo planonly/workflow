@@ -312,7 +312,35 @@ function makePress(kit) {
 
 
     // OVERLAYS (lower thirds, strip, locator) render on chroma green for the editor to key over footage.
-    overlay(ctx) { S.used = true; S.overlay = true; S.strip = false; ctx.save(); ctx.fillStyle = P.chroma; ctx.fillRect(0, 0, W, H); ctx.restore(); },
+    // (in a transparent export the green is left out: the overlay comes with an alpha channel instead)
+    overlay(ctx) { S.used = true; S.overlay = true; S.strip = false; if (ALPHA) return; ctx.save(); ctx.fillStyle = P.chroma; ctx.fillRect(0, 0, W, H); ctx.restore(); },
+    // THE SOURCE TAG: top right, "SOURCE" on ink and the outlet on paper, swept in like the rest of the package
+    source(ctx, t, o = {}) {
+      const at = o.at || 0, R = 1824, y = 96, outlet = String(o.outlet || "").toUpperCase(), lab = String(o.label || "SOURCE").toUpperCase();
+      ctx.save(); ctx.font = pr.mono(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; const lw = ctx.measureText(lab).width + 40;
+      ctx.font = pr.sans(800, 26); if ("letterSpacing" in ctx) ctx.letterSpacing = "1px"; const ow = ctx.measureText(outlet).width + 44; ctx.restore();
+      const x = R - lw - ow;
+      pr.sweep(ctx, t, x, y, lw, 52, at, () => pr.bite(ctx, x, y, lw, 52, P.ink, 10), { dur: 0.45 });
+      pr.rise(ctx, t, lab, x + 20, y + 33, pr.mono(700, 19), P.signal, at + 0.2, { clip: [x, y, lw, 52], tracking: "2px" });
+      pr.sweep(ctx, t, x + lw, y, ow, 52, at + 0.15, () => { ctx.fillStyle = P.paper; ctx.fillRect(x + lw, y, ow, 52); ctx.fillStyle = P.signal; ctx.fillRect(R - 8, y, 8, 52); }, { dur: 0.5 });
+      pr.rise(ctx, t, outlet, x + lw + 20, y + 36, pr.sans(800, 26), P.ink, at + 0.35, { clip: [x + lw, y, ow, 52], tracking: "1px" });
+      return { w: lw + ow };
+    },
+    // a photo (an ImageBitmap) made ready for pr.dots: cropped to fill w x h around o.focus (0..1, default upper middle),
+    // in grey with a little contrast, optionally lit from the top left
+    photo(img, w, h, o = {}) {
+      return pr.art(w, h, (g, w, h) => {
+        if (!img) return;
+        const s = Math.max(w / img.width, h / img.height), dw = img.width * s, dh = img.height * s;
+        const fx = o.focusX == null ? 0.5 : o.focusX, fy = o.focusY == null ? 0.35 : o.focusY;
+        const dx = Math.min(0, Math.max(w - dw, w / 2 - dw * fx)), dy = Math.min(0, Math.max(h - dh, h / 2 - dh * fy));
+        g.filter = `grayscale(1) contrast(${o.contrast || 1.3}) brightness(${o.brightness || 1.05})`;
+        g.drawImage(img, dx, dy, dw, dh); g.filter = "none";
+        if (o.shade !== false) pr.shade(g.canvas, o.shade || 0.35);
+        // the edges fade out, so a plain wall behind the subject doesn't print as a solid box
+        if (o.fade !== false) { g.globalCompositeOperation = "destination-in"; const r = Math.max(w, h); const gr = g.createRadialGradient(w * fx, h * 0.42, r * 0.22, w * fx, h * 0.5, r * 0.62); gr.addColorStop(0, "rgba(0,0,0,1)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.globalCompositeOperation = "source-over"; }
+      });
+    },
     // out: the wipe that takes an overlay off at the end (right to left), 0 = gone
     out: (t, dur, d = WIPE) => 1 - pressEase(step(t, dur - d - 0.05, d)),
 
@@ -812,7 +840,7 @@ function makeKit() {
   return kit;
 }
 
-let draw = null, canvas = null, ctx = null, darkLogo = null;
+let draw = null, canvas = null, ctx = null, darkLogo = null, ALPHA = false;
 
 // kit.cue(phrase, fallback): when the narrator says these words, in seconds
 // from the animation's start. The app supplies the times: from the real voice
@@ -985,6 +1013,7 @@ self.onmessage = async (e) => {
       ctx = canvas.getContext("2d");
       hookText(ctx);
       const kit = makeKit();
+      ALPHA = !!(m.data && m.data.__alpha);
       kit.geo = makeGeo(m.data && m.data.geo);
       kit.cue = makeCue(m.data && m.data.cues);
       // eslint-disable-next-line no-new-func
@@ -997,7 +1026,7 @@ self.onmessage = async (e) => {
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over"; ctx.filter = "none";
       ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = C.bg1; ctx.fillRect(0, 0, W, H);
+      if (!ALPHA) { ctx.fillStyle = C.bg1; ctx.fillRect(0, 0, W, H); }
       ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
       deferring = true; held = []; shapes = 0; clipStack.length = 1; clipStack[0] = false;
       try { draw(ctx, Number(m.t) || 0, Number(m.dur) || 6); }

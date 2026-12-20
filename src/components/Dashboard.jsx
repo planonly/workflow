@@ -246,7 +246,7 @@ function NavItem({ icon, label, badge, badgeTone, onClick, href, target, title, 
   return <button type="button" onClick={onClick} aria-label={label} title={title} style={style} className={cls} data-testid={testid}>{inner}</button>;
 }
 
-export default function Dashboard({ loading = false, user, profiles, workflows, runs, progress, channels, syncStatus, canManage, isSupervisor, canManageChannels, myAttendance, onPunchIn, onStartBreak, onEndBreak, onPunchOut, onUndoPunchOut, myPendingTaskCount, onOpenTasks, pendingAttendanceCount, onOpenAttendance, onOpenMessages, unreadRoomCount, onCreate, onEditWorkflow, onDeleteWorkflow, onDuplicateWorkflow, onRestartWorkflow, onOpenInsights, onSignOut, onCreateChannel, onOpenChannel, onDeleteChannel, liveActivity, teamEditors, attendance, onOpenProfile, onOpenDay, targetsCtx, onOpenTargets, revisionsCtx, myDay, tracksTime, onOpenMyDay, onOpenPersonDay, onOpenWeek, timeExpect }) {
+export default function Dashboard({ loading = false, user, profiles, workflows, runs, progress, channels, syncStatus, canManage, isSupervisor, canManageChannels, myAttendance, onPunchIn, onStartBreak, onEndBreak, onPunchOut, onUndoPunchOut, myPendingTaskCount, onOpenTasks, onOpenTools, pendingAttendanceCount, onOpenAttendance, onOpenMessages, unreadRoomCount, onCreate, onEditWorkflow, onDeleteWorkflow, onDuplicateWorkflow, onRestartWorkflow, onOpenInsights, onSignOut, onCreateChannel, onOpenChannel, onDeleteChannel, liveActivity, teamEditors, attendance, onOpenProfile, onOpenDay, targetsCtx, onOpenTargets, revisionsCtx, myDay, tracksTime, onOpenMyDay, onOpenPersonDay, onOpenWeek, timeExpect }) {
   const [openMenuId, setOpenMenuId] = useState(null);
   const [confirmId, setConfirmId] = useState(null);
   const [filterUid, setFilterUid] = useState("all");
@@ -453,6 +453,7 @@ export default function Dashboard({ loading = false, user, profiles, workflows, 
         {canManage && <NavItem icon={<ClipboardIcon size={16} />} label="Tasks" badge={myPendingTaskCount} onClick={onOpenTasks} title="Tasks — assigned work" />}
         <NavItem icon={<ChatIcon size={16} />} label="Messages" badge={unreadRoomCount} badgeTone="teal" onClick={onOpenMessages} title="Messages" />
         {canManage && <NavItem icon={<SparkIcon size={16} />} label="Clip Studio" href={`${window.location.origin}${window.location.pathname}#/studio`} target="wfc-studio" title="Clip Studio — titles, descriptions and scripts" />}
+        {onOpenTools && <NavItem icon={<SparkIcon size={16} />} label="Tools" onClick={onOpenTools} title="Tools — make house graphics and download them" />}
         {canManage && <NavItem icon={<TargetIcon size={16} />} label="Targets" onClick={onOpenTargets} title={isSupervisor ? "Targets — daily goals for editors" : "Your targets and history"} />}
         {canManage && <NavItem icon={<ClockIcon size={16} />} label="Attendance" badge={pendingAttendanceCount} onClick={onOpenAttendance} title="Attendance — punch times and timesheets" />}
         {isSupervisor && <NavItem icon={<CalendarIcon size={16} />} label="Day view" onClick={() => onOpenDay(dayKey(new Date().toISOString()))} title="Day view — who posted what, by date" />}

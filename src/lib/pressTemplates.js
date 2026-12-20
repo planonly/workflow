@@ -4,7 +4,7 @@
 // same shape a designed custom animation has, so it previews and renders the
 // same way. Overlays draw on chroma green for the editor to key over footage.
 
-export const PRESS_OVERLAYS = new Set(["strip", "lowerThird", "twoGuests", "locator"]);
+export const PRESS_OVERLAYS = new Set(["strip", "lowerThird", "twoGuests", "locator", "source", "sourcePlace"]);
 
 const words = (t) => String(t || "").split(/\s+/).filter(Boolean).length;
 const clean = (v, n = 400) => String(v == null ? "" : v).replace(/[[\]]/g, "").trim().slice(0, n);
@@ -32,7 +32,7 @@ export function pressTemplate(type, g = {}) {
   const F = (o) => `const pr = kit.press, C = pr.colors, F = ${JSON.stringify({ ...o, desk: g.desk || "" })};\n`;
   switch (type) {
     case "lowerThird":
-      return `${F({ name: clean(g.name, 60), role: clean(g.role, 80), place: clean(g.place, 30), tag: clean(g.tag, 24), loop: "cycle", words: cycleWords(g) })}return { seconds: 6, draw(ctx, t, dur) {
+      return `${F({ name: clean(g.name, 60), role: clean(g.role, 80), place: clean(g.place, 30), tag: clean(g.tag, 24), loop: g.noLoop ? "" : "cycle", words: cycleWords(g) })}return { seconds: 6, draw(ctx, t, dur) {
   pr.overlay(ctx);
   pr.lowerThird(ctx, t, { ...F, at: 0.1 });
 } };`;
@@ -50,11 +50,48 @@ export function pressTemplate(type, g = {}) {
     case "strip": {
       const ticker = (Array.isArray(g.ticker) ? g.ticker : []).map((x) => clean(x, 90)).filter(Boolean).slice(0, 5);
       const place = clean(g.place, 28);
-      return `${F({ headline: clean(g.headline, 90), second: clean(g.second, 110), topic: clean(g.topic, 20) || "Politics", breaking: !!g.breaking, ticker, loop: "cycle", words: cycleWords(g, g.breaking ? "Just In" : ""), flip: [place, g.date ? clean(g.date, 20) : today()].filter(Boolean) })}return { seconds: ${secondsFor(g, 8, 20)}, draw(ctx, t, dur) {
+      return `${F({ headline: clean(g.headline, 90), second: clean(g.second, 110), topic: clean(g.topic, 20) || "Politics", breaking: !!g.breaking, ticker, loop: g.noLoop ? "" : "cycle", words: cycleWords(g, g.breaking ? "Just In" : ""), flip: [place, g.date ? clean(g.date, 20) : today()].filter(Boolean) })}return { seconds: ${secondsFor(g, 8, 20)}, draw(ctx, t, dur) {
   pr.overlay(ctx);
   pr.strip(ctx, t, { headline: F.headline, second: F.second || undefined, topic: F.topic, breaking: F.breaking, ticker: F.ticker, loop: F.loop, words: F.words, flip: F.flip, at: 0.1 });
 } };`;
     }
+    case "source":
+      return `${F({ outlet: clean(g.outlet, 40), label: clean(g.label, 16) || "Source" })}return { seconds: 5, draw(ctx, t, dur) {
+  pr.overlay(ctx);
+  pr.source(ctx, t, { outlet: F.outlet, label: F.label, at: 0.1 });
+} };`;
+    case "sourcePlace":
+      return `${F({ place: clean(g.place, 40), detail: clean(g.outlet, 40) ? "Source: " + clean(g.outlet, 40) : "" })}return { seconds: 5, draw(ctx, t, dur) {
+  pr.overlay(ctx);
+  pr.locator(ctx, t, { place: F.place, detail: F.detail, at: 0.1 });
+} };`;
+    case "number": {
+      const n = String(g.number || "").trim(), m = n.match(/^([^0-9-]*)(-?[\d,]*\.?\d+)(.*)$/);
+      const count = m ? { to: parseFloat(m[2].replace(/,/g, "")), decimals: (m[2].split(".")[1] || "").length, prefix: m[1], suffix: m[3] } : null;
+      return `${F({ kicker: clean(g.kicker, 40), number: clean(n, 16), count, headline: String(g.headline == null ? "" : g.headline).trim().slice(0, 120), line: clean(g.line, 160), source: clean(g.source, 60) })}return { seconds: ${secondsFor(g, 7, 14)}, draw(ctx, t) {
+  pr.frame(ctx, t, { slug: "DATA", code: F.desk });
+  if (F.kicker) pr.kicker(ctx, F.kicker, 96, 250, { t, at: 0.05 });
+  const sz = F.number.length > 7 ? 240 : 320;
+  pr.hero(ctx, t, F.number, 96, 250 + sz * 0.95, { size: sz, at: 0.2, count: F.count || undefined });
+  const h = F.headline ? pr.headline(ctx, t, F.headline, { x: 96, y: 250 + sz * 0.95 + 120, size: 64, maxWidth: 1500, at: 0.8, maxLines: 2 }) : null;
+  if (F.line) pr.line(ctx, t, F.line, 96, (h ? h.bottom : 250 + sz) + 70, { at: 1.1, maxWidth: 1400, size: 32 });
+  kit.finish(ctx, t, { source: F.source || undefined });
+} };`;
+    }
+    case "photo":
+      return `${F({ name: clean(g.name, 60), role: clean(g.role, 90), kicker: clean(g.kicker, 40), accent: !!g.accent, full: !!g.full, step: Math.max(6, Math.min(20, +g.step || 10)) })}let SRC = null;
+return { seconds: ${g.seconds || 6}, draw(ctx, t) {
+  if (!SRC) SRC = pr.photo(data.photo, F.full ? 1728 : 900, F.full ? 900 : 860, {});
+  pr.frame(ctx, t, { slug: "PROFILE", code: F.desk });
+  const x = F.full ? 96 : 96, y = F.full ? 140 : 140;
+  pr.dots(ctx, t, SRC, x, y, { step: F.step, at: 0.05, dur: 1.1, accent: F.accent ? { color: C.signal, x0: 0.72, x1: 1 } : undefined });
+  if (!F.full) {
+    if (F.kicker) pr.kicker(ctx, F.kicker, 1080, 430, { t, at: 0.5 });
+    const nh = F.name ? pr.headline(ctx, t, F.name, { x: 1080, y: 540, size: 96, maxWidth: 700, at: 0.6, maxLines: 3 }) : null;
+    if (F.role) pr.line(ctx, t, F.role, 1080, (nh ? nh.bottom : 540) + 50, { at: 1.0, maxWidth: 700, size: 34 });
+  } else if (F.name) pr.lowerThird(ctx, t, { name: F.name, role: F.role, noRow: true, at: 0.7 });
+  kit.finish(ctx, t, {});
+} };`;
     case "quoteCard":
       return `${F({ quote: marked(g.quote, g.highlights), name: clean(g.name, 60), role: clean(g.role, 80), source: clean(g.source || g.said, 80) })}return { seconds: ${secondsFor(g, 7, 16)}, draw(ctx, t) {
   pr.frame(ctx, t, { slug: "QUOTE", code: F.desk });
