@@ -152,7 +152,7 @@ function ChannelChoice({ channels, value, onToggle }) {
   );
 }
 
-export default function ProfileScreen({ user, profiles, myRole, isAdmin, channels, onUpdateName, onUpdateUserRole, onUpdateUserName, onSetUserChannels, onCreateUser, aiConfig, onSaveAiConfig, onBack, onSignOut }) {
+export default function ProfileScreen({ user, profiles, myRole, isAdmin, channels, onUpdateName, onUpdateUserRole, onUpdateUserName, onSetUserChannels, onCreateUser, aiConfig, aiConfigReady = true, onSaveAiConfig, onBack, onSignOut }) {
   const people = useMemo(() => Object.keys(profiles || {}).map((uid) => ({
     uid, name: displayNameFor(uid, profiles), email: (profiles[uid] && profiles[uid].email) || "", role: (profiles[uid] && profiles[uid].role) || "none",
   })).sort((a, b) => a.name.localeCompare(b.name)), [profiles]);
@@ -212,7 +212,7 @@ export default function ProfileScreen({ user, profiles, myRole, isAdmin, channel
               onUpdateUserRole={onUpdateUserRole} onUpdateUserName={onUpdateUserName} onSetUserChannels={onSetUserChannels} onCreateUser={onCreateUser} />
           )}
           {section === "studio" && <StudioSection isAdmin={isAdmin} aiConfig={aiConfig} onSave={onSaveAiConfig} />}
-          {section === "voice" && <VoiceSettings isAdmin={isAdmin} aiConfig={aiConfig} onSave={onSaveAiConfig} />}
+          {section === "voice" && <VoiceSettings isAdmin={isAdmin} aiConfig={aiConfig} aiConfigReady={aiConfigReady} onSave={onSaveAiConfig} />}
           {section === "youtube" && isAdmin && <YouTubeWatch profiles={profiles} channels={channels || []} Card={Card} Field={Field} Secret={Secret} StatusLine={StatusLine} />}
         </main>
       </div>
@@ -591,7 +591,7 @@ function SaveBar({ dirty, saved, canSave, onSave, onReset, label = "Save for eve
 
 // Voice-over audio for Clip Studio's voice-over videos. Admins set the key and
 // pick a voice from their ElevenLabs account; everyone else sees whether it's ready.
-export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
+export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave }) {
   const cfg = aiConfig || {};
   const [key, setKey] = useState(cfg.elevenKey || "");
   const [voiceId, setVoiceId] = useState(cfg.elevenVoiceId || "");
@@ -676,6 +676,17 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
       </Card>
     );
   }
+  // until the team settings arrive, say so (rather than an empty form that looks unset)
+  if (!aiConfigReady) {
+    return (
+      <Card title="Voice-over audio" sub="Clip Studio reads voice-over scripts aloud with ElevenLabs, in the voice you pick here." testid="voice-settings">
+        <div className="flex items-center gap-2.5 py-2" data-testid="voice-settings-loading">
+          <span aria-hidden="true" className="inline-block w-4 h-4 rounded-full border-2 animate-spin" style={{ borderColor: COLORS.border, borderTopColor: COLORS.teal }} />
+          <span style={{ color: COLORS.textMuted }} className="text-[13px]">Loading the team's voice settings…</span>
+        </div>
+      </Card>
+    );
+  }
   return (
     <Card title="Voice-over audio" sub="Clip Studio reads voice-over scripts aloud with ElevenLabs, in the voice you pick here."
       right={<StatusLine ok={!!(cfg.elevenKey && cfg.elevenVoiceId)} okText={cfg.elevenVoiceName ? `Using ${cfg.elevenVoiceName}` : "Connected"} noText="Not set up" compact />} testid="voice-settings">
@@ -721,7 +732,7 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
 
       <div className="flex flex-col gap-2">
         <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Voice</span>
-        {!voices && <span style={{ color: COLORS.textMuted }} className="text-[13px]">{voiceName ? <>In use: <b style={{ color: COLORS.textPrimary }}>{voiceName}</b>. Load voices to change it.</> : "Load voices to pick one."}</span>}
+        {!voices && <span style={{ color: COLORS.textMuted }} className="text-[13px]">{loading ? <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block w-3.5 h-3.5 rounded-full border-2 animate-spin" style={{ borderColor: COLORS.border, borderTopColor: COLORS.teal }} />Loading the voices from ElevenLabs…</span> : voiceName ? <>In use: <b style={{ color: COLORS.textPrimary }}>{voiceName}</b>. Load voices to change it.</> : "Load voices to pick one."}</span>}
         {chosenLocked && <Note tone="warn">The voice in use ({chosen.name}) needs a paid plan, so audio will fail. Pick a default voice and save.</Note>}
         {voices && chosen && (
           <div style={{ borderColor: COLORS.teal, backgroundColor: COLORS.tealSoft }} className="rounded-xl border px-3 py-2.5 flex items-center gap-3" data-testid="eleven-current">
