@@ -101,13 +101,14 @@ function makePress(kit) {
     // The plate: near-black with the 96px grid at 3% white. Call FIRST every frame.
     // o.slug: the job slug's topic ("CONGRESS", "DATA", "PROFILE", "QUOTE"); o.sample: true if the numbers are illustrative
     frame(ctx, t, o = {}) {
-      S.used = true; S.overlay = false; S.strip = false; S.slug = o.slug || S.slug || "NEWS"; S.sample = !!o.sample; S.code = o.code || S.code; S.date = o.date || S.date;
+      S.used = true; S.overlay = false; S.strip = false; S.slug = o.slug || S.slug || "NEWS"; S.sample = !!o.sample; S.code = o.code || S.code; S.date = FORCE.date || o.date || S.date;
       ctx.save(); ctx.fillStyle = P.plate; ctx.fillRect(0, 0, W, H);
-      // the grid drifts slowly up and to the left, on a seamless loop (one cell every 8 seconds); o.still stops it
-      const drift = o.still ? 0 : ((t || 0) * 12) % 96;
+      // the grid scrolls left on a seamless loop, a whole pixel at a time (15 px a second), so the lines glide
+      // instead of flickering between pixels; the horizontal lines stay put. o.still stops it.
+      const drift = o.still ? 0 : Math.floor((t || 0) * 15) % 96;
       ctx.strokeStyle = "rgba(255,255,255,0.03)"; ctx.lineWidth = 1; ctx.beginPath();
-      for (let x = 96 - drift; x < W + 96; x += 96) { ctx.moveTo(Math.round(x) + 0.5, 0); ctx.lineTo(Math.round(x) + 0.5, H); }
-      for (let y = 54 - drift; y < H + 96; y += 96) { ctx.moveTo(0, Math.round(y) + 0.5); ctx.lineTo(W, Math.round(y) + 0.5); }
+      for (let x = 96 - drift; x < W + 96; x += 96) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); }
+      for (let y = 54; y < H; y += 96) { ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); }
       ctx.stroke(); ctx.restore(); S.t = t || 0;
     },
 
@@ -548,9 +549,14 @@ function makePress(kit) {
       }
       ctx.stroke();
       // logo row
-      // the F re-stamps every 7 seconds while the graphic holds
-      { const k = pr.restamp(S.t || 0, 2.2, 7); ctx.save(); ctx.translate(118, 86); ctx.scale(k, k); pr.mark(ctx, -22, -22, 44); ctx.restore(); }
-      ctx.font = pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "3px"; ctx.fillStyle = P.paper; ctx.textBaseline = "middle"; ctx.fillText("THE FOUNDING PRESS", 154, 87);
+      // the logo keeps moving while the graphic holds: the wordmark cycles to the desk and back (letters sliding),
+      // and the F re-stamps each time the word changes
+      const tt = S.t || 0, desk = String(S.code || "").replace(/[^A-Za-z].*$/, "").toUpperCase();
+      const words = ["THE FOUNDING PRESS", ...(desk ? [`${desk} DESK`] : [])];
+      { const k = words.length > 1 ? pr.restamp(tt, 1.2 + 2.4 - 0.1, 3.0) : pr.restamp(tt, 2.2, 7); ctx.save(); ctx.translate(118, 86); ctx.scale(k, k); pr.mark(ctx, -22, -22, 44); ctx.restore(); }
+      if (words.length > 1) pr.cycleText(ctx, tt, words, 136, 66, 420, 44, 94, 1.2, { font: pr.sans(700, 19), tracking: "3px", colors: [P.paper, P.signal], hold: 2.4, tr: 0.6 });
+      else { ctx.font = pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "3px"; ctx.fillStyle = P.paper; ctx.textBaseline = "middle"; ctx.fillText("THE FOUNDING PRESS", 154, 87); }
+      ctx.textBaseline = "middle";
       // slug and registration target
       const date = (S.date || new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })).toUpperCase();
       const doy = Math.floor((Date.now() - Date.UTC(new Date().getUTCFullYear(), 0, 0)) / 864e5), slug = `${S.code ? (/\d/.test(S.code) ? S.code : `${S.code}-${String(doy).padStart(3, "0")}`) : `FP-${String(doy).padStart(3, "0")}`} · ${String(S.slug).toUpperCase()} · ${date}`;
@@ -561,8 +567,9 @@ function makePress(kit) {
       ctx.fillStyle = P.signal; ctx.fillRect(W - 10, 0, 10, H);
       // source and sample marker
       ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.font = pr.mono(500, 19); ctx.letterSpacing = "1.5px";
-      if (o.source && !S.strip) { ctx.fillStyle = P.label; ctx.fillText(`SOURCE: ${String(o.source).toUpperCase()}`, 96, 1000); }
-      if (o.source && S.strip) { ctx.fillStyle = P.label; ctx.textAlign = "right"; ctx.fillText(`SOURCE: ${String(o.source).toUpperCase()}`, 1824, 840); ctx.textAlign = "left"; }
+      const source = FORCE.source || o.source;
+      if (source && !S.strip) { ctx.fillStyle = P.label; ctx.fillText(`SOURCE: ${String(source).toUpperCase()}`, 96, 1000); }
+      if (source && S.strip) { o = { ...o, source }; ctx.fillStyle = P.label; ctx.textAlign = "right"; ctx.fillText(`SOURCE: ${String(o.source).toUpperCase()}`, 1824, 840); ctx.textAlign = "left"; }
       if (S.sample || o.sample) { const s = "SAMPLE DATA", w = ctx.measureText(s).width + 28; ctx.strokeStyle = "rgba(245,243,238,0.28)"; ctx.lineWidth = 1.5; ctx.strokeRect(1824 - w, 968, w, 44); ctx.fillStyle = P.onInk; ctx.fillText(s, 1824 - w + 14, 997); }
       ctx.restore();
     },
@@ -850,7 +857,7 @@ function makeKit() {
   return kit;
 }
 
-let draw = null, canvas = null, ctx = null, darkLogo = null, ALPHA = false;
+let draw = null, canvas = null, ctx = null, darkLogo = null, ALPHA = false, FORCE = {};
 
 // kit.cue(phrase, fallback): when the narrator says these words, in seconds
 // from the animation's start. The app supplies the times: from the real voice
@@ -1024,6 +1031,8 @@ self.onmessage = async (e) => {
       hookText(ctx);
       const kit = makeKit();
       ALPHA = !!(m.data && m.data.__alpha);
+      // a source and date the editor typed for the download (the footage they'll key into the window)
+      FORCE = { source: (m.data && m.data.__source) || "", date: (m.data && m.data.__date) || "" };
       kit.geo = makeGeo(m.data && m.data.geo);
       kit.cue = makeCue(m.data && m.data.cues);
       // eslint-disable-next-line no-new-func

@@ -77,13 +77,22 @@ export default function CustomCard({ g, saved, onDesign, onSave, lockStyle = fal
 
   useEffect(() => () => abortRef.current && abortRef.current.abort(), []);
 
-  const download = async () => {
+  // A graphic with a green window gets footage keyed into it in the edit, so before downloading the editor
+  // can put that footage's source and date on it (they print in the source line and the slug)
+  const keyed = !g.overlay && (!!g.half || ["pillar", "verticalStrip", "quoteCard"].includes(g.pkg) || /pr\.window\(|kit\.press\.window\(/.test(code || ""));
+  const [askMeta, setAskMeta] = useState(false);
+  const [meta, setMeta] = useState({ source: "", date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) });
+  const download = async (extra) => {
     if (!ready || progress != null) return;
+    setAskMeta(false);
     setErr(""); setProgress(0);
     const ac = new AbortController(); abortRef.current = ac;
     try {
       const [{ encodeVideo }, { createRunner }] = await Promise.all([import("../lib/motion"), import("../lib/bespoke/sandbox")]);
-      const r = await createRunner(code, await mapData(g), { timeout: 15000 });
+      const data = await mapData(g);
+      if (extra && extra.source) data.__source = extra.source.trim();
+      if (extra && extra.date) data.__date = extra.date.trim();
+      const r = await createRunner(code, data, { timeout: 15000 });
       try {
         // a frame that fails to draw repeats the last good one, so one bad moment
         // doesn't lose the whole video; the card says so afterwards
@@ -148,13 +157,28 @@ export default function CustomCard({ g, saved, onDesign, onSave, lockStyle = fal
         {note && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">{note}</span>}
         <div className="flex flex-wrap items-center gap-2 mt-auto">
           {code && (
-            <button type="button" onClick={download} disabled={!ready || progress != null || !!designing} data-testid={`gfx-download-${g.id}`}
+            <button type="button" onClick={() => (keyed ? setAskMeta((x) => !x) : download())} disabled={!ready || progress != null || !!designing} data-testid={`gfx-download-${g.id}`}
               style={{ backgroundColor: GFX.soft, color: GFX.text }} className="min-h-[40px] px-3.5 rounded-lg text-[13px] font-bold disabled:opacity-40">
               {progress != null ? `Making the video… ${Math.round(progress * 100)}%` : "Download MP4"}
             </button>
           )}
           {progress != null && <button type="button" onClick={() => abortRef.current && abortRef.current.abort()} style={{ color: COLORS.textMuted }} className="min-h-[40px] px-2 text-[13px] font-semibold">Cancel</button>}
         </div>
+        {askMeta && progress == null && (
+          <div style={{ borderColor: COLORS.border, backgroundColor: COLORS.bg }} className="rounded-xl border p-3 flex flex-col gap-2" data-testid={`gfx-meta-${g.id}`}>
+            <span style={{ color: COLORS.textMuted }} className="text-xs">For the footage you'll key into the green window. Both print on the graphic; leave the source empty to keep {g.source ? `"${g.source}"` : "none"}.</span>
+            <div className="flex flex-wrap gap-2">
+              <label className="flex flex-col gap-1 flex-1 min-w-[180px]"><span style={{ color: COLORS.textMuted }} className="text-xs font-semibold">Source of the footage</span>
+                <input value={meta.source} onChange={(e) => setMeta((m) => ({ ...m, source: e.target.value }))} placeholder="e.g. LiveNOW from FOX, @user on X" style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }} className="min-h-[38px] rounded-lg border px-3 text-[13px] outline-none" data-testid={`gfx-meta-source-${g.id}`} /></label>
+              <label className="flex flex-col gap-1 w-[170px]"><span style={{ color: COLORS.textMuted }} className="text-xs font-semibold">Date</span>
+                <input value={meta.date} onChange={(e) => setMeta((m) => ({ ...m, date: e.target.value }))} style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }} className="min-h-[38px] rounded-lg border px-3 text-[13px] outline-none" data-testid={`gfx-meta-date-${g.id}`} /></label>
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => download(meta)} style={{ backgroundColor: GFX.soft, color: GFX.text }} className="min-h-[38px] px-3.5 rounded-lg text-[13px] font-bold" data-testid={`gfx-meta-go-${g.id}`}>Download MP4</button>
+              <button type="button" onClick={() => setAskMeta(false)} style={{ color: COLORS.textMuted }} className="min-h-[38px] px-2 text-[13px] font-semibold">Cancel</button>
+            </div>
+          </div>
+        )}
         {onDesign && (
           <div className="flex flex-wrap items-center gap-2">
             <input value={ask} onChange={(e) => setAsk(e.target.value)} disabled={!!designing} placeholder={code ? "What to change (optional), e.g. show the slick spreading south" : "Anything to steer it (optional)"} data-testid={`gfx-note-${g.id}`}
