@@ -74,7 +74,7 @@ export const tagsWorkWith = (modelId) => /v3|v4/.test(modelId || "");
 // A block's reading (steady / natural / expressive) sets how stable the voice is: lower is more varied and
 // alive. Admins set the level for each reading in Settings (null = the voice's own); these are the defaults.
 // v3 only takes 0, 0.5 or 1, so a level is rounded to the nearest of those there.
-export const STABILITY_DEFAULTS = { steady: 0.65, natural: null, expressive: 0.35 };
+export const STABILITY_DEFAULTS = { steady: 0.65, natural: null, expressive: 0.35, similarity: null, clone: null };
 export function stabilityFor(modelId, tone, own, levels) {
   const L = { ...STABILITY_DEFAULTS, ...(levels || {}) };
   let v = tone && L[tone] != null ? Number(L[tone]) : own;
@@ -88,7 +88,15 @@ async function voiceSettings(key, voiceId, speed, modelId, tone, levels) {
   }
   const v = (await settingsCache[voiceId]) || { stability: 0.5, similarity_boost: 0.75 };
   const sp = speed && Number(speed) !== 1 ? Number(speed) : v.speed || 1;
-  const out = { stability: stabilityFor(modelId, tone, v.stability, levels), similarity_boost: v.similarity_boost };
+  // similarity and clone strength: the admin's setting, else the voice's own (null = the voice's own)
+  const lv = levels || {};
+  const sim = lv.similarity != null ? Math.min(1, Math.max(0, Number(lv.similarity))) : v.similarity_boost;
+  const out = { stability: stabilityFor(modelId, tone, v.stability, levels), similarity_boost: sim };
+  // clone strength only exists on v4 (for professional clones fine-tuned for it)
+  if (/v4/.test(modelId || "")) {
+    const cs = lv.clone != null ? Number(lv.clone) : v.clone_strength;
+    if (cs != null && !Number.isNaN(Number(cs))) out.clone_strength = Math.min(1, Math.max(0, Number(cs)));
+  }
   if (speedWorksWith(modelId)) out.speed = Math.min(1.2, Math.max(0.7, sp));
   // v4 has only Stability and Similarity (no Style, no Speaker boost), so those stay off its requests
   if (!/v4/.test(modelId || "")) {

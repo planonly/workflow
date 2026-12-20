@@ -159,7 +159,9 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
   const levels = cfg.elevenStability || null;
   // the stability a reading stands for (null = the voice's own), as sent for the current model
   const levelOf = (tone) => { const v = stabilityFor(cfg.elevenModel, tone, null, levels); return v == null ? null : Number(v); };
-  const voice = { speed, voiceId: cfg.elevenVoiceId || "", model: cfg.elevenModel || "eleven_multilingual_v2", toneOf, levelOf };
+  // similarity and clone strength as set in Settings (null = the voice's own)
+  const voiceKey = `sim:${levels && levels.similarity != null ? levels.similarity : "own"}|clone:${levels && levels.clone != null && /v4/.test(cfg.elevenModel || "") ? levels.clone : "own"}`;
+  const voice = { speed, voiceId: cfg.elevenVoiceId || "", model: cfg.elevenModel || "eleven_multilingual_v2", toneOf, levelOf, voiceKey };
   const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed, voice }), [vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), speed, voice.voiceId, voice.model, JSON.stringify(localTone), JSON.stringify(server.voTone || {}), JSON.stringify(levels)]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan) return null;
   const items = plan.items;
@@ -187,7 +189,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
       const vos = items.filter((x) => x.type === "vo"), k = vos.indexOf(it);
       const { blob, timing } = await speakTimed({ key: cfg.elevenKey, voiceId: cfg.elevenVoiceId, modelId: cfg.elevenModel, text: it.text, speed, tone: toneOf(it), levels, spoken: !it.edited && it.spoken && it.spoken.replace(/\[[^\]]{1,30}\]\s*/g, "").replace(/\s+/g, " ").trim() === String(it.text).replace(/\s+/g, " ").trim() ? it.spoken : "", previous: k > 0 ? vos[k - 1].text : "", next: k >= 0 && k < vos.length - 1 ? vos[k + 1].text : "" });
       const seconds = (await audioSeconds(blob)) || Math.max(1, Math.round(words(it.text) / 2.5 / speed));
-      const rec = { seconds, textHash: textHash(it.text), chars: it.text.length, voiceId: cfg.elevenVoiceId, model: voice.model, speed, tone: toneOf(it), level: levelOf(toneOf(it)), at: new Date().toISOString(), ...(timing ? { timing } : {}) };
+      const rec = { seconds, textHash: textHash(it.text), chars: it.text.length, voiceId: cfg.elevenVoiceId, model: voice.model, speed, tone: toneOf(it), level: levelOf(toneOf(it)), voiceKey, at: new Date().toISOString(), ...(timing ? { timing } : {}) };
       setLocalAudio((a) => ({ ...a, [it.id]: { ...rec, url: URL.createObjectURL(blob), blob } }));
       let saved = false;
       if (packageId && onUploadAudio && onUpdatePackage) {

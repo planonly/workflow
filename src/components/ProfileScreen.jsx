@@ -809,6 +809,25 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
           )}
         </Field>
       </div>
+      <Field label="Similarity and clone strength" hint="Similarity: how closely the read sticks to the voice (ElevenLabs' default is 0.75). Clone strength: how closely a professional voice clone follows its training recordings. It only works on Eleven v4, with a clone fine-tuned for v4; ElevenLabs recommends 0, or 0.5 if the voice sounds off.">
+        <div className="flex flex-col gap-2.5" data-testid="eleven-voice-levels">
+          {[["similarity", "Similarity", "all models", 0.75], ["clone", "Clone strength", "Eleven v4 only", 0]].map(([k, l, d, start]) => {
+            const own = levels[k] == null;
+            return (
+              <div key={k} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold w-[132px] shrink-0">{l}<span style={{ color: COLORS.textMuted }} className="block text-[11px] font-normal">{d}</span></span>
+                <input type="range" min="0" max="1" step="0.05" value={own ? start : levels[k]} disabled={own} aria-label={l} data-testid={`eleven-lvl-${k}`}
+                  onChange={(e) => { touched.current = true; setLevels((v) => ({ ...v, [k]: Number(e.target.value) })); }} className="flex-1 min-w-[140px] disabled:opacity-30" />
+                <span style={{ color: COLORS.textPrimary }} className="text-[13px] tabular-nums w-[38px]">{own ? "—" : Number(levels[k]).toFixed(2)}</span>
+                <label className="flex items-center gap-1.5 text-xs" style={{ color: COLORS.textMuted }}>
+                  <input type="checkbox" checked={own} onChange={(e) => { touched.current = true; setLevels((v) => ({ ...v, [k]: e.target.checked ? null : start })); }} /> the voice's own
+                </label>
+              </div>
+            );
+          })}
+          {levels.clone != null && !/v4/.test(model) && <span style={{ color: COLORS.orange }} className="text-xs">Clone strength is only sent with Eleven v4. With this model it does nothing.</span>}
+        </div>
+      </Field>
       <Field label="Stability for each reading" hint={`Clip Studio marks every voice-over block Steady, Natural or More expression, and editors can change it on the block. Lower stability is livelier and more varied; higher is more even.${/v3/.test(model) ? " Eleven v3 only takes 0, 0.5 or 1, so these are rounded to the nearest." : ""}`}>
         <div className="flex flex-col gap-2.5" data-testid="eleven-stability">
           {[["steady", "Steady", "straight facts, numbers"], ["natural", "Natural", "ordinary storytelling"], ["expressive", "More expression", "opinion, irony, hooks"]].map(([k, l, d]) => {
