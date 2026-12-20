@@ -73,7 +73,7 @@ Depth means saying what things mean, not only what happened. The channel does th
 
 6. CHOOSE THE CLIPS
 Clips are evidence and emotion: the newsmaker who said it, the witness who saw it, the reporter who was in the room. Choose the moments that prove a beat or make a viewer feel it.
-  - The cold open: five to fifteen seconds; the most arresting moment in the source, understandable without context, and never the payoff.
+  - The cold open: when the source is a news broadcast, it is the source anchor's own introduction of this story: their opening lines that set it up, from the first sentence where they introduce it (usually ten to twenty-five seconds), so the video starts the way the news did. Our first narration then picks up from it and never repeats what the anchor just said. When the source has no anchor introduction (a hearing, a speech, raw footage), the cold open is five to fifteen seconds of the most arresting moment, understandable without context, and never the payoff.
   - Each clip is usually six to twenty seconds. Use as little as the moment allows, but a clip starts where a thought starts: at the beginning of a sentence, never mid-sentence. When a clip is an answer, it includes the question it answers ("I asked him, what do you want this to be? He said…"), or the narration before it sets the question up.
   - Clips, with the cold open, stay under a third of the running time. The channel's narration is at least fifty-five to sixty percent: YouTube treats videos that are mostly someone else's footage as reused content.
   - Every voice-over video has clips. Never two clips back to back unless they are one continuous exchange.
