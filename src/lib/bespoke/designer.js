@@ -23,12 +23,13 @@ const KIT_DOC = `WHAT YOU HAVE
     kit.geo.land → the names of every state (US map) or country in view; kit.geo.drawLand(ctx, { fill, stroke, width, except: [names] }) draws them all, so the land can be your own colours instead of the base image
     kit.geo.zoom(ctx, x, y, scale) pushes in on a point (inside ctx.save()/restore(); draw the base map and what sits on it after it)
   kit.finish(ctx, t, { source, vignette: 0, grain: 0, light }) — the source line and the channel's small mark in the bottom-right; call it LAST in every frame, exactly as given under SOURCE LINE ON SCREEN, adding light: true when your background there is light (they are then drawn in dark ink)
-  OffscreenCanvas is available: make textures (grain, paper, halftone) and pre-drawn objects ONCE at the top, then drawImage them each frame`;
+  OffscreenCanvas is available: make textures (grain, paper, halftone) and pre-drawn objects ONCE at the top, then drawImage them each frame
+  THE PRESS LOOK (style "press", the house style) adds kit.press, its fonts "FP Inter Tight" (500, 700, 800) and "FP Mono" (500, 700) through kit.press.sans(weight, size) and kit.press.mono(weight, size), and in it kit.finish draws the proof (crop marks, slug, logo row, orange edge, source) instead of the mark. In that style: kit.press.frame first, kit.finish last, its helpers for every signature move, and NO serif, Figtree, grain, vignette, glow, paper texture or street map.`;
 
 const RULES = `You are a motion designer making ONE animation for a political explainer on YouTube: the kind of video that explains what happened in politics, how the system works and why it matters. You build it as JavaScript that draws each frame on a 1920x1080 canvas.
 
 THE LOOK
-  When a STYLE is given below the brief, draw in it: its surface, palette, objects, motion and recipe, with your own concept and composition for this moment. When the style is "own", you decide everything: the concept, the look, the colours, the background, the type and the motion. Either way there are no templates: the picture is designed for this one moment.
+  When a STYLE is given below the brief, it overrides everything else here (fonts, textures, the craft notes): draw in it: its surface, palette, objects, motion and recipe, with your own concept and composition for this moment. When the style is "own", you decide everything: the concept, the look, the colours, the background, the type and the motion. Either way there are no templates: the picture is designed for this one moment.
 
 CLEAR, NOT CROWDED
   - One point per animation, and one focal point on screen at a time. The viewer gets it in three seconds, while also listening.
@@ -85,6 +86,7 @@ Look hard at the stills (and the small copy of the finished frame) and check, in
   - Crowded: more than about 25 words on screen at once, panels or cards full of text, more than one thing competing for the eye, small print. Crowded fails: cut it down to the one point.
   - The idea: pause on the finished frame. Does the point read from that one still, as a picture, without the narration?
   - Bare: dots, lines and labels standing in for things, an empty background, no drawn subject, no depth or light. Bare fails: draw the subject as an illustration, set it in a scene with layers, light and detail.
+  - Style: when a STYLE is given, the frame must be in it. In the press look that means the near-black plate and grid, the proof chrome from kit.finish, Inter Tight and mono type, orange type blocks, pictures and charts printed in halftone dots (that is the look, never "bare"), and no serif, paper, grain or glow. Off-style fails: redraw it in the style with the kit.press helpers.
   - Thumbnail test: in the small copy, can you still tell what it shows and read the key word or number?
   - Timing (from the code): each beat starts at its kit.cue, in the order it's said.
   - Facts: every name, number, date and place exactly as in the FACTS; nothing invented, including headings and labels.
@@ -214,6 +216,19 @@ function measuredText(shots) {
   return lines.slice(0, 16).join("\n");
 }
 
+// Whether code follows its style. Only the press look has hard rules today.
+function styleProblems(code, g) {
+  if ((g.style || STYLES[0].id) !== "press") return [];
+  const c = String(code || ""), out = [];
+  if (!/kit\.press/.test(c) || !/\.frame\s*\(/.test(c)) out.push("it never calls kit.press.frame(ctx, t, { slug }) first in each frame, so there is no plate, grid or slug");
+  if (!/kit\.finish\s*\(/.test(c)) out.push("it never calls kit.finish(ctx, t, { source }) last in each frame");
+  if (/kit\.(serif|grain|vignette|background|glow)\b|FP Serif|Figtree|Georgia|["'\s]serif["']/.test(c)) out.push("it uses the old look (serif type, grain, vignette, glow or the old background); use kit.press.sans and kit.press.mono, and nothing soft");
+  if (/geo\.base\s*\(/.test(c)) out.push("it draws the street map image; in the press look the land is printed in dots (kit.press.art with kit.geo.drawLand, then kit.press.dots)");
+  if (!/\.(headline|hero|dots|dotBars|columns|kicker)\s*\(/.test(c)) out.push("it uses none of the press look's signature moves (type blocks, the off-register hero number, press dots, column rules, the kicker); use at least three");
+  return out;
+}
+const styleFix = (probs) => `IT IS NOT IN THE STYLE. This animation must be drawn in the press look (the STYLE above), and the app found:\n${probs.map((p) => `  - ${p}`).join("\n")}\nRedraw it in the press look with the kit.press helpers, keeping the same idea, facts and timing. Return the complete function body.`;
+
 // Design one custom animation. Returns { code, note } or throws.
 export async function designCustom(g0, { dur = 8, transcript = "", note = "", previous = "", apiKey, model, signal, onStatus, lean = false, outlet = "", free = false } = {}) {
   const g = { ...g0, _outlet: outlet };
@@ -247,6 +262,15 @@ export async function designCustom(g0, { dur = 8, transcript = "", note = "", pr
   }
   if (run.error) throw new Error(`The animation code doesn't run: ${run.error.split("\n")[0]}`);
 
+  // in the house style, or sent back once to be redrawn in it
+  const offStyle = styleProblems(code, g);
+  if (offStyle.length) {
+    onStatus && onStatus(`Fixing the style of “${g.title || "animation"}”…`);
+    const fix = await ask(RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\n${styleFix(offStyle)}`, "Animation: style fix");
+    const next = codeOf(fix.text);
+    if (next) { const r2 = await tryRun(next, dur, data); if (!r2.error) { code = next; run = r2; } }
+  }
+
   // lean: no art-director call. The app's own measurements (free) decide
   // whether one layout fix is needed.
   if (lean) {
@@ -255,7 +279,9 @@ export async function designCustom(g0, { dur = 8, transcript = "", note = "", pr
     const untimed = cues.length > 1 && !/kit\.cue\s*\(/.test(code);
     const beatsOff = untimed ? [] : await beatProblems(code, g, cues, dur, data);
     const house = houseKitUsed(code);
-    if (!left && !untimed && !beatsOff.length && !house.length) return { code, note: "Measured: no overlaps or text off the frame; each beat lands on its words." };
+    const stillOff = styleProblems(code, g);
+    if (!left && !untimed && !beatsOff.length && !house.length && !stillOff.length) return { code, note: "Measured: no overlaps or text off the frame; each beat lands on its words; in the house style." };
+    if (!left && !untimed && !beatsOff.length && !house.length) return { code, note: "Not fully in the house style after a redraw; press Redesign." };
     onStatus && onStatus(`Fixing “${g.title || "animation"}”…`);
     const problems = [left ? `The app measured these layout problems in the drawn frames. Fix every one: move, shorten, wrap (maxWidth) or resize the text, or move what it collides with.\n${left}` : "", untimed ? "It isn't timed to the narration: it never calls kit.cue. Build the STORYBOARD: each beat enters at kit.cue(its words, fallback) - 0.15, in order, with the times computed once at the top." : "", beatsOff.length ? `The storyboard isn't followed:\n${beatsOff.join("\n")}` : "", house.length ? `It uses ${house.join(", ")}, which are not available. Draw those parts yourself with ctx and the fonts given.` : ""].filter(Boolean).join("\n\n");
     const fix = await ask(RULES, `${context}\n\nTHE CODE:\n\`\`\`js\n${code}\n\`\`\`\n\n${problems}\n\nChange nothing else. Return the corrected function body.`, (untimed || beatsOff.length) && !left ? "Animation: timing fix" : "Animation: layout fix");
