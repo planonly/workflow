@@ -48,7 +48,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
     setLocalDesigns((d) => ({ ...d, [gid]: rec }));
     if (packageId && onUpdatePackage) onUpdatePackage(packageId, { [`bespoke.${gid}`]: rec });
   };
-  const cardProps = (g) => ({ g, saved: designFor(g.id), onDesign, onSave: saveDesign });
+  const cardProps = (g) => ({ lockStyle: format === "segment" || clipAnalysis, g, saved: designFor(g.id), onDesign, onSave: saveDesign });
   const assetsFor = (gid) => ({ ...(((serverPkg || {}).motionAssets || {})[gid] || {}), ...(localAssets[gid] || {}) });
   const saveAsset = async (gid, slot, file) => {
     const local = URL.createObjectURL(file);

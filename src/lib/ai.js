@@ -2418,7 +2418,10 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
           const cov = nw(g.covers); let from = 0;
           // a style from the library, or the animator's own; unknown or missing → the library's first
           // a clip-analysis video (made from a clip package moment) is always in the house style
-          g.style = task && task.voFormat === "clipAnalysis" ? "press" : g.style === "own" || styleById(g.style) ? g.style : STYLES[0].id;
+          // News Desk and Hill Desk analysis videos are only ever in the house style, and it can't be switched
+          const locked = fmt === "segment" || fmt === "clipAnalysis";
+          g.style = locked ? "press" : g.style === "own" || styleById(g.style) ? g.style : STYLES[0].id;
+          if (locked) g.styleLocked = true;
           g.beats = (Array.isArray(g.beats) ? g.beats : []).filter((b) => { if (!b || !b.at) return false; const i = cov.indexOf(nw(b.at), from); if (i < 0) return false; from = i; return true; }).slice(0, 6);
         });
         customs.forEach((g) => { g._dur = Math.max(5, Math.min(20, Math.round(wordsIn(g.covers) / 2.5) || 8)); });

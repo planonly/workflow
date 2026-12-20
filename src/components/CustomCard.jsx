@@ -16,7 +16,9 @@ const mapData = (g) => {
   return (g && g.map ? import("../lib/bespoke/geo").then(({ prepareGeo }) => prepareGeo(g)).then((geo) => (geo ? { geo, cues } : { cues })).catch(() => ({ cues })) : Promise.resolve({ cues }));
 };
 
-export default function CustomCard({ g, saved, onDesign, onSave }) {
+export default function CustomCard({ g, saved, onDesign, onSave, lockStyle = false }) {
+  // News Desk and Hill Desk analysis videos: the house style only
+  const locked = lockStyle || !!g.styleLocked || !!g.pkg;
   const canvasRef = useRef(null);
   const runnerRef = useRef(null);
   const abortRef = useRef(null);
@@ -106,7 +108,7 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
   };
 
   // the style it's drawn in; changing it here redesigns in that style
-  const [style, setStyle] = useState(g.style || STYLES[0].id);
+  const [style, setStyle] = useState(locked ? "press" : g.style || STYLES[0].id);
   const redesign = async () => {
     if (!onDesign || designing) return;
     setErr(""); setDesigning("Designing…");
@@ -155,11 +157,11 @@ export default function CustomCard({ g, saved, onDesign, onSave }) {
           <div className="flex flex-wrap items-center gap-2">
             <input value={ask} onChange={(e) => setAsk(e.target.value)} disabled={!!designing} placeholder={code ? "What to change (optional), e.g. show the slick spreading south" : "Anything to steer it (optional)"} data-testid={`gfx-note-${g.id}`}
               style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }} className="flex-1 min-w-[180px] min-h-[40px] rounded-lg border px-3 text-[13px] outline-none" />
-            <select value={style} onChange={(e) => setStyle(e.target.value)} disabled={!!designing} aria-label="Style" data-testid={`gfx-style-${g.id}`}
+            {!locked && <select value={style} onChange={(e) => setStyle(e.target.value)} disabled={!!designing} aria-label="Style" data-testid={`gfx-style-${g.id}`}
               style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border, color: COLORS.textPrimary }} className="min-h-[40px] rounded-lg border px-2 text-[13px]">
               {STYLES.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               <option value="own">Animator's own look</option>
-            </select>
+            </select>}
             <button type="button" onClick={redesign} disabled={!!designing} data-testid={`gfx-redesign-${g.id}`}
               style={{ borderColor: GFX.border, color: GFX.text }} className="min-h-[40px] px-3.5 rounded-lg border text-[13px] font-bold disabled:opacity-40">
               {designing ? "Designing…" : code ? "Redesign" : "Design it"}
