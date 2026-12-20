@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { COLORS, displayNameFor } from "../lib/core";
 import { LogOut, Plus, X } from "./Icon";
 import firebase from "../lib/firebase";
-import { listVoices, listModels, credits, speak, speedWorksWith, STABILITY_DEFAULTS } from "../lib/eleven";
+import { listVoices, listModels, credits, speak, STABILITY_DEFAULTS } from "../lib/eleven";
 import YouTubeWatch from "./YouTubeWatch";
 
 // Settings: your own account for everyone; the team, Clip Studio and the
@@ -596,8 +596,8 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
   const [key, setKey] = useState(cfg.elevenKey || "");
   const [voiceId, setVoiceId] = useState(cfg.elevenVoiceId || "");
   const [voiceName, setVoiceName] = useState(cfg.elevenVoiceName || "");
-  const [model, setModel] = useState(cfg.elevenModel || "eleven_multilingual_v2");
-  const [speed, setSpeed] = useState(String(cfg.elevenSpeed || 1));
+  // Clip Studio uses Eleven v4 only
+  const model = "eleven_v4";
   // the stability for each reading Clip Studio gives a block (null = the voice's own)
   const lvlOf = (c) => ({ ...STABILITY_DEFAULTS, ...((c && c.elevenStability) || {}) });
   const [levels, setLevels] = useState(lvlOf(cfg));
@@ -631,7 +631,7 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
   useEffect(() => {
     if (touched.current) return;
     setKey(cfg.elevenKey || ""); setVoiceId(cfg.elevenVoiceId || ""); setVoiceName(cfg.elevenVoiceName || "");
-    setModel(cfg.elevenModel || "eleven_multilingual_v2"); setSpeed(String(cfg.elevenSpeed || 1)); setLevels(lvlOf(cfg));
+    setLevels(lvlOf(cfg));
   }, [cfg.elevenKey, cfg.elevenVoiceId, cfg.elevenVoiceName, cfg.elevenModel, cfg.elevenSpeed, JSON.stringify(cfg.elevenStability || null)]); // eslint-disable-line react-hooks/exhaustive-deps
   const triedLoad = useRef(false);
   useEffect(() => {
@@ -647,23 +647,23 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
     a.play().catch(() => setPlaying(null));
     audioRef.current = a; setPlaying(v.id);
   };
-  // a short sample with exactly the settings on screen (saved or not), so the speed can be heard before saving
+  // a short sample with exactly the settings on screen (saved or not), so a reading can be heard before saving
   const [testing, setTesting] = useState(false);
   const testSpeed = async (tone) => {
     setTesting(typeof tone === "string" ? tone : true); setErr("");
     try {
-      const blob = await speak({ key: key.trim(), voiceId, modelId: model, speed: Number(speed) || 1, tone: typeof tone === "string" ? tone : "", levels, text: "France has deployed seventy thousand police officers nationwide, ahead of new protests over the cost of living." });
+      const blob = await speak({ key: key.trim(), voiceId, modelId: model, tone: typeof tone === "string" ? tone : "", levels, text: "France has deployed seventy thousand police officers nationwide, ahead of new protests over the cost of living." });
       if (audioRef.current) audioRef.current.pause();
       const a = new Audio(URL.createObjectURL(blob)); a.onended = () => setPlaying(null); audioRef.current = a; a.play().catch(() => {});
     } catch (e) { setErr(`${e.message}${e.detail ? ` (${e.detail})` : ""}`); }
     setTesting(false);
   };
-  const dirty = key.trim() !== (cfg.elevenKey || "") || voiceId !== (cfg.elevenVoiceId || "") || model !== (cfg.elevenModel || "eleven_multilingual_v2") || Number(speed) !== Number(cfg.elevenSpeed || 1) || JSON.stringify(levels) !== JSON.stringify(lvlOf(cfg));
+  const dirty = key.trim() !== (cfg.elevenKey || "") || voiceId !== (cfg.elevenVoiceId || "") || model !== (cfg.elevenModel || "") || JSON.stringify(levels) !== JSON.stringify(lvlOf(cfg));
   const save = () => {
-    onSave({ elevenKey: key.trim(), elevenVoiceId: voiceId, elevenVoiceName: voiceName, elevenModel: model, elevenSpeed: Number(speed) || 1, elevenStability: levels });
+    onSave({ elevenKey: key.trim(), elevenVoiceId: voiceId, elevenVoiceName: voiceName, elevenModel: model, elevenSpeed: 1, elevenStability: levels });
     touched.current = false; setSaved(true); setTimeout(() => setSaved(false), 2500);
   };
-  const reset = () => { touched.current = false; setLevels(lvlOf(cfg)); setKey(cfg.elevenKey || ""); setVoiceId(cfg.elevenVoiceId || ""); setVoiceName(cfg.elevenVoiceName || ""); setModel(cfg.elevenModel || "eleven_multilingual_v2"); setSpeed(String(cfg.elevenSpeed || 1)); };
+  const reset = () => { touched.current = false; setLevels(lvlOf(cfg)); setKey(cfg.elevenKey || ""); setVoiceId(cfg.elevenVoiceId || ""); setVoiceName(cfg.elevenVoiceName || ""); };
   const freePlan = !!(credit && credit.tier === "free");
   const chosen = voices && voices.find((v) => v.id === voiceId);
   const chosenLocked = freePlan && chosen && chosen.category !== "premade";
@@ -789,29 +789,13 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Model" hint="Multilingual v2 sounds most natural for news reads.">
-          {models && models.length ? (
-            <select value={model} onChange={(e) => { touched.current = true; setModel(e.target.value); }} style={field} className={inputCls}>
-              {!models.some((m) => m.id === model) && <option value={model}>{model}</option>}
-              {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
-          ) : <input value={model} onChange={(e) => { touched.current = true; setModel(e.target.value); }} style={field} className={`${inputCls} font-mono`} />}
-        </Field>
-        <Field label="Reading speed">
-          <select value={speed} onChange={(e) => { touched.current = true; setSpeed(e.target.value); }} style={field} className={inputCls} disabled={!speedWorksWith(model)}>
-            {["0.8", "0.9", "1", "1.1", "1.2"].map((s) => <option key={s} value={s}>{s === "1" ? "Normal (the voice's own)" : `${s}×`}</option>)}
-          </select>
-          {!speedWorksWith(model) && <span style={{ color: COLORS.orange }} className="text-xs mt-1 block">ElevenLabs has no speed setting for v3 or v4, so this does nothing with this model. Multilingual v2 and the Flash models take it.</span>}
-          {key.trim() && voiceId && (
-            <button type="button" onClick={() => testSpeed()} disabled={!!testing} style={{ color: COLORS.teal }} className="text-xs font-bold mt-1.5" data-testid="eleven-test-speed">
-              {testing === true ? "Making a sample…" : "Hear a sample at this speed"}
-            </button>
-          )}
+        <Field label="Model" hint="Clip Studio reads every voice-over with Eleven v4. It has no speed setting: pace comes from the script and the audio tags Clip Studio adds.">
+          <div style={field} className={`${inputCls} flex items-center`} data-testid="eleven-model">Eleven v4</div>
         </Field>
       </div>
-      <Field label="Similarity and clone strength" hint="Similarity: how closely the read sticks to the voice (ElevenLabs' default is 0.75). Clone strength: how closely a professional voice clone follows its training recordings. It only works on Eleven v4, with a clone fine-tuned for v4; ElevenLabs recommends 0, or 0.5 if the voice sounds off.">
+      <Field label="Similarity and clone strength" hint="Similarity: how closely the read sticks to the voice (ElevenLabs' default is 0.75). Clone strength: how closely a professional voice clone (like Jay) follows its training recordings; ElevenLabs recommends 0, or 0.5 if the voice sounds off. Ordinary voices ignore it.">
         <div className="flex flex-col gap-2.5" data-testid="eleven-voice-levels">
-          {[["similarity", "Similarity", "all models", 0.75], ["clone", "Clone strength", "Eleven v4 only", 0]].map(([k, l, d, start]) => {
+          {[["similarity", "Similarity", "sticks to the voice", 0.75], ["clone", "Clone strength", "professional clones", 0]].map(([k, l, d, start]) => {
             const own = levels[k] == null;
             return (
               <div key={k} className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -825,10 +809,9 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
               </div>
             );
           })}
-          {levels.clone != null && !/v4/.test(model) && <span style={{ color: COLORS.orange }} className="text-xs">Clone strength is only sent with Eleven v4. With this model it does nothing.</span>}
         </div>
       </Field>
-      <Field label="Stability for each reading" hint={`Clip Studio marks every voice-over block Steady, Natural or More expression, and editors can change it on the block. Lower stability is livelier and more varied; higher is more even.${/v3/.test(model) ? " Eleven v3 only takes 0, 0.5 or 1, so these are rounded to the nearest." : ""}`}>
+      <Field label="Stability for each reading" hint={`Clip Studio marks every voice-over block Steady, Natural or More expression, and editors can change it on the block. Lower stability is livelier and more varied; higher is more even.`}>
         <div className="flex flex-col gap-2.5" data-testid="eleven-stability">
           {[["steady", "Steady", "straight facts, numbers"], ["natural", "Natural", "ordinary storytelling"], ["expressive", "More expression", "opinion, irony, hooks"]].map(([k, l, d]) => {
             const own = levels[k] == null;

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
 import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL } from "../lib/voPlan";
-import { speakTimed, audioSeconds, speedWorksWith, tagsWorkWith, stabilityFor } from "../lib/eleven";
+import { speakTimed, audioSeconds, stabilityFor } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
@@ -153,15 +153,17 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
   const audio = { ...(server.voAudio || {}), ...localAudio };
   const edits = { ...(server.voEdits || {}), ...localEdits };
   const cfg = aiConfig || {};
-  const speed = speedWorksWith(cfg.elevenModel) ? Number(cfg.elevenSpeed) || 1 : 1;
+  // Clip Studio reads with Eleven v4 only (no speed setting there)
+  const MODEL = "eleven_v4";
+  const speed = 1;
   // each block's reading: the editor's choice, else the one Clip Studio set, else natural
   const toneOf = (b) => (localTone[b.id] || ((server.voTone || {})[b.id]) || b.tone || "natural");
   const levels = cfg.elevenStability || null;
   // the stability a reading stands for (null = the voice's own), as sent for the current model
-  const levelOf = (tone) => { const v = stabilityFor(cfg.elevenModel, tone, null, levels); return v == null ? null : Number(v); };
+  const levelOf = (tone) => { const v = stabilityFor(MODEL, tone, null, levels); return v == null ? null : Number(v); };
   // similarity and clone strength as set in Settings (null = the voice's own)
-  const voiceKey = `sim:${levels && levels.similarity != null ? levels.similarity : "own"}|clone:${levels && levels.clone != null && /v4/.test(cfg.elevenModel || "") ? levels.clone : "own"}`;
-  const voice = { speed, voiceId: cfg.elevenVoiceId || "", model: cfg.elevenModel || "eleven_multilingual_v2", toneOf, levelOf, voiceKey };
+  const voiceKey = `sim:${levels && levels.similarity != null ? levels.similarity : "own"}|clone:${levels && levels.clone != null ? levels.clone : "own"}`;
+  const voice = { speed, voiceId: cfg.elevenVoiceId || "", model: MODEL, toneOf, levelOf, voiceKey };
   const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed, voice }), [vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), speed, voice.voiceId, voice.model, JSON.stringify(localTone), JSON.stringify(server.voTone || {}), JSON.stringify(levels)]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan) return null;
   const items = plan.items;
@@ -187,7 +189,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
       // the audio, and when each word is spoken in it (animations time themselves to it)
       // the narration either side, so the voice carries on from one block to the next
       const vos = items.filter((x) => x.type === "vo"), k = vos.indexOf(it);
-      const { blob, timing } = await speakTimed({ key: cfg.elevenKey, voiceId: cfg.elevenVoiceId, modelId: cfg.elevenModel, text: it.text, speed, tone: toneOf(it), levels, spoken: !it.edited && it.spoken && it.spoken.replace(/\[[^\]]{1,30}\]\s*/g, "").replace(/\s+/g, " ").trim() === String(it.text).replace(/\s+/g, " ").trim() ? it.spoken : "", previous: k > 0 ? vos[k - 1].text : "", next: k >= 0 && k < vos.length - 1 ? vos[k + 1].text : "" });
+      const { blob, timing } = await speakTimed({ key: cfg.elevenKey, voiceId: cfg.elevenVoiceId, modelId: MODEL, text: it.text, speed, tone: toneOf(it), levels, spoken: !it.edited && it.spoken && it.spoken.replace(/\[[^\]]{1,30}\]\s*/g, "").replace(/\s+/g, " ").trim() === String(it.text).replace(/\s+/g, " ").trim() ? it.spoken : "", previous: k > 0 ? vos[k - 1].text : "", next: k >= 0 && k < vos.length - 1 ? vos[k + 1].text : "" });
       const seconds = (await audioSeconds(blob)) || Math.max(1, Math.round(words(it.text) / 2.5 / speed));
       const rec = { seconds, textHash: textHash(it.text), chars: it.text.length, voiceId: cfg.elevenVoiceId, model: voice.model, speed, tone: toneOf(it), level: levelOf(toneOf(it)), voiceKey, at: new Date().toISOString(), ...(timing ? { timing } : {}) };
       setLocalAudio((a) => ({ ...a, [it.id]: { ...rec, url: URL.createObjectURL(blob), blob } }));
@@ -397,7 +399,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
                   className="rounded-lg border px-2 py-0.5 font-semibold">{l}</button>
               ))}
               <span>· stability {lv == null ? "the voice's own" : lv}</span>
-              {tags.length > 0 && <span>· tags: {tags.join(" ")}{tagsWorkWith(cfg.elevenModel) ? "" : " (followed on Eleven v3 and v4 only)"}</span>}
+              {tags.length > 0 && <span>· tags: {tags.join(" ")}</span>}
             </div>
           );
         })()}
