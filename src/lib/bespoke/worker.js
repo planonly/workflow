@@ -324,7 +324,7 @@ function makePress(kit) {
       ctx.save(); ctx.font = nameF; const nw = ctx.measureText(String(o.name || "")).width; ctx.font = roleF;
       const extra = o.place ? 60 + String(o.place).length * 15 : 0;
       const w = Math.max(620, nw + 100, ctx.measureText(String(o.role || "")).width + 80 + extra); ctx.restore();
-      if (!noRow) pr.labelRow(ctx, t, x, 846, o.tag ? String(o.tag).toUpperCase() : "THE FOUNDING PRESS", { at, mono: !!o.tag, loop: o.loop });
+      if (!noRow) pr.labelRow(ctx, t, x, 846, o.tag ? String(o.tag).toUpperCase() : "THE FOUNDING PRESS", { at, mono: !!o.tag, loop: o.loop, words: o.words });
       const bAt = at + (noRow ? 0 : 0.14);
       pr.sweep(ctx, t, x, 890, w, 88, bAt, () => {
         ctx.fillStyle = P.paper; ctx.fillRect(x + 10, 890, w - 10, 88); ctx.fillStyle = P.signal; ctx.fillRect(x, 890, 10, 88);
@@ -404,13 +404,39 @@ function makePress(kit) {
       });
       ctx.restore();
     },
+    // CYCLE: the label cell keeps changing its word while the graphic holds (like a network bug).
+    // The old word slides out to the left letter by letter, the new one slides in from the right; colours alternate.
+    cycleText(ctx, t, words, x, y, w, h, base, from, o = {}) {
+      const hold = o.hold || 1.9, tr = o.tr || 0.55, n = words.length, per = hold + tr;
+      const font = o.font, tracking = o.tracking || "3px", cols = o.colors || [P.paper, P.signal];
+      const k = t < from ? 0 : Math.floor((t - from) / per), ph = t < from ? 0 : (t - from) - k * per;
+      const cur = k % n, nxt = (k + 1) % n, q = ph < hold ? 0 : (ph - hold) / tr;
+      ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+      ctx.font = font; if ("letterSpacing" in ctx) ctx.letterSpacing = tracking; ctx.textBaseline = "alphabetic";
+      // out: the old word slides left and fades (first ~half); in: the new word follows from the right, letter by letter
+      const draw = (word, col, dir, p) => {
+        const chars = [...word], L = chars.length, ww = ctx.measureText(word).width; let cx = o.center ? x + (w - ww) / 2 : x + 18;
+        chars.forEach((c, i) => {
+          const st = Math.min(1, Math.max(0, (p - i * (0.35 / Math.max(L, 1))) / 0.65)), e = smooth(st);
+          const dx = dir < 0 ? -40 * e : 48 * (1 - e), a = dir < 0 ? 1 - Math.min(1, e * 1.6) : Math.min(1, e * 1.4);
+          if (a > 0.01) { ctx.globalAlpha = a; ctx.fillStyle = col; ctx.fillText(c, cx + dx, base); }
+          cx += ctx.measureText(c).width;
+        });
+        ctx.globalAlpha = 1;
+      };
+      if (q <= 0) draw(words[cur], cols[cur % cols.length], 1, 1);
+      else { draw(words[cur], cols[cur % cols.length], -1, Math.min(1, q / 0.55)); if (q > 0.3) draw(words[nxt], cols[nxt % cols.length], 1, (q - 0.3) / 0.7); }
+      ctx.restore();
+    },
     // the label row: the F stamps in, then the wordmark (or a tag) panel is swept in beside it
     labelRow(ctx, t, x, y, label, o = {}) {
       const at = o.at || 0, s = step(t, at, 0.4);
       if (s > 0) { const k = lerp(1.45, 1, overshoot(s, 2.2)) * (o.loop === "stamp" ? pr.restamp(t, at + 1.6) : 1); ctx.save(); ctx.translate(x + 22, y + 22); ctx.scale(k, k); pr.mark(ctx, -22, -22, 44); ctx.restore(); }
       ctx.save(); ctx.font = o.mono ? pr.mono(700, 19) : pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = o.mono ? "2px" : "3px";
-      const lw = ctx.measureText(label).width + 36; ctx.restore();
+      const words = o.loop === "cycle" ? [label, ...(o.words || [])].filter(Boolean).map((w) => String(w).toUpperCase()) : null;
+      const lw = (words ? Math.max(...words.map((w) => ctx.measureText(w).width)) : ctx.measureText(label).width) + 36; ctx.restore();
       pr.sweep(ctx, t, x + 44, y, lw, 44, at + 0.12, () => { ctx.fillStyle = P.ink; ctx.fillRect(x + 44, y, lw, 44); }, { dur: 0.45 });
+      if (words && words.length > 1 && t > at + 1.2) { pr.cycleText(ctx, t, words, x + 44, y, lw, 44, y + 30, at + 1.2, { font: o.mono ? pr.mono(700, 19) : pr.sans(700, 19), tracking: o.mono ? "2px" : "3px" }); return { w: 44 + lw }; }
       pr.rise(ctx, t, label, x + 62, y + 30, o.mono ? pr.mono(700, 19) : pr.sans(700, 19), o.mono ? P.signal : P.paper, at + 0.3, { clip: [x + 44, y, lw, 44], tracking: o.mono ? "2px" : "3px", stagger: 0.04 });
       return { w: 44 + lw };
     },
@@ -438,7 +464,7 @@ function makePress(kit) {
     strip(ctx, t, o = {}) {
       S.strip = true;
       const L = 96, R = 1824, at = o.at || 0, br = !!o.breaking, second = o.second, barH = second ? 156 : 112, barY = 986 - barH, rowY = barY - 44;
-      const row = pr.labelRow(ctx, t, L, rowY, "THE FOUNDING PRESS", { at, loop: o.loop });
+      const row = pr.labelRow(ctx, t, L, rowY, "THE FOUNDING PRESS", { at, loop: o.loop, words: o.words });
       // the topic tag, swept in after the wordmark
       const topic = String(br ? "BREAKING NEWS" : (o.topic || "POLITICS")).toUpperCase();
       ctx.save(); ctx.font = br ? pr.sans(800, 20) : pr.mono(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; const tw = ctx.measureText(topic).width + 38; ctx.restore();
@@ -456,7 +482,10 @@ function makePress(kit) {
       const hsz = kit.fit(ctx, o.headline || "", R - L - 380, 62, 800, 40);
       pr.rise(ctx, t, String(o.headline || ""), L + 46, barY + (second ? 78 : 76), pr.sans(800, hsz), br ? P.paper : P.ink, bAt + 0.4, { clip: [L, barY, R - L, barH], tracking: `${-0.02 * hsz}px`, stagger: 0.05 });
       if (second) pr.rise(ctx, t, String(second), L + 46, barY + 128, pr.sans(500, 32), br ? P.paper : P.onPaper, bAt + 0.75, { clip: [L, barY, R - L, barH], tracking: "-0.3px", stagger: 0.03 });
-      if (o.stamp) pr.rise(ctx, t, String(o.stamp).toUpperCase(), R - 32 - 120, barY + barH / 2 + 6, pr.mono(500, 18), br ? P.paper : P.stamp, bAt + 0.9, { clip: [L, barY, R - L, barH], tracking: "1.5px" });
+      if (o.flip && o.flip.length > 1 && t > bAt + 1.4) {
+        const fw = 260; pr.cycleText(ctx, t, o.flip.map((w) => String(w).toUpperCase()), R - 32 - fw, barY + barH / 2 - 20, fw, 40, barY + barH / 2 + 7, bAt + 1.4, { font: pr.mono(700, 18), tracking: "1.5px", colors: br ? [P.paper, P.ink] : [P.stamp, P.signal], hold: 2.6 });
+      } else if (o.flip && o.flip.length) pr.rise(ctx, t, String(o.flip[0]).toUpperCase(), R - 32 - 260 + 18, barY + barH / 2 + 7, pr.mono(700, 18), br ? P.paper : P.stamp, bAt + 0.9, { clip: [L, barY, R - L, barH], tracking: "1.5px" });
+      if (o.stamp && !o.flip) pr.rise(ctx, t, String(o.stamp).toUpperCase(), R - 32 - 120, barY + barH / 2 + 6, pr.mono(500, 18), br ? P.paper : P.stamp, bAt + 0.9, { clip: [L, barY, R - L, barH], tracking: "1.5px" });
       // the ticker slides up from under the bar
       if (o.ticker && o.ticker.length) {
         const u = smooth(step(t, bAt + 0.85, 0.5));
