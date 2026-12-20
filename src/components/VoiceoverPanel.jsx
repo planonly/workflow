@@ -3,7 +3,7 @@ import { COLORS } from "../lib/core";
 import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL } from "../lib/voPlan";
 import { speakTimed, audioSeconds } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
-import { pressTemplate } from "../lib/pressTemplates";
+import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
 // The voice-over video Clip Studio wrote: a cold open, narration blocks and
 // source clips, shown as a running order (Package) or as edit tracks
@@ -68,6 +68,43 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
     const seconds = Math.max(4, Math.min(30, Math.round(x.seconds || 6)));
     const code = (pressTemplate(kind === "pillar" ? "pillar" : "verticalStrip", g) || "").replace(/return \{ seconds: \d+/, `return { seconds: ${seconds}`);
     return { id: `vert-${x.id}-${kind}`, kind: "custom", pkg: kind === "pillar" ? "pillar" : "verticalStrip", styleLocked: true, code, covers, at: x.at, seconds, title: kind === "pillar" ? "Vertical clip · pillar" : "Vertical clip · with strip" };
+  };
+  // A package overlay (strip, lower third, locator...) whose footage turns out to be vertical: the same facts
+  // in a vertical layout, for that graphic only
+  const verticalFromGraphic = (g, kind) => {
+    const f = g.fields || {}, st = story.strip || {}, loc = story.loc || {};
+    const desk = format === "segment" ? "NEWS" : clipAnalysis ? "HILL" : "EXPLAINER";
+    const fields = kind === "pillar"
+      ? { place: f.place || st.place || loc.place || "", detail: f.detail || loc.detail || "", kicker: f.topic || st.topic || "", headline: f.headline || st.headline || title || "", line: f.headline ? f.second || "" : "", name: f.name || "", role: f.role || "", source: f.outlet || "", desk }
+      : { headline: f.headline || st.headline || title || "", second: f.headline ? f.second || "" : st.second || "", topic: f.topic || st.topic || "", place: f.place || st.place || loc.place || "", breaking: !!(f.breaking || st.breaking), kicker: f.name ? f.role || "" : f.topic || st.topic || "", line: f.name || f.place || st.place || loc.place || "", desk };
+    const seconds = Math.max(4, Math.min(30, Math.round(g.seconds || 6)));
+    const code = (pressTemplate(kind === "pillar" ? "pillar" : "verticalStrip", fields) || "").replace(/return \{ seconds: \d+/, `return { seconds: ${seconds}`);
+    return { id: `vert-${g.id}-${kind}`, kind: "custom", pkg: kind === "pillar" ? "pillar" : "verticalStrip", styleLocked: true, code, covers: g.covers, at: g.at, seconds, cues: g.cues, title: kind === "pillar" ? "Vertical footage · pillar" : "Vertical footage · with strip" };
+  };
+  const gfxWithVertical = (g, key) => {
+    if (!g || !PRESS_OVERLAYS.has(g.pkg)) return <MotionCard key={key} {...cardProps(g)} />;
+    const v = verticalFor(g.id);
+    return (
+      <div key={key} className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-1.5" data-testid={`gfx-vertical-${g.id}`}>
+          {!v ? (
+            <button type="button" onClick={() => setVertical(g.id, g.pkg === "strip" ? "strip" : "pillar")} style={{ borderColor: GFX.text, color: GFX.text }}
+              className="rounded-lg border px-2.5 py-1 text-xs font-semibold" data-testid={`gfx-vertical-${g.id}-go`}>Regenerate for vertical footage</button>
+          ) : (
+            <>
+              <span style={{ color: COLORS.textMuted }} className="text-xs">Vertical footage:</span>
+              {[["pillar", "Pillar"], ["strip", "With strip"]].map(([k, l]) => (
+                <button type="button" key={k} onClick={() => setVertical(g.id, k)}
+                  style={{ backgroundColor: v === k ? GFX.text : "transparent", color: v === k ? COLORS.bg : GFX.text, borderColor: GFX.text }}
+                  className="rounded-lg border px-2 py-1 text-xs font-semibold" data-testid={`gfx-vertical-${g.id}-${k}`}>{l}</button>
+              ))}
+              <button type="button" onClick={() => setVertical(g.id, "")} style={{ color: COLORS.textMuted }} className="px-1.5 py-1 text-xs font-semibold" data-testid={`gfx-vertical-${g.id}-undo`}>Back to normal</button>
+            </>
+          )}
+        </div>
+        {v ? <MotionCard g={verticalFromGraphic(g, v)} lockStyle saved={null} /> : <MotionCard {...cardProps(g)} />}
+      </div>
+    );
   };
   const cardProps = (g) => ({ lockStyle: format === "segment" || clipAnalysis, g, saved: designFor(g.id), onDesign, onSave: saveDesign });
   const assetsFor = (gid) => ({ ...(((serverPkg || {}).motionAssets || {})[gid] || {}), ...(localAssets[gid] || {}) });
@@ -370,7 +407,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
                   {(x.links || []).map((l) => <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" style={{ borderColor: TONE.vis.text, color: TONE.vis.text }} className="rounded-lg border px-2.5 py-1.5 text-xs hover:brightness-125">↗ {l.label}</a>)}
                 </div>
               </div>
-            ) : <MotionCard key={x.id} {...cardProps(x)} />)}
+            ) : gfxWithVertical(x, x.id))}
           </div>
         )}
       </div>
@@ -407,7 +444,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
                   <div className="flex flex-col gap-2" data-testid={`clip-side-${it.id}`}>
                     <Label color={TONE.vis.text}>Beside this clip</Label>
                     <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">A long clip shouldn't play alone. Put the animation full screen, then the clip on top at 50% size in the left half: 960 × 540, top-left corner at 0, 270.</span>
-                    {it.graphics.map((g) => <MotionCard key={g.id} {...cardProps(g)} />)}
+                    {it.graphics.map((g) => gfxWithVertical(g, g.id))}
                   </div>
                 )}
               </React.Fragment>
@@ -446,7 +483,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
             <Chip kind="gfx">{gfxName(selGfx)}</Chip>
             <span style={{ color: COLORS.textMuted }} className="text-[13px]">Over {nameOf(sel)} · {clock(selGfx.at)} to {clock(selGfx.at + selGfx.seconds)}</span>
           </div>
-          <MotionCard {...cardProps(selGfx)} />
+          {gfxWithVertical(selGfx, selGfx.id)}
         </div>
       )}
       {sel && !selGfx && (
