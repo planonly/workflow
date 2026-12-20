@@ -171,7 +171,6 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
         || (voice && au.model && voice.model && au.model !== voice.model)
         // or its reading, or the stability that reading stands for, changed
         || (voice && voice.toneOf && au.tone != null && au.tone !== voice.toneOf(b))
-        || (voice && voice.levelOf && voice.toneOf && au.tone != null && (au.level == null ? null : Number(au.level)) !== voice.levelOf(voice.toneOf(b)))
         || (voice && voice.voiceKey != null && au.voiceKey != null && au.voiceKey !== voice.voiceKey)));
       const estimate = Math.max(1, Math.round(words(text) / WORDS_PER_SEC / (speed || 1)));
       items.push({ ...b, number: n.vo, text, edited: edits[b.id] != null && edits[b.id] !== b.text, audio: au, stale,

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { COLORS, displayNameFor } from "../lib/core";
 import { LogOut, Plus, X } from "./Icon";
 import firebase from "../lib/firebase";
-import { listVoices, listModels, credits, speak, STABILITY_DEFAULTS } from "../lib/eleven";
+import { listVoices, listModels, credits, speak, familyOf, FIELDS, voiceOwnSettings, READING_SHIFT } from "../lib/eleven";
 import YouTubeWatch from "./YouTubeWatch";
 
 // Settings: your own account for everyone; the team, Clip Studio and the
@@ -596,11 +596,11 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
   const [key, setKey] = useState(cfg.elevenKey || "");
   const [voiceId, setVoiceId] = useState(cfg.elevenVoiceId || "");
   const [voiceName, setVoiceName] = useState(cfg.elevenVoiceName || "");
-  // Clip Studio uses Eleven v4 only
-  const model = "eleven_v4";
-  // the stability for each reading Clip Studio gives a block (null = the voice's own)
-  const lvlOf = (c) => ({ ...STABILITY_DEFAULTS, ...((c && c.elevenStability) || {}) });
-  const [levels, setLevels] = useState(lvlOf(cfg));
+  const [model, setModel] = useState(cfg.elevenModel || "eleven_v4");
+  // the admin's settings for each model family (as in ElevenLabs' panel); anything not set is the voice's own
+  const [sets, setSets] = useState(cfg.elevenSettings || {});
+  const [vary, setVary] = useState(cfg.elevenVary !== false);
+  const [own, setOwn] = useState(null);
   const [voices, setVoices] = useState(null);
   const [voiceQuery, setVoiceQuery] = useState("");
   const [usableOnly, setUsableOnly] = useState(true);
@@ -631,8 +631,14 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
   useEffect(() => {
     if (touched.current) return;
     setKey(cfg.elevenKey || ""); setVoiceId(cfg.elevenVoiceId || ""); setVoiceName(cfg.elevenVoiceName || "");
-    setLevels(lvlOf(cfg));
-  }, [cfg.elevenKey, cfg.elevenVoiceId, cfg.elevenVoiceName, cfg.elevenModel, cfg.elevenSpeed, JSON.stringify(cfg.elevenStability || null)]); // eslint-disable-line react-hooks/exhaustive-deps
+    setModel(cfg.elevenModel || "eleven_v4"); setSets(cfg.elevenSettings || {}); setVary(cfg.elevenVary !== false);
+  }, [cfg.elevenKey, cfg.elevenVoiceId, cfg.elevenVoiceName, cfg.elevenModel, JSON.stringify(cfg.elevenSettings || null), cfg.elevenVary]);
+  // the chosen voice's own settings: where every slider starts until it's changed
+  useEffect(() => {
+    let live = true; setOwn(null);
+    if (key.trim() && voiceId) voiceOwnSettings(key.trim(), voiceId).then((o) => { if (live) setOwn(o); }).catch(() => {});
+    return () => { live = false; };
+  }, [key, voiceId]); // eslint-disable-line react-hooks/exhaustive-deps
   const triedLoad = useRef(false);
   useEffect(() => {
     if (!isAdmin || !key.trim() || voices || triedLoad.current || key !== (cfg.elevenKey || "")) return;
@@ -652,18 +658,18 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
   const testSpeed = async (tone) => {
     setTesting(typeof tone === "string" ? tone : true); setErr("");
     try {
-      const blob = await speak({ key: key.trim(), voiceId, modelId: model, tone: typeof tone === "string" ? tone : "", levels, text: "France has deployed seventy thousand police officers nationwide, ahead of new protests over the cost of living." });
+      const blob = await speak({ key: key.trim(), voiceId, modelId: model, tone: typeof tone === "string" ? tone : "", opts: { ...sets, vary }, text: "France has deployed seventy thousand police officers nationwide, ahead of new protests over the cost of living." });
       if (audioRef.current) audioRef.current.pause();
       const a = new Audio(URL.createObjectURL(blob)); a.onended = () => setPlaying(null); audioRef.current = a; a.play().catch(() => {});
     } catch (e) { setErr(`${e.message}${e.detail ? ` (${e.detail})` : ""}`); }
     setTesting(false);
   };
-  const dirty = key.trim() !== (cfg.elevenKey || "") || voiceId !== (cfg.elevenVoiceId || "") || model !== (cfg.elevenModel || "") || JSON.stringify(levels) !== JSON.stringify(lvlOf(cfg));
+  const dirty = key.trim() !== (cfg.elevenKey || "") || voiceId !== (cfg.elevenVoiceId || "") || model !== (cfg.elevenModel || "eleven_v4") || JSON.stringify(sets) !== JSON.stringify(cfg.elevenSettings || {}) || vary !== (cfg.elevenVary !== false);
   const save = () => {
-    onSave({ elevenKey: key.trim(), elevenVoiceId: voiceId, elevenVoiceName: voiceName, elevenModel: model, elevenSpeed: 1, elevenStability: levels });
+    onSave({ elevenKey: key.trim(), elevenVoiceId: voiceId, elevenVoiceName: voiceName, elevenModel: model, elevenSettings: sets, elevenVary: vary });
     touched.current = false; setSaved(true); setTimeout(() => setSaved(false), 2500);
   };
-  const reset = () => { touched.current = false; setLevels(lvlOf(cfg)); setKey(cfg.elevenKey || ""); setVoiceId(cfg.elevenVoiceId || ""); setVoiceName(cfg.elevenVoiceName || ""); };
+  const reset = () => { touched.current = false; setModel(cfg.elevenModel || "eleven_v4"); setSets(cfg.elevenSettings || {}); setVary(cfg.elevenVary !== false); setKey(cfg.elevenKey || ""); setVoiceId(cfg.elevenVoiceId || ""); setVoiceName(cfg.elevenVoiceName || ""); };
   const freePlan = !!(credit && credit.tier === "free");
   const chosen = voices && voices.find((v) => v.id === voiceId);
   const chosenLocked = freePlan && chosen && chosen.category !== "premade";
@@ -789,47 +795,67 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Model" hint="Clip Studio reads every voice-over with Eleven v4. It has no speed setting: pace comes from the script and the audio tags Clip Studio adds.">
-          <div style={field} className={`${inputCls} flex items-center`} data-testid="eleven-model">Eleven v4</div>
+        <Field label="Model" hint="The settings below are the ones ElevenLabs shows for this model.">
+          {models && models.length ? (
+            <select value={model} onChange={(e) => { touched.current = true; setModel(e.target.value); }} style={field} className={inputCls} data-testid="eleven-model">
+              {!models.some((m) => m.id === model) && <option value={model}>{model}</option>}
+              {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          ) : <input value={model} onChange={(e) => { touched.current = true; setModel(e.target.value); }} style={field} className={`${inputCls} font-mono`} data-testid="eleven-model" />}
         </Field>
       </div>
-      <Field label="Similarity and clone strength" hint="Similarity: how closely the read sticks to the voice (ElevenLabs' default is 0.75). Clone strength: how closely a professional voice clone (like Jay) follows its training recordings; ElevenLabs recommends 0, or 0.5 if the voice sounds off. Ordinary voices ignore it.">
-        <div className="flex flex-col gap-2.5" data-testid="eleven-voice-levels">
-          {[["similarity", "Similarity", "sticks to the voice", 0.75], ["clone", "Clone strength", "professional clones", 0]].map(([k, l, d, start]) => {
-            const own = levels[k] == null;
-            return (
-              <div key={k} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold w-[132px] shrink-0">{l}<span style={{ color: COLORS.textMuted }} className="block text-[11px] font-normal">{d}</span></span>
-                <input type="range" min="0" max="1" step="0.05" value={own ? start : levels[k]} disabled={own} aria-label={l} data-testid={`eleven-lvl-${k}`}
-                  onChange={(e) => { touched.current = true; setLevels((v) => ({ ...v, [k]: Number(e.target.value) })); }} className="flex-1 min-w-[140px] disabled:opacity-30" />
-                <span style={{ color: COLORS.textPrimary }} className="text-[13px] tabular-nums w-[38px]">{own ? "—" : Number(levels[k]).toFixed(2)}</span>
-                <label className="flex items-center gap-1.5 text-xs" style={{ color: COLORS.textMuted }}>
-                  <input type="checkbox" checked={own} onChange={(e) => { touched.current = true; setLevels((v) => ({ ...v, [k]: e.target.checked ? null : start })); }} /> the voice's own
-                </label>
+      {(() => {
+        // the voice settings for this model, as ElevenLabs' own panel lays them out
+        const fam = familyOf(model), base = own || { speed: 1, stability: 0.5, similarity: 0.75, style: 0, speakerBoost: true, clone: 0 };
+        const val = { ...base, ...(sets[fam] || {}) };
+        const setVal = (k, v) => { touched.current = true; setSets((all) => ({ ...all, [fam]: { ...(all[fam] || {}), [k]: v } })); };
+        const changed = !!(sets[fam] && Object.keys(sets[fam]).length);
+        const SL = {
+          speed: ["Speed", "Slower", "Faster", 0.7, 1.2, 0.01],
+          stability: fam === "v2" ? ["Stability", "More variable", "More stable", 0, 1, 0.01] : fam === "v3" ? ["Stability", "Creative", "Robust", 0, 1, 0.5] : ["Stability", "Creative", "Robust", 0, 1, 0.01],
+          similarity: ["Similarity", "Low", "High", 0, 1, 0.01],
+          style: ["Style Exaggeration", "None", "Exaggerated", 0, 1, 0.01],
+          clone: ["Clone strength", "Low", "High", 0, 1, 0.01],
+        };
+        return (
+          <div className="flex flex-col gap-4" data-testid="eleven-settings">
+            <div className="flex items-center justify-between">
+              <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">Voice settings for this model</span>
+              {changed && <button type="button" onClick={() => { touched.current = true; setSets((all) => { const n = { ...all }; delete n[fam]; return n; }); }} style={{ color: COLORS.textMuted }} className="text-xs font-semibold" data-testid="eleven-reset-values">Reset values (the voice's own)</button>}
+            </div>
+            {FIELDS[fam].map((k) => k === "speakerBoost" ? (
+              <label key={k} className="flex items-center justify-between text-[13px]" style={{ color: COLORS.textPrimary }}>
+                <span className="font-semibold">Speaker boost</span>
+                <input type="checkbox" checked={!!val.speakerBoost} onChange={(e) => setVal("speakerBoost", e.target.checked)} data-testid="eleven-speakerBoost" />
+              </label>
+            ) : (
+              <div key={k} className="flex flex-col gap-1" data-testid={`eleven-${k}`}>
+                <div className="flex items-baseline justify-between">
+                  <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">{SL[k][0]}</span>
+                  <span style={{ color: COLORS.textMuted }} className="text-xs tabular-nums">{fam === "v3" && k === "stability" ? ({ 0: "Creative", 0.5: "Natural", 1: "Robust" })[Number(val[k])] || Number(val[k]).toFixed(2) : Number(val[k]).toFixed(2)}</span>
+                </div>
+                <input type="range" min={SL[k][3]} max={SL[k][4]} step={SL[k][5]} value={Number(val[k])} onChange={(e) => setVal(k, Number(e.target.value))} aria-label={SL[k][0]} />
+                <div style={{ color: COLORS.textMuted }} className="flex justify-between text-[11px]"><span>{SL[k][1]}</span><span>{SL[k][2]}</span></div>
               </div>
-            );
-          })}
-        </div>
-      </Field>
-      <Field label="Stability for each reading" hint={`Clip Studio marks every voice-over block Steady, Natural or More expression, and editors can change it on the block. Lower stability is livelier and more varied; higher is more even.`}>
-        <div className="flex flex-col gap-2.5" data-testid="eleven-stability">
-          {[["steady", "Steady", "straight facts, numbers"], ["natural", "Natural", "ordinary storytelling"], ["expressive", "More expression", "opinion, irony, hooks"]].map(([k, l, d]) => {
-            const own = levels[k] == null;
-            return (
-              <div key={k} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold w-[132px] shrink-0">{l}<span style={{ color: COLORS.textMuted }} className="block text-[11px] font-normal">{d}</span></span>
-                <input type="range" min="0" max="1" step="0.05" value={own ? 0.5 : levels[k]} disabled={own} aria-label={`${l} stability`} data-testid={`eleven-stab-${k}`}
-                  onChange={(e) => { touched.current = true; setLevels((v) => ({ ...v, [k]: Number(e.target.value) })); }} className="flex-1 min-w-[140px] disabled:opacity-30" />
-                <span style={{ color: COLORS.textPrimary }} className="text-[13px] tabular-nums w-[38px]">{own ? "—" : Number(levels[k]).toFixed(2)}</span>
-                <label className="flex items-center gap-1.5 text-xs" style={{ color: COLORS.textMuted }}>
-                  <input type="checkbox" checked={own} onChange={(e) => { touched.current = true; setLevels((v) => ({ ...v, [k]: e.target.checked ? null : 0.5 })); }} /> the voice's own
-                </label>
-                {key.trim() && voiceId && <button type="button" onClick={() => testSpeed(k)} disabled={!!testing} style={{ color: COLORS.teal }} className="text-xs font-bold" data-testid={`eleven-stab-hear-${k}`}>{testing === k ? "Making…" : "Hear it"}</button>}
+            ))}
+            {!own && key.trim() && voiceId && <span style={{ color: COLORS.textMuted }} className="text-xs">Loading the voice's own settings…</span>}
+            <label className="flex items-start gap-2 text-[13px]" style={{ color: COLORS.textPrimary }}>
+              <input type="checkbox" checked={vary} onChange={(e) => { touched.current = true; setVary(e.target.checked); }} className="mt-1" data-testid="eleven-vary" />
+              <span>Let each block's reading adjust the stability
+                <span style={{ color: COLORS.textMuted }} className="block text-xs">Clip Studio marks every voice-over block Steady, Natural or More expression (editors can change it). Steady reads {fam === "v3" ? "one step more Robust" : `+${READING_SHIFT} more stable`}, More expression {fam === "v3" ? "one step more Creative" : `${READING_SHIFT} less`}, Natural at the value above. Off: every block uses the value above.</span>
+              </span>
+            </label>
+            {key.trim() && voiceId && (
+              <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: COLORS.textMuted }}>
+                <span>Hear a sample:</span>
+                {[["steady", "Steady"], ["natural", "Natural"], ["expressive", "More expression"]].map(([k, l]) => (
+                  <button key={k} type="button" onClick={() => testSpeed(k)} disabled={!!testing} style={{ color: COLORS.teal }} className="font-bold" data-testid={`eleven-hear-${k}`}>{testing === k ? "Making…" : l}</button>
+                ))}
               </div>
-            );
-          })}
-        </div>
-      </Field>
+            )}
+          </div>
+        );
+      })()}
       <SaveBar dirty={dirty} saved={saved} canSave={!!key.trim() && !!voiceId} onSave={save} onReset={reset} label={!voiceId ? "Pick a voice to save" : "Save for everyone"} testid="eleven-save" />
     </Card>
   );
