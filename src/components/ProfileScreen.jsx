@@ -622,8 +622,19 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
     }
     setLoading(false);
   };
-  // the voice list loads by itself when a key is already saved
-  useEffect(() => { if (isAdmin && cfg.elevenKey && !voices) load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The team settings can arrive after this screen opens (a reload straight onto Settings): until the admin
+  // changes something here, the fields follow what's saved, and the voice list loads once a key is there.
+  const touched = useRef(false);
+  useEffect(() => {
+    if (touched.current) return;
+    setKey(cfg.elevenKey || ""); setVoiceId(cfg.elevenVoiceId || ""); setVoiceName(cfg.elevenVoiceName || "");
+    setModel(cfg.elevenModel || "eleven_multilingual_v2"); setSpeed(String(cfg.elevenSpeed || 1));
+  }, [cfg.elevenKey, cfg.elevenVoiceId, cfg.elevenVoiceName, cfg.elevenModel, cfg.elevenSpeed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const triedLoad = useRef(false);
+  useEffect(() => {
+    if (!isAdmin || !key.trim() || voices || triedLoad.current || key !== (cfg.elevenKey || "")) return;
+    triedLoad.current = true; load();
+  }, [isAdmin, key, cfg.elevenKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const preview = (v) => {
     if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
@@ -647,9 +658,9 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
   const dirty = key.trim() !== (cfg.elevenKey || "") || voiceId !== (cfg.elevenVoiceId || "") || model !== (cfg.elevenModel || "eleven_multilingual_v2") || Number(speed) !== Number(cfg.elevenSpeed || 1);
   const save = () => {
     onSave({ elevenKey: key.trim(), elevenVoiceId: voiceId, elevenVoiceName: voiceName, elevenModel: model, elevenSpeed: Number(speed) || 1 });
-    setSaved(true); setTimeout(() => setSaved(false), 2500);
+    touched.current = false; setSaved(true); setTimeout(() => setSaved(false), 2500);
   };
-  const reset = () => { setKey(cfg.elevenKey || ""); setVoiceId(cfg.elevenVoiceId || ""); setVoiceName(cfg.elevenVoiceName || ""); setModel(cfg.elevenModel || "eleven_multilingual_v2"); setSpeed(String(cfg.elevenSpeed || 1)); };
+  const reset = () => { touched.current = false; setKey(cfg.elevenKey || ""); setVoiceId(cfg.elevenVoiceId || ""); setVoiceName(cfg.elevenVoiceName || ""); setModel(cfg.elevenModel || "eleven_multilingual_v2"); setSpeed(String(cfg.elevenSpeed || 1)); };
   const freePlan = !!(credit && credit.tier === "free");
   const chosen = voices && voices.find((v) => v.id === voiceId);
   const chosenLocked = freePlan && chosen && chosen.category !== "premade";
@@ -670,7 +681,7 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
       right={<StatusLine ok={!!(cfg.elevenKey && cfg.elevenVoiceId)} okText={cfg.elevenVoiceName ? `Using ${cfg.elevenVoiceName}` : "Connected"} noText="Not set up" compact />} testid="voice-settings">
       <Field label="ElevenLabs API key" hint="The key is used from the browser, so anyone signed in to the app can read it. Give it a monthly credit limit in ElevenLabs.">
         <div className="flex gap-2">
-          <div className="flex-1 min-w-0"><Secret value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk_…" testid="eleven-key" /></div>
+          <div className="flex-1 min-w-0"><Secret value={key} onChange={(e) => { touched.current = true; setKey(e.target.value); }} placeholder="sk_…" testid="eleven-key" /></div>
           <button type="button" onClick={load} disabled={!key.trim() || loading} data-testid="eleven-load" style={quietBtn} className="rounded-xl border px-4 min-h-[44px] text-sm font-semibold disabled:opacity-40 shrink-0">{loading ? "Loading…" : voices ? "Reload voices" : "Load voices"}</button>
         </div>
       </Field>
@@ -753,7 +764,7 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
                       {v.desc && <span style={{ color: COLORS.textMuted }} className="text-xs truncate">{v.desc}</span>}
                       {locked && <span style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid={`eleven-locked-${v.id}`}>Needs a paid plan</span>}
                     </span>
-                    <button type="button" onClick={() => { setVoiceId(v.id); setVoiceName(v.name); }} aria-pressed={on} data-testid={`eleven-use-${v.id}`}
+                    <button type="button" onClick={() => { touched.current = true; setVoiceId(v.id); setVoiceName(v.name); }} aria-pressed={on} data-testid={`eleven-use-${v.id}`}
                       style={on ? { color: COLORS.teal } : quietBtn} className={`rounded-xl px-3 min-h-[38px] text-[13px] font-bold shrink-0 ${on ? "" : "border"}`}>{on ? "✓ Selected" : "Use"}</button>
                   </div>
                 );
@@ -766,14 +777,14 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Model" hint="Multilingual v2 sounds most natural for news reads.">
           {models && models.length ? (
-            <select value={model} onChange={(e) => setModel(e.target.value)} style={field} className={inputCls}>
+            <select value={model} onChange={(e) => { touched.current = true; setModel(e.target.value); }} style={field} className={inputCls}>
               {!models.some((m) => m.id === model) && <option value={model}>{model}</option>}
               {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
-          ) : <input value={model} onChange={(e) => setModel(e.target.value)} style={field} className={`${inputCls} font-mono`} />}
+          ) : <input value={model} onChange={(e) => { touched.current = true; setModel(e.target.value); }} style={field} className={`${inputCls} font-mono`} />}
         </Field>
         <Field label="Reading speed">
-          <select value={speed} onChange={(e) => setSpeed(e.target.value)} style={field} className={inputCls} disabled={!speedWorksWith(model)}>
+          <select value={speed} onChange={(e) => { touched.current = true; setSpeed(e.target.value); }} style={field} className={inputCls} disabled={!speedWorksWith(model)}>
             {["0.8", "0.9", "1", "1.1", "1.2"].map((s) => <option key={s} value={s}>{s === "1" ? "Normal (the voice's own)" : `${s}×`}</option>)}
           </select>
           {!speedWorksWith(model) && <span style={{ color: COLORS.orange }} className="text-xs mt-1 block">ElevenLabs has no speed setting for v3 or v4, so this does nothing with this model. Multilingual v2 and the Flash models take it.</span>}
