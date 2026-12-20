@@ -591,6 +591,19 @@ function SaveBar({ dirty, saved, canSave, onSave, onReset, label = "Save for eve
 
 // Voice-over audio for Clip Studio's voice-over videos. Admins set the key and
 // pick a voice from their ElevenLabs account; everyone else sees whether it's ready.
+// a titled block inside a settings card
+function Section({ title, right, children, testid }) {
+  return (
+    <section style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border }} className="rounded-2xl border p-4 flex flex-col gap-3" data-testid={testid}>
+      <div className="flex items-center justify-between gap-3">
+        <h3 style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">{title}</h3>
+        {right}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave }) {
   const cfg = aiConfig || {};
   const [key, setKey] = useState(cfg.elevenKey || "");
@@ -600,6 +613,8 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
   // the admin's settings for each model family (as in ElevenLabs' panel); anything not set is the voice's own
   const [sets, setSets] = useState(cfg.elevenSettings || {});
   const [own, setOwn] = useState(null);
+  const [showVoices, setShowVoices] = useState(false);
+  const [showKey, setShowKey] = useState(false);
   const [voices, setVoices] = useState(null);
   const [voiceQuery, setVoiceQuery] = useState("");
   const [usableOnly, setUsableOnly] = useState(true);
@@ -695,70 +710,36 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
       </Card>
     );
   }
+  const playBtn = (v) => (
+    <button type="button" onClick={() => preview(v)} disabled={!v.preview} aria-label={playing === v.id ? "Stop" : `Play a sample of ${v.name}`}
+      style={{ backgroundColor: COLORS.bgElevated, color: COLORS.textPrimary, borderColor: COLORS.border }} className="w-10 h-10 rounded-full border flex items-center justify-center shrink-0 disabled:opacity-30 text-xs">
+      {playing === v.id ? "■" : "▶"}
+    </button>
+  );
   return (
-    <Card title="Voice-over audio" sub="Clip Studio reads voice-over scripts aloud with ElevenLabs, in the voice you pick here."
-      right={<StatusLine ok={!!(cfg.elevenKey && cfg.elevenVoiceId)} okText={cfg.elevenVoiceName ? `Using ${cfg.elevenVoiceName}` : "Connected"} noText="Not set up" compact />} testid="voice-settings">
-      <Field label="ElevenLabs API key" hint="The key is used from the browser, so anyone signed in to the app can read it. Give it a monthly credit limit in ElevenLabs.">
-        <div className="flex gap-2">
-          <div className="flex-1 min-w-0"><Secret value={key} onChange={(e) => { touched.current = true; setKey(e.target.value); }} placeholder="sk_…" testid="eleven-key" /></div>
-          <button type="button" onClick={load} disabled={!key.trim() || loading} data-testid="eleven-load" style={quietBtn} className="rounded-xl border px-4 min-h-[44px] text-sm font-semibold disabled:opacity-40 shrink-0">{loading ? "Loading…" : voices ? "Reload voices" : "Load voices"}</button>
-        </div>
-      </Field>
+    <Card title="Voice-over audio" sub="Clip Studio reads voice-over scripts aloud with ElevenLabs, with the voice and settings you choose here."
+      right={<StatusLine ok={!!(cfg.elevenKey && cfg.elevenVoiceId)} okText="Ready" noText="Not set up" compact />} testid="voice-settings">
       {err && <Note tone="danger">{err}</Note>}
 
-      {left != null && (() => {
-        const used = Math.min(credit.limit, credit.used), pct = Math.round((used / credit.limit) * 100), low = left / credit.limit < 0.25;
-        const resets = credit.resetsAt ? new Date(credit.resetsAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—";
-        const videos = Math.floor(left / 4000);
-        const tile = (label, value, sub, tone) => (
-          <div style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border }} className="rounded-xl border px-4 py-3 flex flex-col gap-0.5 min-w-0">
-            <span style={{ color: COLORS.textMuted }} className="text-xs font-semibold">{label}</span>
-            <span style={{ color: tone || COLORS.textPrimary }} className="text-2xl font-bold tabular-nums leading-tight">{value}</span>
-            {sub && <span style={{ color: COLORS.textMuted }} className="text-xs">{sub}</span>}
-          </div>
-        );
-        return (
-          <div className="flex flex-col gap-2.5" data-testid="eleven-credit">
-            <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">ElevenLabs characters this period{credit.tier ? <span style={{ color: COLORS.textMuted }} className="font-normal"> · {credit.tier} plan, {credit.limit.toLocaleString("en-US")} a month</span> : null}</span>
-            <div className="grid gap-2 grid-cols-1 sm:grid-cols-3">
-              {tile("Left", left.toLocaleString("en-US"), `About ${videos} voice-over video${videos === 1 ? "" : "s"}`, low ? COLORS.orange : COLORS.teal)}
-              {tile("Used", used.toLocaleString("en-US"), used === 0 ? "Nothing yet this period" : `${pct}% of this period's characters`)}
-              {tile("Resets", resets, "Back to the full amount")}
-            </div>
-            {used > 0 && (
-              <div className="flex items-center gap-3">
-                <div style={{ backgroundColor: COLORS.bg }} className="flex-1 h-1.5 rounded-full overflow-hidden" aria-hidden="true">
-                  <div style={{ width: `${Math.max(1, pct)}%`, backgroundColor: low ? COLORS.orange : COLORS.textMuted }} className="h-full rounded-full" />
-                </div>
-                <span style={{ color: COLORS.textMuted }} className="text-xs tabular-nums shrink-0">{pct}% used</span>
-              </div>
-            )}
-            {low && <span style={{ color: COLORS.orange }} className="text-xs">Running low. Audio stops working when this reaches zero, until it resets or the plan is upgraded.</span>}
-          </div>
-        );
-      })()}
-
-      <div className="flex flex-col gap-2">
-        <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Voice</span>
-        {!voices && <span style={{ color: COLORS.textMuted }} className="text-[13px]">{loading ? <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block w-3.5 h-3.5 rounded-full border-2 animate-spin" style={{ borderColor: COLORS.border, borderTopColor: COLORS.teal }} />Loading the voices from ElevenLabs…</span> : voiceName ? <>In use: <b style={{ color: COLORS.textPrimary }}>{voiceName}</b>. Load voices to change it.</> : "Load voices to pick one."}</span>}
+      <Section title="Voice" right={voices ? <button type="button" onClick={() => setShowVoices((x) => !x)} style={{ color: COLORS.teal }} className="text-[13px] font-bold" data-testid="eleven-change-voice">{showVoices ? "Done" : chosen ? "Change voice" : "Pick a voice"}</button> : null} testid="eleven-voice">
         {chosenLocked && <Note tone="warn">The voice in use ({chosen.name}) needs a paid plan, so audio will fail. Pick a default voice and save.</Note>}
-        {voices && chosen && (
-          <div style={{ borderColor: COLORS.teal, backgroundColor: COLORS.tealSoft }} className="rounded-xl border px-3 py-2.5 flex items-center gap-3" data-testid="eleven-current">
-            <button type="button" onClick={() => preview(chosen)} disabled={!chosen.preview} aria-label={playing === chosen.id ? "Stop" : `Play a sample of ${chosen.name}`}
-              style={{ backgroundColor: COLORS.bgElevated, color: COLORS.textPrimary, borderColor: COLORS.border }} className="w-10 h-10 rounded-full border flex items-center justify-center shrink-0 disabled:opacity-30 text-xs">
-              {playing === chosen.id ? "■" : "▶"}
-            </button>
+        {chosen ? (
+          <div className="flex items-center gap-3" data-testid="eleven-current">
+            {playBtn(chosen)}
             <span className="flex-1 min-w-0 flex flex-col">
-              <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold truncate">{chosen.name}</span>
+              <span style={{ color: COLORS.textPrimary }} className="text-[15px] font-semibold truncate">{chosen.name}</span>
               {chosen.desc && <span style={{ color: COLORS.textMuted }} className="text-xs truncate">{chosen.desc}</span>}
             </span>
-            <span style={{ color: COLORS.teal }} className="text-[13px] font-bold shrink-0">{voiceId === (cfg.elevenVoiceId || "") ? "✓ In use" : "Selected · save to use"}</span>
+            <span style={{ color: COLORS.teal }} className="text-xs font-bold shrink-0">{voiceId === (cfg.elevenVoiceId || "") ? "✓ In use" : "Selected · save to use"}</span>
           </div>
+        ) : (
+          <span style={{ color: COLORS.textMuted }} className="text-[13px]">{loading ? <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="inline-block w-3.5 h-3.5 rounded-full border-2 animate-spin" style={{ borderColor: COLORS.border, borderTopColor: COLORS.teal }} />Loading the voices from ElevenLabs…</span> : voiceName ? <>In use: <b style={{ color: COLORS.textPrimary }}>{voiceName}</b></> : !key.trim() ? "Add the ElevenLabs key below first." : "Load the voices to pick one."}</span>
         )}
+        {(showVoices || (voices && !chosen)) && (
+          <div className="flex flex-col gap-2">
         {voices && (
           <>
-            <span style={{ color: COLORS.textMuted }} className="text-xs">Other voices</span>
-            <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-3">
               <input type="search" value={voiceQuery} onChange={(e) => setVoiceQuery(e.target.value)} placeholder="Search: name, accent, male, news…" aria-label="Search voices" data-testid="eleven-search" style={field} className={`${inputCls} flex-1 min-w-[200px]`} />
               {freePlan && (
                 <label style={{ color: COLORS.textMuted }} className="flex items-center gap-2 text-[13px]">
@@ -791,59 +772,97 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
             </div>
           </>
         )}
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Model" hint="The settings below are the ones ElevenLabs shows for this model.">
-          {models && models.length ? (
-            <select value={model} onChange={(e) => { touched.current = true; setModel(e.target.value); }} style={field} className={inputCls} data-testid="eleven-model">
-              {!models.some((m) => m.id === model) && <option value={model}>{model}</option>}
-              {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
-          ) : <input value={model} onChange={(e) => { touched.current = true; setModel(e.target.value); }} style={field} className={`${inputCls} font-mono`} data-testid="eleven-model" />}
-        </Field>
-      </div>
-      {(() => {
-        // the voice settings for this model, as ElevenLabs' own panel lays them out
-        const fam = familyOf(model), base = own || { speed: 1, stability: 0.5, similarity: 0.75, style: 0, speakerBoost: true, clone: 0 };
-        const val = { ...base, ...(sets[fam] || {}) };
-        const setVal = (k, v) => { touched.current = true; setSets((all) => ({ ...all, [fam]: { ...(all[fam] || {}), [k]: v } })); };
-        const changed = !!(sets[fam] && Object.keys(sets[fam]).length);
-        const SL = {
-          speed: ["Speed", "Slower", "Faster", 0.7, 1.2, 0.01],
-          stability: fam === "v2" ? ["Stability", "More variable", "More stable", 0, 1, 0.01] : fam === "v3" ? ["Stability", "Creative", "Robust", 0, 1, 0.5] : ["Stability", "Creative", "Robust", 0, 1, 0.01],
-          similarity: ["Similarity", "Low", "High", 0, 1, 0.01],
-          style: ["Style Exaggeration", "None", "Exaggerated", 0, 1, 0.01],
-          clone: ["Clone strength", "Low", "High", 0, 1, 0.01],
-        };
-        return (
-          <div className="flex flex-col gap-4" data-testid="eleven-settings">
-            <div className="flex items-center justify-between">
-              <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">Voice settings for this model</span>
-              {changed && <button type="button" onClick={() => { touched.current = true; setSets((all) => { const n = { ...all }; delete n[fam]; return n; }); }} style={{ color: COLORS.textMuted }} className="text-xs font-semibold" data-testid="eleven-reset-values">Reset values (the voice's own)</button>}
-            </div>
-            {FIELDS[fam].map((k) => k === "speakerBoost" ? (
-              <label key={k} className="flex items-center justify-between text-[13px]" style={{ color: COLORS.textPrimary }}>
-                <span className="font-semibold">Speaker boost</span>
-                <input type="checkbox" checked={!!val.speakerBoost} onChange={(e) => setVal("speakerBoost", e.target.checked)} data-testid="eleven-speakerBoost" />
-              </label>
-            ) : (
-              <div key={k} className="flex flex-col gap-1" data-testid={`eleven-${k}`}>
-                <div className="flex items-baseline justify-between">
-                  <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">{SL[k][0]}</span>
-                  <span style={{ color: COLORS.textMuted }} className="text-xs tabular-nums">{fam === "v3" && k === "stability" ? ({ 0: "Creative", 0.5: "Natural", 1: "Robust" })[Number(val[k])] || Number(val[k]).toFixed(2) : Number(val[k]).toFixed(2)}</span>
-                </div>
-                <input type="range" min={SL[k][3]} max={SL[k][4]} step={SL[k][5]} value={Number(val[k])} onChange={(e) => setVal(k, Number(e.target.value))} aria-label={SL[k][0]} />
-                <div style={{ color: COLORS.textMuted }} className="flex justify-between text-[11px]"><span>{SL[k][1]}</span><span>{SL[k][2]}</span></div>
-              </div>
-            ))}
-            {!own && key.trim() && voiceId && <span style={{ color: COLORS.textMuted }} className="text-xs">Loading the voice's own settings…</span>}
-            {key.trim() && voiceId && (
-              <button type="button" onClick={() => testSpeed("natural")} disabled={!!testing} style={{ color: COLORS.teal }} className="text-xs font-bold self-start" data-testid="eleven-hear">{testing ? "Making a sample…" : "Hear a sample with these settings"}</button>
-            )}
           </div>
+        )}
+      </Section>
+
+      <Section title="Model and settings" testid="eleven-model-settings">
+        {models && models.length ? (
+          <select value={model} onChange={(e) => { touched.current = true; setModel(e.target.value); }} style={field} className={inputCls} data-testid="eleven-model">
+            {!models.some((m) => m.id === model) && <option value={model}>{model}</option>}
+            {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        ) : <input value={model} onChange={(e) => { touched.current = true; setModel(e.target.value); }} style={field} className={`${inputCls} font-mono`} data-testid="eleven-model" />}
+        {(() => {
+          // the voice settings for this model, as ElevenLabs' own panel lays them out
+          const fam = familyOf(model), base = own || { speed: 1, stability: 0.5, similarity: 0.75, style: 0, speakerBoost: true, clone: 0 };
+          const val = { ...base, ...(sets[fam] || {}) };
+          const setVal = (k, v) => { touched.current = true; setSets((all) => ({ ...all, [fam]: { ...(all[fam] || {}), [k]: v } })); };
+          const changed = !!(sets[fam] && Object.keys(sets[fam]).length);
+          const SL = {
+            speed: ["Speed", "Slower", "Faster", 0.7, 1.2, 0.01],
+            stability: fam === "v2" ? ["Stability", "More variable", "More stable", 0, 1, 0.01] : fam === "v3" ? ["Stability", "Creative", "Robust", 0, 1, 0.5] : ["Stability", "Creative", "Robust", 0, 1, 0.01],
+            similarity: ["Similarity", "Low", "High", 0, 1, 0.01],
+            style: ["Style Exaggeration", "None", "Exaggerated", 0, 1, 0.01],
+            clone: ["Clone strength", "Low", "High", 0, 1, 0.01],
+          };
+          return (
+            <div className="flex flex-col gap-4" data-testid="eleven-settings">
+              <div className="flex items-center justify-between">
+                <span style={{ color: COLORS.textMuted }} className="text-xs">{changed ? "Changed from the voice's own" : "The voice's own settings, as in ElevenLabs"}</span>
+                {changed && <button type="button" onClick={() => { touched.current = true; setSets((all) => { const n = { ...all }; delete n[fam]; return n; }); }} style={{ color: COLORS.textMuted }} className="text-xs font-semibold" data-testid="eleven-reset-values">Reset values (the voice's own)</button>}
+              </div>
+              {FIELDS[fam].map((k) => k === "speakerBoost" ? (
+                <label key={k} className="flex items-center justify-between text-[13px]" style={{ color: COLORS.textPrimary }}>
+                  <span className="font-semibold">Speaker boost</span>
+                  <input type="checkbox" checked={!!val.speakerBoost} onChange={(e) => setVal("speakerBoost", e.target.checked)} data-testid="eleven-speakerBoost" />
+                </label>
+              ) : (
+                <div key={k} className="flex flex-col gap-1" data-testid={`eleven-${k}`}>
+                  <div className="flex items-baseline justify-between">
+                    <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">{SL[k][0]}</span>
+                    <span style={{ color: COLORS.textMuted }} className="text-xs tabular-nums">{fam === "v3" && k === "stability" ? ({ 0: "Creative", 0.5: "Natural", 1: "Robust" })[Number(val[k])] || Number(val[k]).toFixed(2) : Number(val[k]).toFixed(2)}</span>
+                  </div>
+                  <input type="range" style={{ accentColor: COLORS.teal }} className="w-full" min={SL[k][3]} max={SL[k][4]} step={SL[k][5]} value={Number(val[k])} onChange={(e) => setVal(k, Number(e.target.value))} aria-label={SL[k][0]} />
+                  <div style={{ color: COLORS.textMuted }} className="flex justify-between text-[11px]"><span>{SL[k][1]}</span><span>{SL[k][2]}</span></div>
+                </div>
+              ))}
+              {!own && key.trim() && voiceId && <span style={{ color: COLORS.textMuted }} className="text-xs">Loading the voice's own settings…</span>}
+              {key.trim() && voiceId && (
+                <button type="button" onClick={() => testSpeed("natural")} disabled={!!testing} style={{ backgroundColor: COLORS.tealSoft, color: COLORS.teal }} className="self-start rounded-xl px-4 min-h-[40px] text-[13px] font-bold inline-flex items-center gap-2 disabled:opacity-60" data-testid="eleven-hear">
+                  {testing ? <span aria-hidden="true" className="inline-block w-3.5 h-3.5 rounded-full border-2 animate-spin" style={{ borderColor: COLORS.border, borderTopColor: COLORS.teal }} /> : <span aria-hidden="true">▶</span>}
+                  {testing ? "Making a sample…" : "Hear a sample with these settings"}
+                </button>
+              )}
+            </div>
+          );
+        })()}
+      </Section>
+
+      {left != null && (() => {
+        const used = Math.min(credit.limit, credit.used), pct = Math.round((used / credit.limit) * 100), low = left / credit.limit < 0.25;
+        const resets = credit.resetsAt ? new Date(credit.resetsAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—";
+        const videos = Math.floor(left / 4000);
+        return (
+          <Section title="Usage this period" right={credit.tier ? <span style={{ color: COLORS.textMuted }} className="text-xs">{credit.tier} plan · {credit.limit.toLocaleString("en-US")} characters a month</span> : null} testid="eleven-credit">
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <span style={{ color: low ? COLORS.orange : COLORS.teal }} className="text-2xl font-bold tabular-nums">{left.toLocaleString("en-US")}</span>
+              <span style={{ color: COLORS.textMuted }} className="text-[13px]">characters left · about {videos} voice-over video{videos === 1 ? "" : "s"} · resets {resets}</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <div style={{ backgroundColor: COLORS.border }} className="flex-1 h-1.5 rounded-full overflow-hidden" aria-hidden="true">
+                <div style={{ width: `${Math.max(1, pct)}%`, backgroundColor: low ? COLORS.orange : COLORS.teal }} className="h-full rounded-full" />
+              </div>
+              <span style={{ color: COLORS.textMuted }} className="text-xs tabular-nums shrink-0">{used.toLocaleString("en-US")} used ({pct}%)</span>
+            </div>
+            {low && <span style={{ color: COLORS.orange }} className="text-xs">Running low. Audio stops working when this reaches zero, until it resets or the plan is upgraded.</span>}
+          </Section>
         );
       })()}
+
+      <Section title="ElevenLabs key" right={cfg.elevenKey && !showKey ? <button type="button" onClick={() => setShowKey(true)} style={{ color: COLORS.teal }} className="text-[13px] font-bold" data-testid="eleven-change-key">Change key</button> : null} testid="eleven-key-section">
+        {cfg.elevenKey && !showKey ? (
+          <span style={{ color: COLORS.textMuted }} className="text-[13px]">Saved{credit ? " and working" : ""}. The key is used from the browser, so anyone signed in to the app can read it: keep a monthly credit limit on it in ElevenLabs.</span>
+        ) : (
+          <>
+            <div className="flex gap-2">
+              <div className="flex-1 min-w-0"><Secret value={key} onChange={(e) => { touched.current = true; setKey(e.target.value); }} placeholder="sk_…" testid="eleven-key" /></div>
+              <button type="button" onClick={load} disabled={!key.trim() || loading} data-testid="eleven-load" style={quietBtn} className="rounded-xl border px-4 min-h-[44px] text-sm font-semibold disabled:opacity-40 shrink-0">{loading ? "Loading…" : voices ? "Reload voices" : "Load voices"}</button>
+            </div>
+            <span style={{ color: COLORS.textMuted }} className="text-xs">The key is used from the browser, so anyone signed in to the app can read it. Give it a monthly credit limit in ElevenLabs.</span>
+          </>
+        )}
+      </Section>
       <SaveBar dirty={dirty} saved={saved} canSave={!!key.trim() && !!voiceId} onSave={save} onReset={reset} label={!voiceId ? "Pick a voice to save" : "Save for everyone"} testid="eleven-save" />
     </Card>
   );
