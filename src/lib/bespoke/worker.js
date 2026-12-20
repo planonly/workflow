@@ -72,6 +72,12 @@ const MONO = '"FP Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
 // an even ease-out: about a fifth of the move in the first frame, never a jump then a crawl
 const pressEase = (x) => bezier(0.33, 1, 0.68, 1, clamp(x));
 const WIPE = 0.5, GAP = 4 / 30; // strips and lower thirds: 15 frames each, 4 frames apart
+// soft start and soft stop
+const smooth = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+// eases out past the mark a little and settles back (a playful landing)
+const overshoot = (x, s = 1.6) => { x = clamp(x); const c = s + 1; return 1 + c * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2); };
+// a quick pop in: grows past full size and settles
+const popIn = (x) => overshoot(x, 2.4);
 // the thin orange leading edge that carries a wipe across, then disappears
 function wipeEdge(ctx, x, y, w, h, p) {
   if (p <= 0.001 || p >= 0.999) return;
@@ -311,50 +317,81 @@ function makePress(kit) {
     out: (t, dur, d = WIPE) => 1 - pressEase(step(t, dur - d - 0.05, d)),
 
     // THE LOWER THIRD (from the package): label row (logo + wordmark, or a tag), paper name bar with a signal edge, ink role bar.
+    // Motion: the F stamps in, panels are uncovered behind a sweeping orange slab, the name rises word by word, the role bar drops out from under it.
     lowerThird(ctx, t, o = {}) {
-      const x = o.x == null ? 96 : o.x, at = o.at || 0, k = o.out == null ? 1 : o.out, noRow = !!o.noRow;
+      const x = o.x == null ? 96 : o.x, at = o.at || 0, noRow = !!o.noRow;
       const nameF = pr.sans(800, 54), roleF = pr.sans(500, 28);
       ctx.save(); ctx.font = nameF; const nw = ctx.measureText(String(o.name || "")).width; ctx.font = roleF;
       const extra = o.place ? 60 + String(o.place).length * 15 : 0;
       const w = Math.max(620, nw + 100, ctx.measureText(String(o.role || "")).width + 80 + extra); ctx.restore();
-      const pRow = pr.p(t, at) * k, pBar = pr.p(t, at + GAP) * k, pRole = pr.p(t, at + GAP * 2) * k;
-      ctx.save();
-      if (!noRow) {
-        const label = o.tag ? String(o.tag).toUpperCase() : "THE FOUNDING PRESS";
-        ctx.save(); ctx.font = o.tag ? pr.mono(700, 19) : pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = o.tag ? "2px" : "3px";
-        const lw = ctx.measureText(label).width + 36; ctx.restore();
-        ctx.save(); ctx.beginPath(); ctx.rect(x, 846, (44 + lw) * pRow, 44); ctx.clip();
-        pr.mark(ctx, x, 846, 44);
-        ctx.font = o.tag ? pr.mono(700, 19) : pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = o.tag ? "2px" : "3px";
-        ctx.fillStyle = P.ink; ctx.fillRect(x + 44, 846, lw, 44);
-        ctx.fillStyle = o.tag ? P.signal : P.paper; ctx.textBaseline = "middle"; ctx.fillText(label, x + 62, 869);
+      if (!noRow) pr.labelRow(ctx, t, x, 846, o.tag ? String(o.tag).toUpperCase() : "THE FOUNDING PRESS", { at, mono: !!o.tag });
+      const bAt = at + (noRow ? 0 : 0.14);
+      pr.sweep(ctx, t, x, 890, w, 88, bAt, () => {
+        ctx.fillStyle = P.paper; ctx.fillRect(x + 10, 890, w - 10, 88); ctx.fillStyle = P.signal; ctx.fillRect(x, 890, 10, 88);
+      });
+      pr.rise(ctx, t, String(o.name || ""), x + 40, 952, nameF, P.ink, bAt + 0.22, { clip: [x, 890, w, 88], tracking: "-1px" });
+      // the role bar drops out from under the name bar
+      const d = smooth(step(t, bAt + 0.42, 0.5));
+      if (d > 0) {
+        ctx.save(); ctx.beginPath(); ctx.rect(x, 978, w, 48); ctx.clip(); ctx.translate(0, -48 * (1 - d));
+        ctx.fillStyle = P.ink; ctx.fillRect(x, 978, w, 48);
+        ctx.font = roleF; if ("letterSpacing" in ctx) ctx.letterSpacing = "-0.3px"; ctx.fillStyle = P.onInk; ctx.textBaseline = "alphabetic"; ctx.fillText(String(o.role || ""), x + 40, 1011);
+        if (o.place) { const rw = ctx.measureText(String(o.role || "")).width; ctx.fillStyle = P.signal; ctx.fillRect(x + 40 + rw + 18, 999, 7, 7); ctx.font = pr.mono(700, 20); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; ctx.fillText(String(o.place).toUpperCase(), x + 40 + rw + 40, 1010); }
         ctx.restore();
-        wipeEdge(ctx, x, 846, 44 + lw, 44, pRow);
       }
-      ctx.save(); ctx.beginPath(); ctx.rect(x, 890, w * pBar, 88); ctx.clip();
-      ctx.fillStyle = P.paper; ctx.fillRect(x + 10, 890, w - 10, 88); ctx.fillStyle = P.signal; ctx.fillRect(x, 890, 10, 88);
-      ctx.font = nameF; if ("letterSpacing" in ctx) ctx.letterSpacing = "-1px"; ctx.fillStyle = P.ink; ctx.textBaseline = "alphabetic"; ctx.fillText(String(o.name || ""), x + 40, 952);
-      ctx.restore();
-      wipeEdge(ctx, x, 890, w, 88, pBar);
-      ctx.save(); ctx.beginPath(); ctx.rect(x, 978, w * pRole, 48); ctx.clip();
-      ctx.fillStyle = P.ink; ctx.fillRect(x, 978, w, 48);
-      ctx.font = roleF; if ("letterSpacing" in ctx) ctx.letterSpacing = "-0.3px"; ctx.fillStyle = P.onInk; ctx.textBaseline = "alphabetic"; ctx.fillText(String(o.role || ""), x + 40, 1011);
-      if (o.place) { const rw = ctx.measureText(String(o.role || "")).width; ctx.fillStyle = P.signal; ctx.fillRect(x + 40 + rw + 18, 999, 7, 7); ctx.font = pr.mono(700, 20); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; ctx.fillText(String(o.place).toUpperCase(), x + 40 + rw + 40, 1010); }
-      ctx.restore();
-      wipeEdge(ctx, x, 978, w, 48, pRole);
-      ctx.restore(); return { w };
+      return { w };
     },
     // THE LOCATOR: where the story is, top left under the logo row
     locator(ctx, t, o = {}) {
-      const x = 96, y = 140, at = o.at || 0, k = o.out == null ? 1 : o.out, place = String(o.place || "").toUpperCase(), detail = String(o.detail || "").toUpperCase();
+      const x = 96, y = 140, at = o.at || 0, place = String(o.place || "").toUpperCase(), detail = String(o.detail || "").toUpperCase();
       ctx.save(); ctx.font = pr.sans(800, 30); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; const pw = ctx.measureText(place).width;
-      ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; const dw = detail ? ctx.measureText(detail).width + 40 : 0;
-      const w = pw + 70 + dw, p = pr.p(t, at) * k;
-      ctx.beginPath(); ctx.rect(x, y, w * p, 56); ctx.clip();
-      pr.bite(ctx, x, y, pw + 70, 56, P.ink, 12); ctx.fillStyle = P.signal; ctx.fillRect(x + 22, y + 18, 20, 20);
-      ctx.font = pr.sans(800, 30); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; ctx.fillStyle = P.paper; ctx.textBaseline = "middle"; ctx.fillText(place, x + 56, y + 30);
-      if (detail) { ctx.fillStyle = P.paper; ctx.fillRect(x + pw + 70, y, dw, 56); ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; ctx.fillStyle = P.onPaper; ctx.fillText(detail, x + pw + 90, y + 30); }
-      ctx.restore(); wipeEdge(ctx, x, y, w, 56, p); return { w };
+      ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; const dw = detail ? ctx.measureText(detail).width + 40 : 0; ctx.restore();
+      pr.sweep(ctx, t, x, y, pw + 70, 56, at, () => pr.bite(ctx, x, y, pw + 70, 56, P.ink, 12));
+      const sq = popIn(step(t, at + 0.3, 0.4));
+      if (sq > 0) { ctx.save(); ctx.translate(x + 32, y + 28); ctx.scale(sq, sq); ctx.fillStyle = P.signal; ctx.fillRect(-10, -10, 20, 20); ctx.restore(); }
+      pr.rise(ctx, t, place, x + 56, y + 40, pr.sans(800, 30), P.paper, at + 0.25, { clip: [x, y, pw + 70, 56], tracking: "2px" });
+      if (detail) {
+        pr.sweep(ctx, t, x + pw + 70, y, dw, 56, at + 0.4, () => { ctx.fillStyle = P.paper; ctx.fillRect(x + pw + 70, y, dw, 56); });
+        pr.rise(ctx, t, detail, x + pw + 90, y + 36, pr.mono(500, 19), P.onPaper, at + 0.6, { clip: [x + pw + 70, y, dw, 56], tracking: "1.5px" });
+      }
+      return { w: pw + 70 + dw };
+    },
+    // MOTION PIECES for the package
+    // sweep: a panel is uncovered behind an orange slab that sweeps across it (soft start, soft stop)
+    sweep(ctx, t, x, y, w, h, at, drawPanel, o = {}) {
+      const dur = o.dur || 0.55, raw = step(t, at, dur);
+      if (raw <= 0) return;
+      const p = smooth(raw), edge = x + w * p;
+      // the panel behind, and an orange band riding its leading edge that narrows away as it lands
+      ctx.save(); ctx.beginPath(); ctx.rect(x, y, w * p, h); ctx.clip(); drawPanel(); ctx.restore();
+      const band = Math.min(90, w * 0.3) * (1 - p);
+      if (band > 0.5) { ctx.save(); ctx.fillStyle = o.slab || P.signal; ctx.fillRect(edge, y, Math.min(band, x + w - edge + band), h); ctx.restore(); }
+    },
+    // rise: words come up from under a line, a few frames apart, with a little overshoot
+    rise(ctx, t, text, x, baseline, font, color, at, o = {}) {
+      const ws = String(text || "").split(/\s+/).filter(Boolean); if (!ws.length) return;
+      ctx.save();
+      if (o.clip) { ctx.beginPath(); ctx.rect(o.clip[0], o.clip[1], o.clip[2], o.clip[3]); ctx.clip(); }
+      ctx.font = font; if ("letterSpacing" in ctx) ctx.letterSpacing = o.tracking || "0px"; ctx.fillStyle = color; ctx.textBaseline = "alphabetic";
+      const size = parseFloat(String(font).split(" ")[1]) || 40, sp = ctx.measureText(" ").width;
+      let cx = x;
+      ws.forEach((w, i) => {
+        const p = step(t, at + i * (o.stagger || 0.045), o.dur || 0.5);
+        const ww = ctx.measureText(w).width;
+        if (p > 0) ctx.fillText(w, cx, baseline + size * 1.1 * (1 - overshoot(p)));
+        cx += ww + sp;
+      });
+      ctx.restore();
+    },
+    // the label row: the F stamps in, then the wordmark (or a tag) panel is swept in beside it
+    labelRow(ctx, t, x, y, label, o = {}) {
+      const at = o.at || 0, s = step(t, at, 0.4);
+      if (s > 0) { const k = lerp(1.45, 1, overshoot(s, 2.2)); ctx.save(); ctx.translate(x + 22, y + 22); ctx.scale(k, k); pr.mark(ctx, -22, -22, 44); ctx.restore(); }
+      ctx.save(); ctx.font = o.mono ? pr.mono(700, 19) : pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = o.mono ? "2px" : "3px";
+      const lw = ctx.measureText(label).width + 36; ctx.restore();
+      pr.sweep(ctx, t, x + 44, y, lw, 44, at + 0.12, () => { ctx.fillStyle = P.ink; ctx.fillRect(x + 44, y, lw, 44); }, { dur: 0.45 });
+      pr.rise(ctx, t, label, x + 62, y + 30, o.mono ? pr.mono(700, 19) : pr.sans(700, 19), o.mono ? P.signal : P.paper, at + 0.3, { clip: [x + 44, y, lw, 44], tracking: o.mono ? "2px" : "3px", stagger: 0.04 });
+      return { w: 44 + lw };
     },
     // Rich text: words wrap within maxWidth; the "[...]" parts are marked: o.mark "under" (a thick signal underline behind them) or "block".
     rich(ctx, t, str, o = {}) {
@@ -374,54 +411,43 @@ function makePress(kit) {
       ctx.restore(); return { bottom: y + (lines.length - 1) * size * lh + size * 0.3, lines: lines.length };
     },
     // THE HEADLINE STRIP (from the package): label row (logo, wordmark, topic), paper bar with a signal edge, optional second line,
-    // optional LATEST ticker. o.breaking turns the bar Breaking orange. Wipes in left to right: label row, bar, ticker, 4 frames apart.
+    // optional LATEST ticker. o.breaking turns the bar Breaking orange. Motion: the F stamps in, the row and the bar are uncovered
+    // behind a sweeping slab, the headline rises word by word, the second line and the ticker follow.
     // While a strip is up, the source line moves into the label row's right end. Never with a lower third.
     strip(ctx, t, o = {}) {
       S.strip = true;
       const L = 96, R = 1824, at = o.at || 0, br = !!o.breaking, second = o.second, barH = second ? 156 : 112, barY = 986 - barH, rowY = barY - 44;
-      const kOut = o.out == null ? 1 : o.out, pRow = pr.p(t, at) * kOut, pBar = pr.p(t, at + GAP) * kOut, pTick = pr.p(t, at + GAP * 2) * kOut;
-      ctx.save();
-      // label row
-      ctx.save(); ctx.font = pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "3px";
-      const wm = "THE FOUNDING PRESS", ww = ctx.measureText(wm).width + 36;
-      const topic0 = String(br ? "BREAKING NEWS" : (o.topic || "POLITICS")).toUpperCase();
-      ctx.font = br ? pr.sans(800, 20) : pr.mono(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px";
-      const rowW = 44 + ww + 1 + ctx.measureText(topic0).width + 38; ctx.restore();
-      ctx.save(); ctx.beginPath(); ctx.rect(L, rowY, rowW * pRow, 44); ctx.clip();
-      ctx.font = pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "3px";
-      ctx.fillStyle = P.ink; ctx.fillRect(L + 44, rowY, ww, 44); pr.mark(ctx, L, rowY, 44);
-      ctx.fillStyle = P.paper; ctx.textBaseline = "middle"; ctx.fillText(wm, L + 62, rowY + 23);
+      const row = pr.labelRow(ctx, t, L, rowY, "THE FOUNDING PRESS", { at });
+      // the topic tag, swept in after the wordmark
       const topic = String(br ? "BREAKING NEWS" : (o.topic || "POLITICS")).toUpperCase();
-      ctx.font = br ? pr.sans(800, 20) : pr.mono(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = br ? "2px" : "2px";
-      const tw = ctx.measureText(topic).width + 38; ctx.fillStyle = br ? P.breaking : P.ink; ctx.fillRect(L + 44 + ww + 1, rowY, tw, 44);
-      ctx.fillStyle = br ? P.paper : P.signal; ctx.fillText(topic, L + 44 + ww + 20, rowY + 23);
-      ctx.restore();
-      wipeEdge(ctx, L, rowY, rowW, 44, pRow);
-      // bar
-      ctx.save(); ctx.beginPath(); ctx.rect(L, barY, (R - L) * pBar, barH); ctx.clip();
-      ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 30; ctx.fillStyle = br ? P.breaking : P.paper; ctx.fillRect(L + 10, barY, R - L - 10, barH); ctx.shadowColor = "transparent";
-      ctx.fillStyle = br ? P.ink : P.signal; ctx.fillRect(L, barY, 10, barH);
+      ctx.save(); ctx.font = br ? pr.sans(800, 20) : pr.mono(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; const tw = ctx.measureText(topic).width + 38; ctx.restore();
+      const tx = L + row.w + 1;
+      pr.sweep(ctx, t, tx, rowY, tw, 44, at + 0.24, () => { ctx.fillStyle = br ? P.breaking : P.ink; ctx.fillRect(tx, rowY, tw, 44); }, { dur: 0.4, slab: br ? P.paper : P.signal });
+      pr.rise(ctx, t, topic, tx + 19, rowY + 30, br ? pr.sans(800, 20) : pr.mono(700, 19), br ? P.paper : P.signal, at + 0.42, { clip: [tx, rowY, tw, 44], tracking: "2px" });
+      // the bar
+      const bAt = at + 0.2;
+      pr.sweep(ctx, t, L, barY, R - L, barH, bAt, () => {
+        ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 30; ctx.fillStyle = br ? P.breaking : P.paper; ctx.fillRect(L + 10, barY, R - L - 10, barH); ctx.restore();
+        ctx.fillStyle = br ? P.ink : P.signal; ctx.fillRect(L, barY, 10, barH);
+      }, { dur: 0.7, lag: 0.12, slab: br ? P.ink : P.signal });
       const hsz = kit.fit(ctx, o.headline || "", R - L - 380, 62, 800, 40);
-      ctx.font = pr.sans(800, hsz); if ("letterSpacing" in ctx) ctx.letterSpacing = `${-0.02 * hsz}px`; ctx.textBaseline = "alphabetic"; ctx.fillStyle = br ? P.paper : P.ink;
-      ctx.fillText(String(o.headline || ""), L + 46, barY + (second ? 78 : 76));
-      if (second) { ctx.font = pr.sans(500, 32); if ("letterSpacing" in ctx) ctx.letterSpacing = "-0.3px"; ctx.fillStyle = P.onPaper; ctx.fillText(String(second), L + 46, barY + 128); }
-      ctx.font = pr.mono(500, 18); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; ctx.textAlign = "right"; ctx.fillStyle = br ? P.paper : P.stamp;
-      if (o.stamp !== false) ctx.fillText(String(o.stamp || (br ? "JUST IN" : "ANALYSIS")).toUpperCase(), R - 32, barY + barH / 2 + 6);
-      ctx.restore();
-      wipeEdge(ctx, L, barY, R - L, barH, pBar);
-      // ticker
+      pr.rise(ctx, t, String(o.headline || ""), L + 46, barY + (second ? 78 : 76), pr.sans(800, hsz), br ? P.paper : P.ink, bAt + 0.4, { clip: [L, barY, R - L, barH], tracking: `${-0.02 * hsz}px`, stagger: 0.05 });
+      if (second) pr.rise(ctx, t, String(second), L + 46, barY + 128, pr.sans(500, 32), br ? P.paper : P.onPaper, bAt + 0.75, { clip: [L, barY, R - L, barH], tracking: "-0.3px", stagger: 0.03 });
+      if (o.stamp) pr.rise(ctx, t, String(o.stamp).toUpperCase(), R - 32 - 120, barY + barH / 2 + 6, pr.mono(500, 18), br ? P.paper : P.stamp, bAt + 0.9, { clip: [L, barY, R - L, barH], tracking: "1.5px" });
+      // the ticker slides up from under the bar
       if (o.ticker && o.ticker.length) {
-        ctx.save(); ctx.beginPath(); ctx.rect(L, 986, (R - L) * pTick, 40); ctx.clip();
-        ctx.fillStyle = "rgba(11,11,12,0.92)"; ctx.fillRect(L, 986, R - L, 40);
-        ctx.font = pr.mono(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; ctx.fillStyle = P.signal; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillText("LATEST", L + 18, 1007);
-        ctx.fillStyle = "#1A1A1D"; ctx.fillRect(L, 986, 140, 40); ctx.fillStyle = P.signal; ctx.fillText("LATEST", L + 18, 1007);
-        ctx.beginPath(); ctx.rect(L + 141, 986, R - L - 141, 40); ctx.clip();
-        ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "0px"; let x = L + 160 - ((t - at) * 90) % 4000;
-        for (let k = 0; k < 3; k++) for (const it of o.ticker) { ctx.fillStyle = P.onInk; ctx.fillText(String(it), x, 1007); x += ctx.measureText(String(it)).width + 26; ctx.fillStyle = P.signal; ctx.fillRect(x, 1003, 7, 7); x += 33; }
-        ctx.restore();
-        wipeEdge(ctx, L, 986, R - L, 40, pTick);
+        const u = smooth(step(t, bAt + 0.85, 0.5));
+        if (u > 0) {
+          ctx.save(); ctx.beginPath(); ctx.rect(L, 986, R - L, 40); ctx.clip(); ctx.translate(0, 40 * (1 - u));
+          ctx.fillStyle = "rgba(11,11,12,0.92)"; ctx.fillRect(L, 986, R - L, 40);
+          ctx.fillStyle = "#1A1A1D"; ctx.fillRect(L, 986, 140, 40);
+          ctx.font = pr.mono(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; ctx.fillStyle = P.signal; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillText("LATEST", L + 18, 1007);
+          ctx.beginPath(); ctx.rect(L + 141, 986, R - L - 141, 40); ctx.clip();
+          ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "0px"; let x = L + 160 - Math.max(0, t - bAt - 1.2) * 90 % 4000;
+          for (let k = 0; k < 3; k++) for (const it of o.ticker) { ctx.fillStyle = P.onInk; ctx.fillText(String(it), x, 1007); x += ctx.measureText(String(it)).width + 26; ctx.fillStyle = P.signal; ctx.fillRect(x, 1003, 7, 7); x += 33; }
+          ctx.restore();
+        }
       }
-      ctx.restore();
       return { top: rowY };
     },
     // 05 SLUG AND CROP MARKS, the logo row and the right edge: drawn by kit.finish on every press frame
