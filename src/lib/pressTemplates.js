@@ -28,24 +28,24 @@ export function pressTemplate(type, g = {}) {
     case "lowerThird":
       return `${F({ name: clean(g.name, 60), role: clean(g.role, 80), place: clean(g.place, 30), tag: clean(g.tag, 24) })}return { seconds: 6, draw(ctx, t, dur) {
   pr.overlay(ctx);
-  pr.lowerThird(ctx, t, { ...F, at: 0.1, out: pr.out(t, dur) });
+  pr.lowerThird(ctx, t, { ...F, at: 0.1 });
 } };`;
     case "twoGuests":
       return `${F({ name: clean(g.name, 60), role: clean(g.role, 80), name2: clean(g.name2, 60), role2: clean(g.role2, 80) })}return { seconds: 6, draw(ctx, t, dur) {
-  pr.overlay(ctx); const k = pr.out(t, dur);
-  pr.lowerThird(ctx, t, { name: F.name, role: F.role, noRow: true, at: 0.1, out: k });
-  pr.lowerThird(ctx, t, { name: F.name2, role: F.role2, noRow: true, x: 1000, at: 0.1 + pr.GAP * 2, out: k });
+  pr.overlay(ctx);
+  pr.lowerThird(ctx, t, { name: F.name, role: F.role, noRow: true, at: 0.1 });
+  pr.lowerThird(ctx, t, { name: F.name2, role: F.role2, noRow: true, x: 1000, at: 0.1 + pr.GAP * 2 });
 } };`;
     case "locator":
       return `${F({ place: clean(g.place, 40), detail: clean(g.detail, 40) })}return { seconds: 5, draw(ctx, t, dur) {
   pr.overlay(ctx);
-  pr.locator(ctx, t, { ...F, at: 0.1, out: pr.out(t, dur) });
+  pr.locator(ctx, t, { ...F, at: 0.1 });
 } };`;
     case "strip": {
       const ticker = (Array.isArray(g.ticker) ? g.ticker : []).map((x) => clean(x, 90)).filter(Boolean).slice(0, 5);
       return `${F({ headline: clean(g.headline, 90), second: clean(g.second, 110), topic: clean(g.topic, 20) || "Politics", breaking: !!g.breaking, ticker })}return { seconds: ${secondsFor(g, 8, 20)}, draw(ctx, t, dur) {
   pr.overlay(ctx);
-  pr.strip(ctx, t, { headline: F.headline, second: F.second || undefined, topic: F.topic, breaking: F.breaking, ticker: F.ticker, stamp: F.breaking ? "JUST IN" : false, at: 0.1, out: pr.out(t, dur) });
+  pr.strip(ctx, t, { headline: F.headline, second: F.second || undefined, topic: F.topic, breaking: F.breaking, ticker: F.ticker, stamp: F.breaking ? "JUST IN" : false, at: 0.1 });
 } };`;
     }
     case "quoteCard":

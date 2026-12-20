@@ -69,8 +69,14 @@ const P = {
 };
 const SANS = '"FP Inter Tight", "FP Figtree", ui-sans-serif, system-ui, sans-serif';
 const MONO = '"FP Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
-const pressEase = (x) => bezier(0.22, 1, 0.36, 1, clamp(x));
-const WIPE = 0.4, GAP = 4 / 30; // strips and lower thirds: 12 frames each, 4 frames apart
+// an even ease-out: about a fifth of the move in the first frame, never a jump then a crawl
+const pressEase = (x) => bezier(0.33, 1, 0.68, 1, clamp(x));
+const WIPE = 0.5, GAP = 4 / 30; // strips and lower thirds: 15 frames each, 4 frames apart
+// the thin orange leading edge that carries a wipe across, then disappears
+function wipeEdge(ctx, x, y, w, h, p) {
+  if (p <= 0.001 || p >= 0.999) return;
+  ctx.save(); ctx.fillStyle = "#FF5A26"; ctx.fillRect(x + w * p - 6, y, 6, h); ctx.restore();
+}
 
 function makePress(kit) {
   const S = { used: false, slug: null, sample: false };
@@ -314,23 +320,28 @@ function makePress(kit) {
       const pRow = pr.p(t, at) * k, pBar = pr.p(t, at + GAP) * k, pRole = pr.p(t, at + GAP * 2) * k;
       ctx.save();
       if (!noRow) {
-        ctx.save(); ctx.beginPath(); ctx.rect(x, 846, 620 * pRow, 44); ctx.clip();
-        pr.mark(ctx, x, 846, 44);
         const label = o.tag ? String(o.tag).toUpperCase() : "THE FOUNDING PRESS";
+        ctx.save(); ctx.font = o.tag ? pr.mono(700, 19) : pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = o.tag ? "2px" : "3px";
+        const lw = ctx.measureText(label).width + 36; ctx.restore();
+        ctx.save(); ctx.beginPath(); ctx.rect(x, 846, (44 + lw) * pRow, 44); ctx.clip();
+        pr.mark(ctx, x, 846, 44);
         ctx.font = o.tag ? pr.mono(700, 19) : pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = o.tag ? "2px" : "3px";
-        const lw = ctx.measureText(label).width + 36; ctx.fillStyle = P.ink; ctx.fillRect(x + 44, 846, lw, 44);
+        ctx.fillStyle = P.ink; ctx.fillRect(x + 44, 846, lw, 44);
         ctx.fillStyle = o.tag ? P.signal : P.paper; ctx.textBaseline = "middle"; ctx.fillText(label, x + 62, 869);
         ctx.restore();
+        wipeEdge(ctx, x, 846, 44 + lw, 44, pRow);
       }
       ctx.save(); ctx.beginPath(); ctx.rect(x, 890, w * pBar, 88); ctx.clip();
       ctx.fillStyle = P.paper; ctx.fillRect(x + 10, 890, w - 10, 88); ctx.fillStyle = P.signal; ctx.fillRect(x, 890, 10, 88);
       ctx.font = nameF; if ("letterSpacing" in ctx) ctx.letterSpacing = "-1px"; ctx.fillStyle = P.ink; ctx.textBaseline = "alphabetic"; ctx.fillText(String(o.name || ""), x + 40, 952);
       ctx.restore();
+      wipeEdge(ctx, x, 890, w, 88, pBar);
       ctx.save(); ctx.beginPath(); ctx.rect(x, 978, w * pRole, 48); ctx.clip();
       ctx.fillStyle = P.ink; ctx.fillRect(x, 978, w, 48);
       ctx.font = roleF; if ("letterSpacing" in ctx) ctx.letterSpacing = "-0.3px"; ctx.fillStyle = P.onInk; ctx.textBaseline = "alphabetic"; ctx.fillText(String(o.role || ""), x + 40, 1011);
       if (o.place) { const rw = ctx.measureText(String(o.role || "")).width; ctx.fillStyle = P.signal; ctx.fillRect(x + 40 + rw + 18, 999, 7, 7); ctx.font = pr.mono(700, 20); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; ctx.fillText(String(o.place).toUpperCase(), x + 40 + rw + 40, 1010); }
       ctx.restore();
+      wipeEdge(ctx, x, 978, w, 48, pRole);
       ctx.restore(); return { w };
     },
     // THE LOCATOR: where the story is, top left under the logo row
@@ -343,7 +354,7 @@ function makePress(kit) {
       pr.bite(ctx, x, y, pw + 70, 56, P.ink, 12); ctx.fillStyle = P.signal; ctx.fillRect(x + 22, y + 18, 20, 20);
       ctx.font = pr.sans(800, 30); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; ctx.fillStyle = P.paper; ctx.textBaseline = "middle"; ctx.fillText(place, x + 56, y + 30);
       if (detail) { ctx.fillStyle = P.paper; ctx.fillRect(x + pw + 70, y, dw, 56); ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; ctx.fillStyle = P.onPaper; ctx.fillText(detail, x + pw + 90, y + 30); }
-      ctx.restore(); return { w };
+      ctx.restore(); wipeEdge(ctx, x, y, w, 56, p); return { w };
     },
     // Rich text: words wrap within maxWidth; the "[...]" parts are marked: o.mark "under" (a thick signal underline behind them) or "block".
     rich(ctx, t, str, o = {}) {
@@ -371,9 +382,13 @@ function makePress(kit) {
       const kOut = o.out == null ? 1 : o.out, pRow = pr.p(t, at) * kOut, pBar = pr.p(t, at + GAP) * kOut, pTick = pr.p(t, at + GAP * 2) * kOut;
       ctx.save();
       // label row
-      ctx.save(); ctx.beginPath(); ctx.rect(L, rowY, (R - L) * pRow, 44); ctx.clip();
-      ctx.font = pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "3px";
+      ctx.save(); ctx.font = pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "3px";
       const wm = "THE FOUNDING PRESS", ww = ctx.measureText(wm).width + 36;
+      const topic0 = String(br ? "BREAKING NEWS" : (o.topic || "POLITICS")).toUpperCase();
+      ctx.font = br ? pr.sans(800, 20) : pr.mono(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px";
+      const rowW = 44 + ww + 1 + ctx.measureText(topic0).width + 38; ctx.restore();
+      ctx.save(); ctx.beginPath(); ctx.rect(L, rowY, rowW * pRow, 44); ctx.clip();
+      ctx.font = pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "3px";
       ctx.fillStyle = P.ink; ctx.fillRect(L + 44, rowY, ww, 44); pr.mark(ctx, L, rowY, 44);
       ctx.fillStyle = P.paper; ctx.textBaseline = "middle"; ctx.fillText(wm, L + 62, rowY + 23);
       const topic = String(br ? "BREAKING NEWS" : (o.topic || "POLITICS")).toUpperCase();
@@ -381,6 +396,7 @@ function makePress(kit) {
       const tw = ctx.measureText(topic).width + 38; ctx.fillStyle = br ? P.breaking : P.ink; ctx.fillRect(L + 44 + ww + 1, rowY, tw, 44);
       ctx.fillStyle = br ? P.paper : P.signal; ctx.fillText(topic, L + 44 + ww + 20, rowY + 23);
       ctx.restore();
+      wipeEdge(ctx, L, rowY, rowW, 44, pRow);
       // bar
       ctx.save(); ctx.beginPath(); ctx.rect(L, barY, (R - L) * pBar, barH); ctx.clip();
       ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 30; ctx.fillStyle = br ? P.breaking : P.paper; ctx.fillRect(L + 10, barY, R - L - 10, barH); ctx.shadowColor = "transparent";
@@ -392,6 +408,7 @@ function makePress(kit) {
       ctx.font = pr.mono(500, 18); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; ctx.textAlign = "right"; ctx.fillStyle = br ? P.paper : P.stamp;
       if (o.stamp !== false) ctx.fillText(String(o.stamp || (br ? "JUST IN" : "ANALYSIS")).toUpperCase(), R - 32, barY + barH / 2 + 6);
       ctx.restore();
+      wipeEdge(ctx, L, barY, R - L, barH, pBar);
       // ticker
       if (o.ticker && o.ticker.length) {
         ctx.save(); ctx.beginPath(); ctx.rect(L, 986, (R - L) * pTick, 40); ctx.clip();
@@ -402,6 +419,7 @@ function makePress(kit) {
         ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "0px"; let x = L + 160 - ((t - at) * 90) % 4000;
         for (let k = 0; k < 3; k++) for (const it of o.ticker) { ctx.fillStyle = P.onInk; ctx.fillText(String(it), x, 1007); x += ctx.measureText(String(it)).width + 26; ctx.fillStyle = P.signal; ctx.fillRect(x, 1003, 7, 7); x += 33; }
         ctx.restore();
+        wipeEdge(ctx, L, 986, R - L, 40, pTick);
       }
       ctx.restore();
       return { top: rowY };
