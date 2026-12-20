@@ -776,7 +776,7 @@ export function VoiceSettings({ isAdmin, aiConfig, onSave }) {
           <select value={speed} onChange={(e) => setSpeed(e.target.value)} style={field} className={inputCls} disabled={!speedWorksWith(model)}>
             {["0.8", "0.9", "1", "1.1", "1.2"].map((s) => <option key={s} value={s}>{s === "1" ? "Normal (the voice's own)" : `${s}×`}</option>)}
           </select>
-          {!speedWorksWith(model) && <span style={{ color: COLORS.orange }} className="text-xs mt-1 block">Eleven v3 has no speed setting, so this does nothing with it. Pick another model to change the speed.</span>}
+          {!speedWorksWith(model) && <span style={{ color: COLORS.orange }} className="text-xs mt-1 block">ElevenLabs has no speed setting for v3 or v4, so this does nothing with this model. Multilingual v2 and the Flash models take it.</span>}
           {key.trim() && voiceId && (
             <button type="button" onClick={testSpeed} disabled={testing} style={{ color: COLORS.teal }} className="text-xs font-bold mt-1.5" data-testid="eleven-test-speed">
               {testing ? "Making a sample…" : "Hear a sample at this speed"}

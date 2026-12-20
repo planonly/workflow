@@ -66,9 +66,9 @@ export async function credits(key) {
 // style, speaker boost): the same ones its preview uses. Only the speed is
 // ours. Fetched once per voice; the old fixed values if they can't be read.
 const settingsCache = {};
-// speed 1 ("Normal") means the voice's own saved speed. Eleven v3 has no speed setting at all, so
+// speed 1 ("Normal") means the voice's own saved speed. Eleven v3, v4 and v4 Turbo have no speed setting, so
 // none is sent there.
-export const speedWorksWith = (modelId) => !/v3/.test(modelId || "");
+export const speedWorksWith = (modelId) => !/v3|v4/.test(modelId || "");
 async function voiceSettings(key, voiceId, speed, modelId) {
   if (!(voiceId in settingsCache)) {
     settingsCache[voiceId] = call(`/voices/${encodeURIComponent(voiceId)}/settings`, key).then((r) => r.json()).catch(() => null);
