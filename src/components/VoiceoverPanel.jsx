@@ -156,12 +156,12 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
   // the model and its settings as set in Settings → Voice-over audio
   const MODEL = cfg.elevenModel || "eleven_v4";
   const speed = 1;
-  const opts = { ...(cfg.elevenSettings || {}), vary: cfg.elevenVary !== false };
+  const opts = { ...(cfg.elevenSettings || {}), vary: false };
   // each block's reading: the editor's choice, else the one Clip Studio set, else natural
   const toneOf = (b) => (localTone[b.id] || ((server.voTone || {})[b.id]) || b.tone || "natural");
   // the settings this model's audio is made with: when they change, existing audio is out of date
   const voiceKey = JSON.stringify([(opts[familyOf(MODEL)] || null), opts.vary]);
-  const voice = { speed, voiceId: cfg.elevenVoiceId || "", model: MODEL, toneOf, voiceKey };
+  const voice = { speed, voiceId: cfg.elevenVoiceId || "", model: MODEL, voiceKey };
   const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed, voice }), [vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), speed, voice.voiceId, voice.model, JSON.stringify(localTone), JSON.stringify(server.voTone || {}), voiceKey]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan) return null;
   const items = plan.items;
@@ -390,14 +390,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
           const t = toneOf(it);
           return (
             <div className="flex flex-wrap items-center gap-1.5 text-xs" style={{ color: COLORS.textMuted }} data-testid={`vo-delivery-${it.id}`}>
-              <span>Read:</span>
-              {[["steady", "Steady"], ["natural", "Natural"], ["expressive", "More expression"]].map(([k, l]) => (
-                <button type="button" key={k} onClick={() => setTone(it.id, k)} aria-pressed={t === k} data-testid={`vo-tone-${it.id}-${k}`}
-                  style={{ backgroundColor: t === k ? TONE.vo.text : "transparent", color: t === k ? COLORS.bg : TONE.vo.text, borderColor: TONE.vo.text }}
-                  className="rounded-lg border px-2 py-0.5 font-semibold">{l}</button>
-              ))}
-              {!opts.vary && <span>· same stability for every block (set in Settings)</span>}
-              {tags.length > 0 && <span>· tags: {tags.join(" ")}{tagsWorkWith(MODEL) ? "" : " (not sent: this model would read them out)"}</span>}
+              {tags.length > 0 && <span>Audio tags: {tags.join(" ")}{tagsWorkWith(MODEL) ? "" : " (not sent: this model would read them out)"}</span>}
             </div>
           );
         })()}

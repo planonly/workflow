@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { COLORS, displayNameFor } from "../lib/core";
 import { LogOut, Plus, X } from "./Icon";
 import firebase from "../lib/firebase";
-import { listVoices, listModels, credits, speak, familyOf, FIELDS, voiceOwnSettings, READING_SHIFT } from "../lib/eleven";
+import { listVoices, listModels, credits, speak, familyOf, FIELDS, voiceOwnSettings } from "../lib/eleven";
 import YouTubeWatch from "./YouTubeWatch";
 
 // Settings: your own account for everyone; the team, Clip Studio and the
@@ -599,7 +599,6 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
   const [model, setModel] = useState(cfg.elevenModel || "eleven_v4");
   // the admin's settings for each model family (as in ElevenLabs' panel); anything not set is the voice's own
   const [sets, setSets] = useState(cfg.elevenSettings || {});
-  const [vary, setVary] = useState(cfg.elevenVary !== false);
   const [own, setOwn] = useState(null);
   const [voices, setVoices] = useState(null);
   const [voiceQuery, setVoiceQuery] = useState("");
@@ -631,8 +630,8 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
   useEffect(() => {
     if (touched.current) return;
     setKey(cfg.elevenKey || ""); setVoiceId(cfg.elevenVoiceId || ""); setVoiceName(cfg.elevenVoiceName || "");
-    setModel(cfg.elevenModel || "eleven_v4"); setSets(cfg.elevenSettings || {}); setVary(cfg.elevenVary !== false);
-  }, [cfg.elevenKey, cfg.elevenVoiceId, cfg.elevenVoiceName, cfg.elevenModel, JSON.stringify(cfg.elevenSettings || null), cfg.elevenVary]);
+    setModel(cfg.elevenModel || "eleven_v4"); setSets(cfg.elevenSettings || {});
+  }, [cfg.elevenKey, cfg.elevenVoiceId, cfg.elevenVoiceName, cfg.elevenModel, JSON.stringify(cfg.elevenSettings || null)]);
   // the chosen voice's own settings: where every slider starts until it's changed
   useEffect(() => {
     let live = true; setOwn(null);
@@ -658,18 +657,18 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
   const testSpeed = async (tone) => {
     setTesting(typeof tone === "string" ? tone : true); setErr("");
     try {
-      const blob = await speak({ key: key.trim(), voiceId, modelId: model, tone: typeof tone === "string" ? tone : "", opts: { ...sets, vary }, text: "France has deployed seventy thousand police officers nationwide, ahead of new protests over the cost of living." });
+      const blob = await speak({ key: key.trim(), voiceId, modelId: model, tone: typeof tone === "string" ? tone : "", opts: { ...sets, vary: false }, text: "France has deployed seventy thousand police officers nationwide, ahead of new protests over the cost of living." });
       if (audioRef.current) audioRef.current.pause();
       const a = new Audio(URL.createObjectURL(blob)); a.onended = () => setPlaying(null); audioRef.current = a; a.play().catch(() => {});
     } catch (e) { setErr(`${e.message}${e.detail ? ` (${e.detail})` : ""}`); }
     setTesting(false);
   };
-  const dirty = key.trim() !== (cfg.elevenKey || "") || voiceId !== (cfg.elevenVoiceId || "") || model !== (cfg.elevenModel || "eleven_v4") || JSON.stringify(sets) !== JSON.stringify(cfg.elevenSettings || {}) || vary !== (cfg.elevenVary !== false);
+  const dirty = key.trim() !== (cfg.elevenKey || "") || voiceId !== (cfg.elevenVoiceId || "") || model !== (cfg.elevenModel || "eleven_v4") || JSON.stringify(sets) !== JSON.stringify(cfg.elevenSettings || {});
   const save = () => {
-    onSave({ elevenKey: key.trim(), elevenVoiceId: voiceId, elevenVoiceName: voiceName, elevenModel: model, elevenSettings: sets, elevenVary: vary });
+    onSave({ elevenKey: key.trim(), elevenVoiceId: voiceId, elevenVoiceName: voiceName, elevenModel: model, elevenSettings: sets, elevenVary: false });
     touched.current = false; setSaved(true); setTimeout(() => setSaved(false), 2500);
   };
-  const reset = () => { touched.current = false; setModel(cfg.elevenModel || "eleven_v4"); setSets(cfg.elevenSettings || {}); setVary(cfg.elevenVary !== false); setKey(cfg.elevenKey || ""); setVoiceId(cfg.elevenVoiceId || ""); setVoiceName(cfg.elevenVoiceName || ""); };
+  const reset = () => { touched.current = false; setModel(cfg.elevenModel || "eleven_v4"); setSets(cfg.elevenSettings || {}); setKey(cfg.elevenKey || ""); setVoiceId(cfg.elevenVoiceId || ""); setVoiceName(cfg.elevenVoiceName || ""); };
   const freePlan = !!(credit && credit.tier === "free");
   const chosen = voices && voices.find((v) => v.id === voiceId);
   const chosenLocked = freePlan && chosen && chosen.category !== "premade";
@@ -839,19 +838,8 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
               </div>
             ))}
             {!own && key.trim() && voiceId && <span style={{ color: COLORS.textMuted }} className="text-xs">Loading the voice's own settings…</span>}
-            <label className="flex items-start gap-2 text-[13px]" style={{ color: COLORS.textPrimary }}>
-              <input type="checkbox" checked={vary} onChange={(e) => { touched.current = true; setVary(e.target.checked); }} className="mt-1" data-testid="eleven-vary" />
-              <span>Let each block's reading adjust the stability
-                <span style={{ color: COLORS.textMuted }} className="block text-xs">Clip Studio marks every voice-over block Steady, Natural or More expression (editors can change it). Steady reads {fam === "v3" ? "one step more Robust" : `+${READING_SHIFT} more stable`}, More expression {fam === "v3" ? "one step more Creative" : `${READING_SHIFT} less`}, Natural at the value above. Off: every block uses the value above.</span>
-              </span>
-            </label>
             {key.trim() && voiceId && (
-              <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: COLORS.textMuted }}>
-                <span>Hear a sample:</span>
-                {[["steady", "Steady"], ["natural", "Natural"], ["expressive", "More expression"]].map(([k, l]) => (
-                  <button key={k} type="button" onClick={() => testSpeed(k)} disabled={!!testing} style={{ color: COLORS.teal }} className="font-bold" data-testid={`eleven-hear-${k}`}>{testing === k ? "Making…" : l}</button>
-                ))}
-              </div>
+              <button type="button" onClick={() => testSpeed("natural")} disabled={!!testing} style={{ color: COLORS.teal }} className="text-xs font-bold self-start" data-testid="eleven-hear">{testing ? "Making a sample…" : "Hear a sample with these settings"}</button>
             )}
           </div>
         );
