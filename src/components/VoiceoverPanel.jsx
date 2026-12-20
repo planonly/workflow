@@ -158,7 +158,8 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
     return { strip: f("strip"), loc: f("locator") };
   })();
   const selGfx = plan.graphics.find((g) => g.id === selected) || null;
-  const sel = (selGfx && items.find((i) => i.id === selGfx.blockId)) || items.find((i) => i.id === selected) || items.find((i) => i.type === "clip") || items[0];
+  const selShot = selGfx ? null : plan.shots.find((sh) => sh.id === selected) || null;
+  const sel = (selGfx && items.find((i) => i.id === selGfx.blockId)) || (selShot && items.find((i) => i.id === selShot.blockId)) || items.find((i) => i.id === selected) || items.find((i) => i.type === "clip") || items[0];
   const pending = items.filter((i) => i.type === "vo" && (!i.audio || i.stale));
   const pendingChars = pending.reduce((s, i) => s + (i.text || "").length, 0);
   const ready = !!(cfg.elevenKey && cfg.elevenVoiceId);
@@ -322,6 +323,38 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
     </div>
   );
 
+  // one footage or photo shot, with its vertical-footage switch
+  const shotCard = (x) => (
+              <div key={x.id} style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border }} className="rounded-xl border px-3.5 py-3 flex flex-col gap-1.5" data-testid={`shot-${x.id}`}>
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span style={{ color: TONE.vis.text, fontVariantNumeric: "tabular-nums" }} className="text-xs font-bold">{x.whole ? `${clock(x.at)}–${clock(x.at + x.seconds)} · whole block` : `${clock(x.at)}–${clock(x.at + x.seconds)}`}</span>
+                  <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">{x.show}</span>
+                </div>
+                {x.covers && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">Over: "{x.covers}"</span>}
+                <div className="flex flex-wrap items-center gap-1.5" data-testid={`shot-vertical-${x.id}`}>
+                  {!verticalFor(x.id) ? (
+                    <button type="button" onClick={() => setVertical(x.id, "pillar")} style={{ borderColor: TONE.vis.text, color: TONE.vis.text }}
+                      className="rounded-lg border px-2.5 py-1 text-xs font-semibold" data-testid={`shot-vertical-${x.id}-go`}>Regenerate for vertical footage</button>
+                  ) : (
+                    <>
+                      <span style={{ color: COLORS.textMuted }} className="text-xs">Vertical footage:</span>
+                      {[["pillar", "Pillar"], ["strip", "With strip"]].map(([k, l]) => (
+                        <button type="button" key={k} onClick={() => setVertical(x.id, k)}
+                          style={{ backgroundColor: verticalFor(x.id) === k ? TONE.vis.text : "transparent", color: verticalFor(x.id) === k ? COLORS.bg : TONE.vis.text, borderColor: TONE.vis.text }}
+                          className="rounded-lg border px-2 py-1 text-xs font-semibold" data-testid={`shot-vertical-${x.id}-${k}`}>{l}</button>
+                      ))}
+                      <button type="button" onClick={() => setVertical(x.id, "")} style={{ color: COLORS.textMuted }} className="px-1.5 py-1 text-xs font-semibold" data-testid={`shot-vertical-${x.id}-undo`}>Back to normal</button>
+                    </>
+                  )}
+                </div>
+                {verticalFor(x.id) && <MotionCard g={verticalGraphic(x, verticalFor(x.id), story)} lockStyle saved={null} />}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {x.from && <span style={{ backgroundColor: TONE.clip.soft, color: TONE.clip.text }} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold">From the source · {x.from.replace(/^source\s*/i, "")}</span>}
+                  {(x.searches || []).map((f) => <a key={f.where + f.q} href={searchUrl(f)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: TONE.vis.soft, color: TONE.vis.text }} className="rounded-lg px-2.5 py-1.5 text-xs hover:brightness-125"><span className="font-bold">{WHERE_LABEL[f.where]}:</span> {f.q}</a>)}
+                  {(x.links || []).map((l) => <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" style={{ borderColor: TONE.vis.text, color: TONE.vis.text }} className="rounded-lg border px-2.5 py-1.5 text-xs hover:brightness-125">↗ {l.label}</a>)}
+                </div>
+              </div>
+  );
   const voBody = (it) => {
     const busy = !!busyIds[it.id];
     return (
@@ -378,35 +411,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
           <div className="flex flex-col gap-2" data-testid={`vo-screen-${it.id}`}>
             <Label color={TONE.vis.text}>On screen, line by line</Label>
             {[...(it.shots || []).map((x) => ({ ...x, isShot: true })), ...(it.graphics || [])].sort((x, y) => x.at - y.at).map((x) => x.isShot ? (
-              <div key={x.id} style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border }} className="rounded-xl border px-3.5 py-3 flex flex-col gap-1.5" data-testid={`shot-${x.id}`}>
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <span style={{ color: TONE.vis.text, fontVariantNumeric: "tabular-nums" }} className="text-xs font-bold">{x.whole ? `${clock(x.at)}–${clock(x.at + x.seconds)} · whole block` : `${clock(x.at)}–${clock(x.at + x.seconds)}`}</span>
-                  <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">{x.show}</span>
-                </div>
-                {x.covers && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">Over: "{x.covers}"</span>}
-                <div className="flex flex-wrap items-center gap-1.5" data-testid={`shot-vertical-${x.id}`}>
-                  {!verticalFor(x.id) ? (
-                    <button type="button" onClick={() => setVertical(x.id, "pillar")} style={{ borderColor: TONE.vis.text, color: TONE.vis.text }}
-                      className="rounded-lg border px-2.5 py-1 text-xs font-semibold" data-testid={`shot-vertical-${x.id}-go`}>Regenerate for vertical footage</button>
-                  ) : (
-                    <>
-                      <span style={{ color: COLORS.textMuted }} className="text-xs">Vertical footage:</span>
-                      {[["pillar", "Pillar"], ["strip", "With strip"]].map(([k, l]) => (
-                        <button type="button" key={k} onClick={() => setVertical(x.id, k)}
-                          style={{ backgroundColor: verticalFor(x.id) === k ? TONE.vis.text : "transparent", color: verticalFor(x.id) === k ? COLORS.bg : TONE.vis.text, borderColor: TONE.vis.text }}
-                          className="rounded-lg border px-2 py-1 text-xs font-semibold" data-testid={`shot-vertical-${x.id}-${k}`}>{l}</button>
-                      ))}
-                      <button type="button" onClick={() => setVertical(x.id, "")} style={{ color: COLORS.textMuted }} className="px-1.5 py-1 text-xs font-semibold" data-testid={`shot-vertical-${x.id}-undo`}>Back to normal</button>
-                    </>
-                  )}
-                </div>
-                {verticalFor(x.id) && <MotionCard g={verticalGraphic(x, verticalFor(x.id), story)} lockStyle saved={null} />}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {x.from && <span style={{ backgroundColor: TONE.clip.soft, color: TONE.clip.text }} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold">From the source · {x.from.replace(/^source\s*/i, "")}</span>}
-                  {(x.searches || []).map((f) => <a key={f.where + f.q} href={searchUrl(f)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: TONE.vis.soft, color: TONE.vis.text }} className="rounded-lg px-2.5 py-1.5 text-xs hover:brightness-125"><span className="font-bold">{WHERE_LABEL[f.where]}:</span> {f.q}</a>)}
-                  {(x.links || []).map((l) => <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" style={{ borderColor: TONE.vis.text, color: TONE.vis.text }} className="rounded-lg border px-2.5 py-1.5 text-xs hover:brightness-125">↗ {l.label}</a>)}
-                </div>
-              </div>
+              shotCard(x)
             ) : gfxWithVertical(x, x.id))}
           </div>
         )}
@@ -476,7 +481,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
         ))}
         <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, border: `1px dashed ${TONE.vo.solid}` }} />Voice-over with no audio yet (length estimated)</span>
       </div>
-      <Tracks plan={plan} selectedId={selGfx ? selGfx.id : sel && sel.id} onSelect={setSelected} />
+      <Tracks plan={plan} selectedId={selGfx ? selGfx.id : selShot ? selShot.id : sel && sel.id} onSelect={setSelected} />
       {selGfx && (
         <div style={{ ...box, borderColor: GFX.solid }} className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-3" data-testid="tl-selected-gfx">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -486,7 +491,16 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
           {gfxWithVertical(selGfx, selGfx.id)}
         </div>
       )}
-      {sel && !selGfx && (
+      {selShot && (
+        <div style={{ ...box, borderColor: TONE.vis.solid }} className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-3" data-testid="tl-selected-shot">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Chip kind="vis">Footage & photos</Chip>
+            <span style={{ color: COLORS.textMuted }} className="text-[13px]">Over {nameOf(sel)} · {clock(selShot.at)} to {clock(selShot.at + selShot.seconds)}</span>
+          </div>
+          {shotCard(selShot)}
+        </div>
+      )}
+      {sel && !selGfx && !selShot && (
         <div className="flex flex-wrap gap-4" data-testid="tl-selected">
           <div style={{ ...box, borderColor: TONE[sel.type].solid, flex: "999 1 440px" }} className="min-w-0 rounded-2xl border p-4 sm:p-5 flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -562,7 +576,7 @@ function Tracks({ plan, selectedId, onSelect }) {
   for (let s = 0; s <= total; s += minor) ticks.push({ s, major: s % major === 0 });
 
   const selItem = items.find((i) => i.id === selectedId);
-  const selG = plan.graphics.find((g) => g.id === selectedId);
+  const selG = plan.graphics.find((g) => g.id === selectedId) || plan.shots.find((sh) => sh.id === selectedId);
   const band = selG ? { at: selG.at, seconds: selG.seconds } : selItem ? { at: selItem.at, seconds: selItem.seconds } : null;
 
   const block = ({ key, at, seconds, id, title, short, sub, style, testid }) => {
@@ -590,7 +604,7 @@ function Tracks({ plan, selectedId, onSelect }) {
     ...(plan.graphics.length ? [["V3", "Animations", plan.graphics.map((g) => block({ key: g.id, id: g.id, at: g.at, seconds: g.seconds,
       title: gfxName(g), short: ({ map: "Map", number: "Number", bars: "Chart", timeline: "Timeline", card: "Fact", scene: "Anim.", custom: "Custom" })[g.kind] || "Anim.", sub: len(g.seconds),
       style: { backgroundColor: GFX.solid, color: GFX.ink }, testid: `tl-gfx-${g.id}` }))]] : []),
-    ["V2", "Footage & photos", plan.shots.map((sh) => block({ key: sh.id, id: sh.blockId, at: sh.at, seconds: sh.seconds,
+    ["V2", "Footage & photos", plan.shots.map((sh) => block({ key: sh.id, id: sh.id, at: sh.at, seconds: sh.seconds,
       title: sh.show, short: sh.from ? "Source" : "Photo", sub: sh.from ? `From the source · ${sh.from.replace(/^source\s*/i, "")}` : (sh.searches && sh.searches[0]) ? `Find: ${sh.searches[0].q}` : "",
       style: { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px solid ${TONE.vis.border}` }, testid: `tl-vis-${sh.id}` }))],
     ["V1", "Source video", items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
