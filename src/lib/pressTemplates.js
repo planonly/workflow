@@ -92,6 +92,45 @@ return { seconds: ${g.seconds || 6}, draw(ctx, t) {
   } else if (F.name) pr.lowerThird(ctx, t, { name: F.name, role: F.role, noRow: true, at: 0.7 });
   kit.finish(ctx, t, {});
 } };`;
+    // VERTICAL FOOTAGE. pillar: the clip in a tall 9:16 window on the right (an orange copy knocked out of line behind it),
+    // the story set in type on the left. verticalStrip: the window at full height, our strip shortened beside it, a fact card above.
+    case "pillar":
+      return `${F({ place: clean(g.place, 40), detail: clean(g.detail, 40), kicker: clean(g.kicker, 40), headline: String(g.headline == null ? "" : g.headline).trim().slice(0, 110), line: clean(g.line, 160), name: clean(g.name, 60), role: clean(g.role, 80), source: clean(g.source, 50) })}return { seconds: ${secondsFor(g, 6, 30)}, draw(ctx, t) {
+  pr.frame(ctx, t, { slug: "VIDEO", code: F.desk });
+  const X = 1262, Y = 150, Wd = 478, Ht = 850, o = pr.p(t, 0.25, 0.6);
+  ctx.save(); ctx.fillStyle = C.signal; ctx.fillRect(X + 18 * o, Y + 18 * o, Wd, Ht * pr.p(t, 0.05, 0.6)); ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.rect(X, Y, Wd, Ht * pr.p(t, 0.05, 0.6)); ctx.clip(); pr.window(ctx, t, X, Y, Wd, Ht, {}); ctx.restore();
+  ctx.fillStyle = "rgba(245,243,238,0.16)"; ctx.fillRect(1190, Y, 2, Ht * pr.p(t, 0.3, 0.8));
+  if (F.place) pr.locator(ctx, t, { place: F.place, detail: F.detail, at: 0.2 });
+  let y = 330;
+  if (F.kicker) { pr.kicker(ctx, F.kicker, 96, y, { t, at: 0.4 }); y += 120; }
+  const h = F.headline ? pr.headline(ctx, t, F.headline, { x: 96, y, size: F.headline.length > 60 ? 84 : 104, maxWidth: 1020, maxLines: 4, at: 0.5 }) : { bottom: y - 60 };
+  let by = h.bottom + 70;
+  if (F.line) { pr.line(ctx, t, F.line, 96, by, { at: 0.9, maxWidth: 980, size: 36 }); by += 120; }
+  if (F.name) pr.lowerThird(ctx, t, { name: F.name, role: F.role, noRow: true, x: 96, at: 1.0 });
+  kit.finish(ctx, t, { source: F.source || undefined });
+} };`;
+    case "verticalStrip": {
+      const n = String(g.number || "").trim();
+      return `${F({ headline: clean(g.headline, 70), second: clean(g.second, 90), topic: clean(g.topic, 20) || "Politics", place: clean(g.place, 40), detail: clean(g.detail, 40), kicker: clean(g.kicker, 40), number: clean(n, 14), quote: clean(g.quote, 160), name: clean(g.name, 60), breaking: !!g.breaking, loop: g.noLoop ? "" : "cycle", words: cycleWords(g, g.breaking ? "Just In" : ""), flip: [g.date ? clean(g.date, 20) : today()] })}return { seconds: ${secondsFor(g, 6, 30)}, draw(ctx, t) {
+  pr.frame(ctx, t, { slug: "VIDEO", code: F.desk });
+  const X = 1343, Y = 130, Wd = 481, Ht = 856, o = pr.p(t, 0.25, 0.6), r = pr.p(t, 0.05, 0.6);
+  ctx.save(); ctx.fillStyle = C.signal; ctx.fillRect(X - 18 * o, Y + 18 * o, Wd, Ht * r); ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.rect(X, Y, Wd, Ht * r); ctx.clip(); pr.window(ctx, t, X, Y, Wd, Ht, {}); ctx.restore();
+  if (F.place) pr.locator(ctx, t, { place: F.place, detail: F.detail, at: 0.2 });
+  if (F.number || F.quote) {
+    pr.card(ctx, t, 96, 250, 1100, F.number || F.quote.length > 90 ? 420 : 330, { at: 0.35 });
+    if (F.kicker) pr.kicker(ctx, F.kicker, 150, 340, { t, at: 0.6, color: C.ink });
+    if (F.number) pr.hero(ctx, t, F.number, 150, 580, { size: F.number.length > 7 ? 150 : 210, color: C.ink, at: 0.7 });
+    else { const q = pr.rich(ctx, t, "\u201C" + F.quote + "\u201D", { x: 150, y: 430, size: F.quote.length > 90 ? 44 : 56, maxWidth: 1000, color: C.ink, at: 0.7, lineHeight: 1.12 }); if (F.name) pr.kicker(ctx, F.name, 150, Math.min(q.bottom + 60, 640), { t, at: 1.0, color: C.stamp, size: 22 }); }
+  } else if (F.kicker) {
+    pr.kicker(ctx, F.kicker, 96, 330, { t, at: 0.4 });
+    pr.headline(ctx, t, F.second || F.place || F.topic, { x: 96, y: 460, size: 96, maxWidth: 1100, maxLines: 3, at: 0.5 });
+  }
+  pr.strip(ctx, t, { headline: F.headline, second: F.second || undefined, topic: F.topic, breaking: F.breaking, loop: F.loop, words: F.words, flip: F.flip, right: 1270, at: 0.3 });
+  kit.finish(ctx, t, {});
+} };`;
+    }
     case "quoteCard":
       return `${F({ quote: marked(g.quote, g.highlights), name: clean(g.name, 60), role: clean(g.role, 80), source: clean(g.source || g.said, 80) })}return { seconds: ${secondsFor(g, 7, 16)}, draw(ctx, t) {
   pr.frame(ctx, t, { slug: "QUOTE", code: F.desk });

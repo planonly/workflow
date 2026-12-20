@@ -1856,8 +1856,8 @@ function vagueValues(g) {
   return [...new Set(out)];
 }
 
-const PKG_TYPES = new Set(["strip", "lowerThird", "twoGuests", "locator", "quoteCard", "articleCard", "socialCard"]);
-function checkVisuals(parsed, targets, blocks = [], fmt = "explainer") {
+const PKG_TYPES = new Set(["strip", "lowerThird", "twoGuests", "locator", "quoteCard", "articleCard", "socialCard", "pillar", "verticalStrip"]);
+function checkVisuals(parsed, targets, blocks = [], fmt = "explainer", vertical = false) {
   const byId = {};
   ((parsed && parsed.blocks) || []).forEach((b) => { if (b && b.id) byId[b.id] = b; });
   // sentences with nothing on screen
@@ -1870,7 +1870,7 @@ function checkVisuals(parsed, targets, blocks = [], fmt = "explainer") {
   });
   const short = [], all = [];
   // long clips need half-screen scenes beside them
-  blocks.filter((b) => b.type === "clip" && fmt !== "segment").forEach((b) => {
+  blocks.filter((b) => b.type === "clip" && fmt !== "segment" && !vertical).forEach((b) => {
     const sec = Math.round(wordsIn(b.quote || "") / 2.5);
     if (sec <= 25) return;
     const need = Math.max(1, Math.round(sec / 15));
@@ -1903,7 +1903,7 @@ function checkVisuals(parsed, targets, blocks = [], fmt = "explainer") {
   if (fmt === "segment") {
     const customs = all.filter((g) => g.kind === "custom");
     if (customs.length > 2) short.push(`${customs.length} custom animations: a news segment has at most two, only where a picture can't show the point. Keep the strongest and remove the rest`);
-    all.filter((g) => g.kind === "pkg" && !PKG_TYPES.has(g.type)).forEach((g) => short.push(`unknown package graphic type "${g.type}": use strip, lowerThird, twoGuests, locator, quoteCard, articleCard or socialCard`));
+    all.filter((g) => g.kind === "pkg" && !PKG_TYPES.has(g.type)).forEach((g) => short.push(`unknown package graphic type "${g.type}": use strip, lowerThird, twoGuests, locator, quoteCard, articleCard, socialCard${vertical ? ", pillar or verticalStrip" : ""}`));
   }
   const vague = [];
   all.forEach((g) => { const v = vagueValues(g); if (v.length) vague.push({ what: g.title || g.kicker || g.kind, values: v }); });
@@ -1927,11 +1927,27 @@ export async function latestHeadlines() {
 // the strip's own story is left out of its ticker
 const sameStory = (a, b) => { const w = (x) => new Set(String(x || "").toLowerCase().match(/[a-z0-9]{4,}/g) || []); const A = w(a), B = w(b); let n = 0; A.forEach((x) => { if (B.has(x)) n += 1; }); return n >= Math.max(2, Math.min(A.size, B.size) * 0.5); };
 
+// Vertical footage: the strip becomes the vertical strip, and every source clip carries one pillar (the
+// visual director's, or one made from the story's strip and the clip's speaker when it left it out)
+export function verticalize(byId, vo) {
+  const all = Object.values(byId).flatMap((b) => (Array.isArray(b.graphics) ? b.graphics : [])).filter(Boolean);
+  all.forEach((g) => { if (g.kind === "pkg" && g.type === "strip") g.type = "verticalStrip"; });
+  const strip = all.find((g) => g.kind === "pkg" && g.type === "verticalStrip") || {};
+  const loc = all.find((g) => g.kind === "pkg" && g.type === "locator") || {};
+  (vo.blocks || []).filter((b) => b.type === "clip").forEach((b) => {
+    const e = byId[b.id] || (byId[b.id] = { graphics: [] });
+    if (!Array.isArray(e.graphics)) e.graphics = [];
+    let p = e.graphics.find((g) => g && g.kind === "pkg" && g.type === "pillar");
+    if (!p) { p = { kind: "pkg", type: "pillar", headline: strip.headline || vo.angle || "", kicker: strip.topic || "", place: strip.place || loc.place || "", detail: loc.detail || "", name: b.speaker && !/anchor|reporter|narrator|unknown/i.test(b.speaker) ? b.speaker : "" }; e.graphics.unshift(p); }
+    p.covers = b.quote || b.startsWith || p.covers || "";
+  });
+}
+
 function pkgGraphic(g, headlines) {
   if (g.type === "strip" && headlines && headlines.length) g = { ...g, ticker: headlines.filter((h) => !sameStory(h, g.headline)).slice(0, 5) };
   const code = pressTemplate(g.type, { ...g, desk: "NEWS" });
   if (!code) return null;
-  const name = { strip: "Headline strip", lowerThird: "Lower third", twoGuests: "Lower thirds · two guests", locator: "Locator", quoteCard: "Quote card", articleCard: "Article card", socialCard: "Post card" }[g.type] || "Package graphic";
+  const name = { strip: "Headline strip", pillar: "Vertical clip · pillar", verticalStrip: "Vertical clip · with strip", lowerThird: "Lower third", twoGuests: "Lower thirds · two guests", locator: "Locator", quoteCard: "Quote card", articleCard: "Article card", socialCard: "Post card" }[g.type] || "Package graphic";
   const label = g.headline || g.name || g.place || g.outlet || "";
   return { kind: "custom", pkg: g.type, overlay: PRESS_OVERLAYS.has(g.type), covers: g.covers || "", title: label ? `${name} · ${label}` : name, code, designNote: PRESS_OVERLAYS.has(g.type) ? "House template, on green: key it over the footage." : "House template.", fields: g };
 }
@@ -1981,7 +1997,13 @@ PACKAGE GRAPHICS go in "graphics" as { "kind": "pkg", "type": ..., "covers": "th
 CUSTOM ANIMATIONS: only when the story needs something explained that a picture of the person, the place or the document can't show: where places are relative to each other, the scale of a number, how a process works. Usually none; at most two in the whole segment. Each is "kind": "custom" with a brief, as described above, drawn in the house style.
 FOOTAGE AND PHOTOS still cover every sentence, with search terms: that is most of what the viewer sees.`;
 
-export async function generateVisuals({ voiceover, transcript = "", title = "", noSearch = false, apiKey, model, onStatus, signal, lean = false, free = false, fmt = "explainer" }) {
+// Generated again "for vertical footage": the source was filmed on a phone (9:16), so clips play in the vertical layouts
+export const VERTICAL_NOTE = `THE SOURCE FOOTAGE IS VERTICAL (filmed on a phone, 9:16). It never plays full screen or in a half-screen window; it plays in the house's vertical layouts, which are package graphics ({ "kind": "pkg", ... }, filled in, never designed):
+  - "pillar": EVERY SOURCE CLIP gets exactly one, on that clip's entry, covering the whole clip. { "type": "pillar", "covers": "", "place": "where it was filmed, short", "detail": "optional: the building, street or event", "kicker": "two to five words of context", "headline": "what the clip shows or what is at stake, at most 9 words, sentence case, with [square brackets] around the one to three key words", "line": "optional: one supporting line", "name": "the person speaking in the clip, if one does", "role": "their title", "source": "the outlet or account that filmed it" }
+  - "verticalStrip": wherever the headline strip would play over the vertical source footage, use this instead of "strip": the strip's fields ("headline" at most 6 words, "second", "topic", "place", "breaking") plus an optional fact card beside the clip: "kicker" and EITHER "number" (one figure from the story, exactly as stated) OR "quote" (exact words) with "name".
+  No half-screen animations beside source clips.`;
+
+export async function generateVisuals({ voiceover, transcript = "", title = "", noSearch = false, apiKey, model, onStatus, signal, lean = false, free = false, fmt = "explainer", vertical = false }) {
   // lean: no searching here; the script step already searched, and every search is a cent
   if (lean) noSearch = true;
   const blocks = (voiceover.blocks || []);
@@ -1989,7 +2011,7 @@ export async function generateVisuals({ voiceover, transcript = "", title = "", 
   const tById = Object.fromEntries(targets.map((t) => [t.id, t]));
   const script = blocks.map((b) => b.type === "vo"
     ? `[${b.id}] VOICE-OVER — ${b.label || ""} (about ${tById[b.id].seconds}s; at least ${tById[b.id].need} animation${tById[b.id].need > 1 ? "s" : ""}, and shots for every sentence)${Array.isArray(b.pictures) && b.pictures.length ? `\nTHE PICTURES THE WRITER BUILT THESE WORDS FOR (start from these; storyboard each on the words that carry it): ${b.pictures.join(" | ")}` : ""}\n${b.text}`
-    : (() => { const sec = Math.round(wordsIn(b.quote || "") / 2.5); return `[${b.id}] SOURCE CLIP — ${b.speaker || ""} (about ${sec}s${sec > 25 ? `; long: needs ${Math.max(1, Math.round(sec / 15))} half-screen animation${sec >= 23 * 2 ? "s" : ""} beside it` : ""}): "${(b.quote || b.startsWith || "").slice(0, 600)}"`; })()).join("\n\n");
+    : (() => { const sec = Math.round(wordsIn(b.quote || "") / 2.5); return `[${b.id}] SOURCE CLIP — ${b.speaker || ""} (about ${sec}s${sec > 25 && !vertical ? `; long: needs ${Math.max(1, Math.round(sec / 15))} half-screen animation${sec >= 23 * 2 ? "s" : ""} beside it` : ""}): "${(b.quote || b.startsWith || "").slice(0, 600)}"`; })()).join("\n\n");
   const total = targets.reduce((a, t) => a + t.need, 0);
   const st = voiceover.story || {};
   const questions = [st.question, ...blocks.filter((b) => b.type === "vo" && b.open).map((b) => `${b.open} (open at the end of ${b.id})`)].filter(Boolean);
@@ -2001,14 +2023,14 @@ ${script}
 
 ${fmt === "segment" ? `HOW MANY: the package graphics where they belong (a strip, a lower third for each person in a soundbite, a locator, cards for statements, reports and posts that matter), custom animations only where something must be explained (usually none, at most two), AND footage or photos for every sentence.\n\n${SEGMENT_GRAPHICS}` : `HOW MANY: ${total} animations in all — at least the number given for each block — each one explaining something visually. AND footage or photos for every sentence, as its own layer. Every animation is a custom animation with a brief. A place goes on a map (a custom animation with "map") the first time where it is matters to the story; a place that is only a name (a company's home country, where someone works) doesn't need one.`}
 
-THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
+${vertical ? `${VERTICAL_NOTE}\n\n` : ""}THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
 ${String(transcript || "").slice(0, 60000)}`;
   // the animator decides the look: briefs say what to get across, never how it looks
   const freeNote = true ? `\n\nTHE ANIMATOR DESIGNS EVERYTHING THIS TIME: write each animation's "brief" as the idea only: what the viewer must understand by the end, the facts it shows, and which words of the narration each fact belongs to. Don't describe layout, shapes, colours, style, icons, beats or motion: the animator decides all of that. "map" is still given when geography matters.` : "";
   const messages = [{ role: "user", content: user + freeNote }];
   const status = (s) => onStatus && onStatus(s.phase === "writing" ? { ...s, field: "Designing the animations and shots…", labels: [] } : s);
   let { parsed, text } = await streamAndParse({ system: VISUALS_RULES, messages, model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 5, onStatus: status, signal, stage: "Planning animations and shots" });
-  let check = checkVisuals(parsed, targets, blocks, fmt);
+  let check = checkVisuals(parsed, targets, blocks, fmt, vertical);
   if (parsed && !check.ok) {
     // One round of corrections, naming exactly what is missing.
     const fix = [
@@ -2020,7 +2042,7 @@ ${String(transcript || "").slice(0, 60000)}`;
     ].filter(Boolean).join("\n");
     onStatus && onStatus({ phase: "writing", field: "Fixing what the check found…", labels: [] });
     const again = await streamAndParse({ system: VISUALS_RULES, messages: [...messages, { role: "assistant", content: text }, { role: "user", content: `Not enough yet:\n${fix}\n\nReturn the complete JSON again, for every block, with these fixed.` }], model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 3, onStatus: status, signal, stage: "Planning: correction round" });
-    if (again.parsed && Array.isArray(again.parsed.blocks)) { parsed = again.parsed; check = checkVisuals(parsed, targets, blocks, fmt); }
+    if (again.parsed && Array.isArray(again.parsed.blocks)) { parsed = again.parsed; check = checkVisuals(parsed, targets, blocks, fmt, vertical); }
   }
   if (!parsed || !Array.isArray(parsed.blocks)) return null;
   // Anything still bare gets a small, separate request: just shots, just for those sentences.
@@ -2333,6 +2355,7 @@ const formatNote = (fmt) => (FORMAT_TEXT[fmt] ? `\n\nTHIS VIDEO'S FORMAT (it ove
 async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSearch = false, transcript = "", title = "", task = null }) {
   const model = plan.think;
   const fmt = voFormatOf(task);
+  const vertical = !!(task && task.vertical);
   // the stages of the run, for the live progress view
   const stage = (key, state) => onStatus && onStatus({ phase: "stage", key, state });
   stage("script", "active");
@@ -2415,19 +2438,22 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     let visualsNote = "";
     try {
       stage("visuals", "active");
-      const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal, lean: plan.lean, free: plan.free, fmt });
+      const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal, lean: plan.lean, free: plan.free, fmt, vertical });
       if (vis) {
         // Custom animations: designed and checked now, a few at a time, so
         // they're ready when the package opens. One that fails keeps a note
         // and can be designed again from its card.
         // no templates: anything the planner still wrote as a ready-made kind becomes a custom brief
         // news segment: package graphics are drawn by the house templates, not designed
+        if (vertical) verticalize(vis.byId, vo);
         const hasStrip = Object.values(vis.byId).some((b) => Array.isArray(b.graphics) && b.graphics.some((g) => g && g.kind === "pkg" && g.type === "strip"));
         const headlines = hasStrip ? await latestHeadlines() : null;
         Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.map((g) => (g && g.kind === "pkg" ? pkgGraphic(g, headlines) : g)).filter(Boolean); });
         Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.map((g) => (g && g.kind !== "custom" ? toCustom(g) : g)).filter(Boolean); });
         const clipIds = new Set(vo.blocks.filter((b) => b.type === "clip").map((b) => b.id));
         Object.entries(vis.byId).forEach(([id, b]) => { if (clipIds.has(id)) (b.graphics || []).forEach((g) => { if (g && !g.pkg) g.half = true; }); });
+        // vertical footage: the pillar carries each clip; nothing half-screen beside it
+        if (vertical) Object.entries(vis.byId).forEach(([id, b]) => { if (clipIds.has(id) && Array.isArray(b.graphics)) b.graphics = b.graphics.filter((g) => g && g.pkg); });
         const customs = Object.values(vis.byId).flatMap((b) => (Array.isArray(b.graphics) ? b.graphics : [])).filter((g) => g && g.kind === "custom" && g.brief);
         // keep only storyboard beats whose words are really in the narration, in order
         customs.forEach((g) => {

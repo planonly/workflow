@@ -16,6 +16,10 @@ const TYPES = [
     { id: "sourcePlace", name: "Source + place", fields: ["place", "outlet"] },
     { id: "locator", name: "Place", fields: ["place", "detail"] },
   ] },
+  { group: "Vertical footage", items: [
+    { id: "pillar", name: "Pillar", fields: ["place", "detail", "kicker", "headline", "line", "name", "role", "source"] },
+    { id: "verticalStrip", name: "With strip", fields: ["headline", "second", "topic", "place", "breaking", "kicker", "number", "quote", "name"] },
+  ] },
   { group: "Full frame", items: [
     { id: "photo", name: "Photo stylizer", fields: ["person", "photo", "name", "role", "kicker", "full", "accent", "step"] },
     { id: "number", name: "Big number", fields: ["kicker", "number", "headline", "line", "source"] },
@@ -103,7 +107,7 @@ export default function ToolsScreen({ onClose }) {
   const { code, seconds } = useMemo(() => codeFor(type, f, desk, hold, loop), [type, f, desk, hold, loop]);
   const total = seconds + 2;
   // the moment shown when nothing is scrubbed: the built graphic (before a cycling label starts to change)
-  const restAt = loop && (type === "strip" || type === "lowerThird") ? Math.min(2.6, seconds - 0.05) : seconds - 0.05;
+  const restAt = loop && (type === "strip" || type === "lowerThird" || type === "verticalStrip") ? Math.min(2.6, seconds - 0.05) : seconds - 0.05;
 
   // a sandbox for the current graphic (rebuilt shortly after the form stops changing)
   useEffect(() => {
@@ -266,7 +270,7 @@ export default function ToolsScreen({ onClose }) {
           </div>
           {err && <span style={{ color: COLORS.danger }} className="text-xs">{err}</span>}
           <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">
-            {overlay ? "Overlays come on green for keying, or as a transparent PNG sequence (drop the folder into Premiere as an image sequence: no keying)." : "Full-frame graphics are on the house plate."} Every file is 1920×1080 at 30 fps and holds 2 seconds past the last move.
+            {overlay ? "Overlays come on green for keying, or as a transparent PNG sequence (drop the folder into Premiere as an image sequence: no keying)." : type === "pillar" || type === "verticalStrip" ? "Key your vertical clip into the green window (it's 9:16). For a headline in the pillar, put [square brackets] around the key words to set them on orange." : "Full-frame graphics are on the house plate."} Every file is 1920×1080 at 30 fps and holds 2 seconds past the last move.
           </span>
         </div>
 
@@ -278,7 +282,7 @@ export default function ToolsScreen({ onClose }) {
             <label className="flex flex-col gap-1"><span style={{ color: COLORS.textMuted }} className="text-xs font-semibold">Length (s)</span>
               <input type="number" min="3" max="30" value={hold || seconds} onChange={(e) => setHold(+e.target.value || 0)} className={inputCls} style={inputStyle} /></label>
           </div>
-          {(type === "strip" || type === "lowerThird") && (
+          {(type === "strip" || type === "lowerThird" || type === "verticalStrip") && (
             <label className="flex items-center gap-2 text-[13px]" style={{ color: COLORS.textPrimary }}><input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} /> Cycle the label while it holds</label>
           )}
           <div style={{ borderColor: COLORS.border }} className="border-t pt-2.5 flex flex-col gap-2">

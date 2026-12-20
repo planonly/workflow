@@ -763,7 +763,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         history: next, apiKey: keys.anthropic, model: keys.model, mode: keys.voMode, designFree: keys.designFree,
         signal: controller.signal, wantReactionScript: voRun ? false : wantReactionScript, noSearch,
         transcript, title: selectedTask ? selectedTask.title : "",
-        task: voRun ? { ...(taskContext || {}), verifiedPeople, adOptions: keys.adOptions } : undefined,
+        task: voRun ? { ...(taskContext || {}), verifiedPeople, adOptions: keys.adOptions, vertical: verticalRef.current } : undefined,
         onStatus: (s) => {
           lastStatusAtRef.current = Date.now();
           const nowMs = Date.now() - runStartRef.current;
@@ -929,9 +929,13 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     }
   };
 
-  const generate = () => {
+  // "for vertical footage": the same package, with the source's clips in the vertical layouts
+  // (kept for refinements of that package, cleared by a normal generate)
+  const verticalRef = useRef(false);
+  const generate = (vertical = false) => {
     if (!transcript.trim()) return;
     setLiveHistory([]);
+    verticalRef.current = !!vertical && isVoTask;
     if (isVoTask) {
       run(buildVoiceoverPrompt(transcript, { ...(taskContext || {}), verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions }), [], true);
       return;
@@ -2279,6 +2283,14 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
             {liveResult ? "Generate again" : isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : "Generate package"}
           </button>
         )}
+        {!busy && isVoTask && (
+          <button onClick={() => { setOptionsOpen(false); generate(true); }} disabled={!transcript.trim() || missingKey} data-testid="ws-generate-vertical"
+            title="Generate again with the source's clips in the vertical layouts (for phone footage)"
+            style={{ ...wsBtn, borderColor: COLORS.teal, color: COLORS.teal, fontWeight: 700, opacity: (!transcript.trim() || missingKey) ? 0.4 : 1 }}
+            className="disabled:cursor-not-allowed">
+            {liveResult ? "Again · vertical footage" : "Vertical footage"}
+          </button>
+        )}
         {onSetLayoutPref && (
           <button onClick={() => onSetLayoutPref("classic")} data-testid="layout-classic"
             style={{ ...wsBtn, background: "transparent", color: WS.muted, fontWeight: 500 }}>Classic view</button>
@@ -2863,11 +2875,18 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
 
             {optionsEl}
 
-            <button onClick={generate} disabled={busy || !transcript.trim() || missingKey}
+            <button onClick={() => generate()} disabled={busy || !transcript.trim() || missingKey}
               style={{ color: COLORS.teal, opacity: (busy || !transcript.trim() || missingKey) ? 0.4 : 1 }}
               className="cs-glass cs-glass-hover cs-spring w-full rounded-xl py-3.5 text-sm font-bold disabled:cursor-not-allowed mt-2">
               {busy ? "Working…" : isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : "Generate package"}
             </button>
+            {isVoTask && (
+              <button onClick={() => generate(true)} disabled={busy || !transcript.trim() || missingKey} data-testid="generate-vertical"
+                style={{ color: COLORS.teal, opacity: (busy || !transcript.trim() || missingKey) ? 0.4 : 1 }}
+                className="cs-glass cs-glass-hover cs-spring w-full rounded-xl py-2.5 text-xs font-bold disabled:cursor-not-allowed mt-2">
+                {liveResult ? "Generate again for vertical footage" : "Generate for vertical footage"}
+              </button>
+            )}
           </div>
 
           {taskId && taskPackages.length > 0 && (

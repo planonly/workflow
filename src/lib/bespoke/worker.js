@@ -491,7 +491,7 @@ function makePress(kit) {
     // While a strip is up, the source line moves into the label row's right end. Never with a lower third.
     strip(ctx, t, o = {}) {
       S.strip = true;
-      const L = 96, R = 1824, at = o.at || 0, br = !!o.breaking, second = o.second, barH = second ? 156 : 112, barY = 986 - barH, rowY = barY - 44;
+      const L = 96, R = o.right || 1824, at = o.at || 0, br = !!o.breaking, second = o.second, barH = second ? 156 : 112, barY = 986 - barH, rowY = barY - 44;
       const row = pr.labelRow(ctx, t, L, rowY, "THE FOUNDING PRESS", { at, loop: o.loop, words: o.words });
       // the topic tag, swept in after the wordmark
       const topic = String(br ? "BREAKING NEWS" : (o.topic || "POLITICS")).toUpperCase();
