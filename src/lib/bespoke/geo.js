@@ -208,3 +208,65 @@ async function wholeRegion(name, { loadAtlas, findFeature, mainland }) {
   }
   return null;
 }
+
+// THE HOUSE MAP (press map template): the story's country or US state whole in a 984 × 840 panel, every
+// neighbour in view, and the places as points, all in panel pixels. spec = { country, places: [{ name, place, lat, lon }] }
+const PANEL = { w: 984, h: 840 };
+const panelCache = new Map();
+export function prepareMapPanel(spec) {
+  const key = JSON.stringify(spec || {});
+  if (!panelCache.has(key)) panelCache.set(key, buildPanel(spec || {}).catch((e) => { panelCache.delete(key); throw e; }));
+  return panelCache.get(key);
+}
+async function buildPanel(spec) {
+  const { loadAtlas, findFeature, mainland } = await import("../motion.js");
+  const { locate } = await import("../geocode.js");
+  // the places first: they decide the country when none was named
+  const pts = [];
+  for (const p of (spec.places || []).slice(0, 6)) {
+    if (finite(p.lat) && finite(p.lon)) pts.push({ name: p.name, lat: +p.lat, lon: +p.lon });
+    else {
+      const r = await locate({ name: p.name, place: p.place || p.name, alt: [] }).catch(() => null);
+      if (r && finite(r.lat)) pts.push({ name: p.name, lat: +r.lat, lon: +r.lon });
+    }
+  }
+  // the focus: a US state on the US atlas, else a country; or the country holding the first place
+  let atlas = null, focus = null;
+  if (spec.country) {
+    const us = await loadAtlas("us"), hitUs = findFeature(us.features, spec.country, "us");
+    const exact = (x) => String(x || "").toLowerCase().replace(/^the /, "").trim();
+    if (hitUs && exact(hitUs.properties.name) === exact(spec.country)) { atlas = us; focus = hitUs; }
+    else { const w = await loadAtlas("world"); const hit = findFeature(w.features, spec.country, "world"); if (hit) { atlas = w; focus = hit; } }
+  }
+  if (!focus && pts.length) {
+    const w = await loadAtlas("world");
+    const hit = w.features.find((f) => w.d3.geoContains(f, [pts[0].lon, pts[0].lat]));
+    if (hit) { atlas = w; focus = hit; }
+  }
+  if (!focus) return null;
+  const d3 = atlas.d3, main = mainland(focus, d3);
+  // frame the mainland, and any place outside it
+  const frameOf = { type: "FeatureCollection", features: [main, ...pts.map((p) => ({ type: "Feature", geometry: { type: "Point", coordinates: [p.lon, p.lat] } }))] };
+  const proj = d3.geoMercator().fitExtent([[70, 60], [PANEL.w - 70, PANEL.h - 60]], frameOf);
+  const ringsOf = (geom) => {
+    const polys = geom.type === "Polygon" ? [geom.coordinates] : geom.type === "MultiPolygon" ? geom.coordinates : [];
+    return polys.flatMap((poly) => poly.map((ring) => ring.map((pt) => proj(pt)).map(([x, y]) => [Math.round(x), Math.round(y)])));
+  };
+  const inView = (r) => r.length > 2 && r.some(([x, y]) => x > -300 && x < PANEL.w + 300 && y > -300 && y < PANEL.h + 300);
+  // neighbours: from the world atlas (a US state's neighbours from the US atlas)
+  const land = atlas.features.map((f) => ({ name: f.properties.name, focus: f === focus, rings: ringsOf(f === focus ? main.geometry : f.geometry).filter(inView) })).filter((l) => l.rings.length);
+  if (atlas !== (await loadAtlas("world"))) {
+    // a US state: Canada and Mexico too, when they're in view
+    const w = await loadAtlas("world");
+    w.features.filter((f) => /canada|mexico/i.test(f.properties.name)).forEach((f) => { const rings = ringsOf(f.geometry).filter(inView); if (rings.length) land.push({ name: f.properties.name, focus: false, rings }); });
+  }
+  // the places, with their label on the side that has room (and not on top of the one above)
+  const cities = pts.map((p) => { const [x, y] = proj([p.lon, p.lat]); return { name: p.name, x: Math.round(x), y: Math.round(y) }; })
+    .filter((c) => c.x > 0 && c.x < PANEL.w && c.y > 0 && c.y < PANEL.h);
+  cities.forEach((c, i) => {
+    c.side = c.x > PANEL.w * 0.66 ? "left" : "right";
+    const clash = cities.slice(0, i).find((o) => Math.abs(o.y - c.y) < 56 && o.side === c.side && Math.abs(o.x - c.x) < 260);
+    if (clash) c.side = c.side === "left" ? "right" : "left";
+  });
+  return { w: PANEL.w, h: PANEL.h, land, cities };
+}

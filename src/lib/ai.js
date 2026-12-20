@@ -1696,7 +1696,8 @@ ${styleMenu()}
   - ONE POINT, FEW FACTS. Each animation makes one point, with at most three or four facts. A frame a viewer can read in three seconds beats a frame that holds everything. If a moment has more to say, split it into two animations, or leave the rest to the narration.
   - Even a simple fact gets a picture: a figure is a counter with what it counts drawn beside it; a quote sits with its speaker and the moment it was said; a list of people or organisations is drawn as who they are and how they connect, never as a stack of text; "established versus speculation" is what is known drawn solid and what isn't drawn as an outline or a question mark.
   - MAPS. Whenever the narration names a place (a country, state, city, coast, neighbourhood, street, station, building, site, a point at sea), show it on a map the first time it matters, as a custom animation with "map":
-      "map": { "places": [ { "name": "label on screen", "place": "search name, written the way OpenStreetMap names it, with the area (\"Bodega Bay, California\")", "lat": number or null, "lon": number or null } ], "regions": ["US states or countries the story is about, by their common English name"], "streets": true when the streets or the coastline in detail matter (a city, a station, a stretch of coast), false for a whole state or country }
+      "map": { "places": [ { "name": "label on screen", "place": "search name, written the way OpenStreetMap names it, with the area (\"Bodega Bay, California\")", "lat": number or null, "lon": number or null } ], "regions": ["US states or countries the story is about, by their common English name"], "streets": true when the streets or the coastline in detail matter (a city, a station, a stretch of coast), false for a whole state or country, "caption": { "kicker": "two to four words of context", "headline": "what the map shows, at most 10 words, sentence case, with [square brackets] around the one to three key words", "line": "an optional supporting line, or empty" }, "zones": true when the story is about areas inside the cities (a ban, a curfew, a cordon), else false }
+    In the house style (The press look) a map is always the house map: the story's country or state whole, the places as pins, the caption beside it. Fill "regions" with that country or state and "caption" in full; the brief can be short.
     The app looks up every place, draws the real coastline and borders, and lays an OpenStreetMap base under it when "streets" is true, so the designer works on true geography. Give "lat"/"lon" only when the source or your search states them (a wreck site at sea, a site with no address); otherwise leave them null and let the app look the place up. Put any distance the map should show in "facts", exactly as the source states it; the designer never measures one itself. The brief says what the map is for: where the birds are turning up along the coast, where the wreck lies relative to the shore, the route between two stations.
   - THE QUESTION MOMENT. At most ONE animation in the whole video is built around a question: the video's main question, the first time it is asked, and only when the question can be drawn as a picture of what is known so far with a gap where the answer will go. For "Where is the oil coming from?": the California coastline, the beaches where oiled birds are turning up marked with their counts, oil traced back offshore and stopping at a question mark out at sea. It never reveals or hints at the answer. If the question can't be drawn that way (it's about trust, motive, a person's judgement), it gets no question card: animate the facts around it instead. Every other question in the narration is animated by what it is about, not as a question card.
   - A post's or a headline's words must appear exactly in the script or the transcript; never write one from memory. A time, a date and a status must also come from them.
@@ -1926,6 +1927,23 @@ export async function latestHeadlines() {
 }
 // the strip's own story is left out of its ticker
 const sameStory = (a, b) => { const w = (x) => new Set(String(x || "").toLowerCase().match(/[a-z0-9]{4,}/g) || []); const A = w(a), B = w(b); let n = 0; A.forEach((x) => { if (B.has(x)) n += 1; }); return n >= Math.max(2, Math.min(A.size, B.size) * 0.5); };
+
+// A map in the house style: the press map template (story on the left, the country whole on the right, the
+// places as pins), filled from the map the visual director asked for. The geography is prepared by the app
+// (kit data "mapPanel") when the graphic is shown or rendered.
+export function houseMap(g, fmt, strip) {
+  const m = g.map || {}, cap = m.caption || {};
+  const places = (m.places || []).filter((p) => p && (p.name || p.place)).slice(0, 6);
+  const country = (m.regions || [])[0] || "";
+  if (!places.length && !country) return null;
+  const headline = String(cap.headline || (strip && strip.headline) || g.title || "").trim();
+  const fields = { kicker: cap.kicker || (strip && strip.topic) || "", headline, line: cap.line || "", source: g.source || "", zones: !!m.zones, desk: fmt === "segment" ? "NEWS" : fmt === "clipAnalysis" ? "HILL" : "EXPLAINER", covers: g.covers || "" };
+  const code = pressTemplate("mapPanel", fields);
+  if (!code) return null;
+  return { kind: "custom", pkg: "mapPanel", overlay: false, styleLocked: true, style: "press", covers: g.covers || "", cues: g.cues, title: `Map · ${country || places.map((p) => p.name).join(", ")}`, code, fields,
+    mapPanel: { country, places: places.map((p) => ({ name: p.name || p.place, place: p.place || p.name, lat: p.lat, lon: p.lon })) },
+    designNote: "House map template: the country whole, the places as pins." };
+}
 
 function pkgGraphic(g, headlines) {
   if (g.type === "strip" && headlines && headlines.length) g = { ...g, ticker: headlines.filter((h) => !sameStory(h, g.headline)).slice(0, 5) };
@@ -2477,6 +2495,13 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
           if (locked) g.styleLocked = true;
           g.beats = (Array.isArray(g.beats) ? g.beats : []).filter((b) => { if (!b || !b.at) return false; const i = cov.indexOf(nw(b.at), from); if (i < 0) return false; from = i; return true; }).slice(0, 6);
         });
+        // in the house style a map is never designed freehand: it becomes the house map template
+        const stripOf = Object.values(vis.byId).flatMap((b) => (Array.isArray(b.graphics) ? b.graphics : [])).find((g) => g && g.pkg === "strip");
+        Object.values(vis.byId).forEach((b) => {
+          if (!Array.isArray(b.graphics)) return;
+          b.graphics = b.graphics.map((g) => (g && g.kind === "custom" && g.map && g.style === "press" && !g.half ? houseMap(g, fmt, stripOf && stripOf.fields) || g : g));
+        });
+        customs.splice(0, customs.length, ...Object.values(vis.byId).flatMap((b) => (Array.isArray(b.graphics) ? b.graphics : [])).filter((g) => g && g.kind === "custom" && g.brief && !g.pkg));
         customs.forEach((g) => { g._dur = Math.max(5, Math.min(20, Math.round(wordsIn(g.covers) / 2.5) || 8)); });
         const desk = fmt === "segment" ? "NEWS" : fmt === "clipAnalysis" ? "HILL" : "EXPLAINER";
         customs.forEach((g) => { g.desk = desk; });

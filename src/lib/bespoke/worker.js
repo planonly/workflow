@@ -93,16 +93,22 @@ function makePress(kit) {
     mono: (weight = 500, size = 20) => `${weight} ${size}px ${MONO}`,
     // progress 0..1 of a wipe that starts at a and lasts d (the house curve)
     p: (t, a, d = WIPE) => pressEase(step(t, a, d)),
+    // playful: an ease that overshoots a touch and settles (for things that land)
+    pop: (t, a, d = 0.55) => overshoot(step(t, a, d), 1.7),
+    // hold loops: a smooth 0..1..0 swing after from, every period seconds (0 before)
+    breathe: (t, from, period = 4) => (t < from ? 0 : 0.5 - 0.5 * Math.cos(((t - from) / period) * Math.PI * 2)),
 
     // The plate: near-black with the 96px grid at 3% white. Call FIRST every frame.
     // o.slug: the job slug's topic ("CONGRESS", "DATA", "PROFILE", "QUOTE"); o.sample: true if the numbers are illustrative
     frame(ctx, t, o = {}) {
       S.used = true; S.overlay = false; S.strip = false; S.slug = o.slug || S.slug || "NEWS"; S.sample = !!o.sample; S.code = o.code || S.code; S.date = o.date || S.date;
       ctx.save(); ctx.fillStyle = P.plate; ctx.fillRect(0, 0, W, H);
+      // the grid drifts slowly up and to the left, on a seamless loop (one cell every 8 seconds); o.still stops it
+      const drift = o.still ? 0 : ((t || 0) * 12) % 96;
       ctx.strokeStyle = "rgba(255,255,255,0.03)"; ctx.lineWidth = 1; ctx.beginPath();
-      for (let x = 96; x < W; x += 96) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); }
-      for (let y = 54; y < H; y += 96) { ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); }
-      ctx.stroke(); ctx.restore();
+      for (let x = 96 - drift; x < W + 96; x += 96) { ctx.moveTo(Math.round(x) + 0.5, 0); ctx.lineTo(Math.round(x) + 0.5, H); }
+      for (let y = 54 - drift; y < H + 96; y += 96) { ctx.moveTo(0, Math.round(y) + 0.5); ctx.lineTo(W, Math.round(y) + 0.5); }
+      ctx.stroke(); ctx.restore(); S.t = t || 0;
     },
 
     // 01 THE CORNER BITE: a rectangle with the logo's notch cut from its bottom-left corner
@@ -377,7 +383,9 @@ function makePress(kit) {
       ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; const dw = detail ? ctx.measureText(detail).width + 40 : 0; ctx.restore();
       pr.sweep(ctx, t, x, y, pw + 70, 56, at, () => pr.bite(ctx, x, y, pw + 70, 56, P.ink, 12));
       const sq = popIn(step(t, at + 0.3, 0.4));
-      if (sq > 0) { ctx.save(); ctx.translate(x + 32, y + 28); ctx.scale(sq, sq); ctx.fillStyle = P.signal; ctx.fillRect(-10, -10, 20, 20); ctx.restore(); }
+      // while it holds, the square beats like an on-air light
+      const beat = t > at + 1.2 ? 1 + 0.22 * Math.max(0, Math.sin((((t - at - 1.2) % 2) / 2) * Math.PI * 2)) : 1;
+      if (sq > 0) { ctx.save(); ctx.translate(x + 32, y + 28); ctx.scale(sq * beat, sq * beat); ctx.fillStyle = P.signal; ctx.fillRect(-10, -10, 20, 20); ctx.restore(); }
       pr.rise(ctx, t, place, x + 56, y + 40, pr.sans(800, 30), P.paper, at + 0.25, { clip: [x, y, pw + 70, 56], tracking: "2px" });
       if (detail) {
         pr.sweep(ctx, t, x + pw + 70, y, dw, 56, at + 0.4, () => { ctx.fillStyle = P.paper; ctx.fillRect(x + pw + 70, y, dw, 56); });
@@ -540,13 +548,15 @@ function makePress(kit) {
       }
       ctx.stroke();
       // logo row
-      pr.mark(ctx, 96, 64, 44);
+      // the F re-stamps every 7 seconds while the graphic holds
+      { const k = pr.restamp(S.t || 0, 2.2, 7); ctx.save(); ctx.translate(118, 86); ctx.scale(k, k); pr.mark(ctx, -22, -22, 44); ctx.restore(); }
       ctx.font = pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "3px"; ctx.fillStyle = P.paper; ctx.textBaseline = "middle"; ctx.fillText("THE FOUNDING PRESS", 154, 87);
       // slug and registration target
       const date = (S.date || new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })).toUpperCase();
       const doy = Math.floor((Date.now() - Date.UTC(new Date().getUTCFullYear(), 0, 0)) / 864e5), slug = `${S.code ? (/\d/.test(S.code) ? S.code : `${S.code}-${String(doy).padStart(3, "0")}`) : `FP-${String(doy).padStart(3, "0")}`} · ${String(S.slug).toUpperCase()} · ${date}`;
       ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; ctx.fillStyle = P.label; ctx.textAlign = "right"; ctx.fillText(slug, 1784, 87);
-      ctx.strokeStyle = P.label; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(1810, 87, 9, 0, Math.PI * 2); ctx.moveTo(1796, 87); ctx.lineTo(1824, 87); ctx.moveTo(1810, 73); ctx.lineTo(1810, 101); ctx.stroke();
+      // the registration target turns slowly
+      { const a = (S.t || 0) * 0.6; ctx.save(); ctx.translate(1810, 87); ctx.rotate(a); ctx.strokeStyle = P.label; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2); ctx.moveTo(-14, 0); ctx.lineTo(14, 0); ctx.moveTo(0, -14); ctx.lineTo(0, 14); ctx.stroke(); ctx.restore(); }
       // the right edge
       ctx.fillStyle = P.signal; ctx.fillRect(W - 10, 0, 10, H);
       // source and sample marker

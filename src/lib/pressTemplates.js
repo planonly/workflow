@@ -73,7 +73,7 @@ export function pressTemplate(type, g = {}) {
   if (F.kicker) pr.kicker(ctx, F.kicker, 96, 250, { t, at: 0.05 });
   const sz = F.number.length > 7 ? 240 : 320;
   pr.hero(ctx, t, F.number, 96, 250 + sz * 0.95, { size: sz, at: 0.2, count: F.count || undefined });
-  const h = F.headline ? pr.headline(ctx, t, F.headline, { x: 96, y: 250 + sz * 0.95 + 120, size: 64, maxWidth: 1500, at: 0.8, maxLines: 2 }) : null;
+  const h = F.headline ? pr.headline(ctx, t, F.headline, { x: 96, y: 250 + sz * 0.95 + 175, size: 64, maxWidth: 1500, at: 0.8, maxLines: 2 }) : null;
   if (F.line) pr.line(ctx, t, F.line, 96, (h ? h.bottom : 250 + sz) + 70, { at: 1.1, maxWidth: 1400, size: 32 });
   kit.finish(ctx, t, { source: F.source || undefined });
 } };`;
@@ -97,9 +97,10 @@ return { seconds: ${g.seconds || 6}, draw(ctx, t) {
     case "pillar":
       return `${F({ place: clean(g.place, 40), detail: clean(g.detail, 40), kicker: clean(g.kicker, 40), headline: String(g.headline == null ? "" : g.headline).trim().slice(0, 110), line: clean(g.line, 160), name: clean(g.name, 60), role: clean(g.role, 80), source: clean(g.source, 50) })}return { seconds: ${secondsFor(g, 6, 30)}, draw(ctx, t) {
   pr.frame(ctx, t, { slug: "VIDEO", code: F.desk });
-  const X = 1262, Y = 150, Wd = 478, Ht = 850, o = pr.p(t, 0.25, 0.6);
-  ctx.save(); ctx.fillStyle = C.signal; ctx.fillRect(X + 18 * o, Y + 18 * o, Wd, Ht * pr.p(t, 0.05, 0.6)); ctx.restore();
-  ctx.save(); ctx.beginPath(); ctx.rect(X, Y, Wd, Ht * pr.p(t, 0.05, 0.6)); ctx.clip(); pr.window(ctx, t, X, Y, Wd, Ht, {}); ctx.restore();
+  // the window drops in and lands; the orange copy knocks out of line with a bounce, then drifts in and out while it holds
+  const X = 1262, Y = 150, Wd = 478, Ht = 850, r = pr.p(t, 0.05, 0.6), o = pr.pop(t, 0.3, 0.6) * (18 + 7 * pr.breathe(t, 1.5, 4));
+  ctx.save(); ctx.fillStyle = C.signal; ctx.fillRect(X + o, Y + o, Wd, Ht * r); ctx.restore();
+  ctx.save(); ctx.beginPath(); ctx.rect(X, Y, Wd, Ht * r); ctx.clip(); pr.window(ctx, t, X, Y, Wd, Ht, {}); ctx.restore();
   ctx.fillStyle = "rgba(245,243,238,0.16)"; ctx.fillRect(1190, Y, 2, Ht * pr.p(t, 0.3, 0.8));
   if (F.place) pr.locator(ctx, t, { place: F.place, detail: F.detail, at: 0.2 });
   let y = 330;
@@ -114,8 +115,8 @@ return { seconds: ${g.seconds || 6}, draw(ctx, t) {
       const n = String(g.number || "").trim();
       return `${F({ headline: clean(g.headline, 70), second: clean(g.second, 90), topic: clean(g.topic, 20) || "Politics", place: clean(g.place, 40), detail: clean(g.detail, 40), kicker: clean(g.kicker, 40), number: clean(n, 14), quote: clean(g.quote, 160), name: clean(g.name, 60), line: clean(g.line, 160), breaking: !!g.breaking, loop: g.noLoop ? "" : "cycle", words: cycleWords(g, g.breaking ? "Just In" : ""), flip: [g.date ? clean(g.date, 20) : today()] })}return { seconds: ${secondsFor(g, 6, 30)}, draw(ctx, t) {
   pr.frame(ctx, t, { slug: "VIDEO", code: F.desk });
-  const X = 1343, Y = 130, Wd = 481, Ht = 856, o = pr.p(t, 0.25, 0.6), r = pr.p(t, 0.05, 0.6);
-  ctx.save(); ctx.fillStyle = C.signal; ctx.fillRect(X - 18 * o, Y + 18 * o, Wd, Ht * r); ctx.restore();
+  const X = 1343, Y = 130, Wd = 481, Ht = 856, r = pr.p(t, 0.05, 0.6), o = pr.pop(t, 0.3, 0.6) * (18 + 7 * pr.breathe(t, 1.5, 4));
+  ctx.save(); ctx.fillStyle = C.signal; ctx.fillRect(X - o, Y + o, Wd, Ht * r); ctx.restore();
   ctx.save(); ctx.beginPath(); ctx.rect(X, Y, Wd, Ht * r); ctx.clip(); pr.window(ctx, t, X, Y, Wd, Ht, {}); ctx.restore();
   if (F.place) pr.locator(ctx, t, { place: F.place, detail: F.detail, at: 0.2 });
   if (F.number || F.quote) {
@@ -157,9 +158,11 @@ return { seconds: ${secondsFor(g, 7, 20)}, draw(ctx, t) {
   pr.dots(ctx, t, FOCUS, PX, PY, { step: 11, at: 0.15, dur: 0.9, color: C.signal, bite: false });
   // cities: an ink pin with a paper ring, a mono label on an ink tag; zones: a dashed paper ring
   (M.cities || []).forEach((c, i) => {
-    const at = 1.0 + i * 0.25, k = pr.p(t, at, 0.35); if (k <= 0) return;
+    const at = 1.0 + i * 0.25, k = pr.pop(t, at, 0.45); if (k <= 0) return;
     const x = PX + c.x, y = PY + c.y;
-    if (F.zones) { ctx.save(); ctx.setLineDash([6, 6]); ctx.lineWidth = 3; ctx.strokeStyle = C.paper; ctx.beginPath(); ctx.arc(x, y, 46 * k, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
+    // while it holds: each pin sends out a ping, and a zone's dashed ring turns slowly
+    if (t > at + 0.8) { const ph = ((t - at - 0.8 + i * 0.6) % 2.4) / 2.4; ctx.save(); ctx.globalAlpha = (1 - ph) * 0.7; ctx.strokeStyle = C.paper; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 14 + ph * 46, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
+    if (F.zones) { ctx.save(); ctx.setLineDash([6, 6]); ctx.lineDashOffset = -t * 10; ctx.lineWidth = 3; ctx.strokeStyle = C.paper; ctx.beginPath(); ctx.arc(x, y, 46 * Math.min(k, 1.15), 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
     ctx.fillStyle = C.paper; ctx.beginPath(); ctx.arc(x, y, 13 * k, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(x, y, 8 * k, 0, Math.PI * 2); ctx.fill();
     const left = c.side === "left", lx = left ? x - (F.zones ? 62 : 26) : x + (F.zones ? 62 : 26);

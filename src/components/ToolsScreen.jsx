@@ -21,6 +21,7 @@ const TYPES = [
     { id: "verticalStrip", name: "With strip", fields: ["headline", "second", "topic", "place", "breaking", "kicker", "number", "quote", "name"] },
   ] },
   { group: "Full frame", items: [
+    { id: "mapPanel", name: "Map", fields: ["country", "places", "kicker", "headline", "line", "source", "zones"] },
     { id: "photo", name: "Photo stylizer", fields: ["person", "photo", "name", "role", "kicker", "full", "accent", "step"] },
     { id: "number", name: "Big number", fields: ["kicker", "number", "headline", "line", "source"] },
     { id: "quoteCard", name: "Quote card", fields: ["quote", "highlights", "name", "role", "source"] },
@@ -44,6 +45,9 @@ const FIELD = {
   note: { label: "Why it matters (optional)" }, handle: { label: "Handle", ph: "@SenatorCantwell" }, platform: { label: "Platform", ph: "X" },
   text: { label: "Post text", area: true }, highlight: { label: "Words to highlight" },
   ticker: { label: "Ticker headlines, one per line", area: true },
+  country: { label: "Country or US state (shown whole)", ph: "France" },
+  places: { label: "Places to pin, one per line", ph: "Lyon\nMarseille", area: true },
+  zones: { label: "Ring the places (an area inside each: a ban, a curfew)", check: true },
   breaking: { label: "Breaking (orange bar, Just In)", check: true }, full: { label: "Full-frame photo", check: true },
   accent: { label: "Orange accent band", check: true }, step: { label: "Dot size", range: [6, 18] },
 };
@@ -114,7 +118,7 @@ export default function ToolsScreen({ onClose }) {
     if (!code) return undefined;
     let live = true; setReady(false);
     const timer = setTimeout(() => {
-      import("../lib/bespoke/sandbox").then(({ createRunner }) => createRunner(code, type === "photo" ? { photo } : {})).then(async (r) => {
+      Promise.all([import("../lib/bespoke/sandbox"), dataFor()]).then(([{ createRunner }, data]) => createRunner(code, data)).then(async (r) => {
         if (!live) { r.dispose(); return; }
         if (runnerRef.current) runnerRef.current.dispose();
         runnerRef.current = r; setReady(true); setErr("");
@@ -122,7 +126,7 @@ export default function ToolsScreen({ onClose }) {
       }).catch((e) => live && setErr(`This graphic doesn't draw: ${String((e && e.message) || e).split("\n")[0]}`));
     }, 350);
     return () => { live = false; clearTimeout(timer); };
-  }, [code, photo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [code, photo, type === "mapPanel" ? `${f.country || ""}|${f.places || ""}` : ""]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (runnerRef.current) runnerRef.current.dispose(); if (abortRef.current) abortRef.current.abort(); }, []);
 
   const paint = async (tt) => {
@@ -159,11 +163,23 @@ export default function ToolsScreen({ onClose }) {
     set("ticker", h.slice(0, 5).join("\n"));
   };
 
+  // what the sandbox needs besides the code: the photo, or the map's geography
+  const dataFor = async () => {
+    if (type === "photo") return { photo };
+    if (type === "mapPanel") {
+      const { prepareMapPanel } = await import("../lib/bespoke/geo");
+      const places = String(f.places || "").split("\n").map((x) => x.trim()).filter(Boolean).map((n) => ({ name: n, place: f.country ? `${n}, ${f.country}` : n }));
+      const mapPanel = await prepareMapPanel({ country: f.country || "", places }).catch(() => null);
+      if (!mapPanel) throw new Error("couldn't find that country or those places on the map");
+      return { mapPanel };
+    }
+    return {};
+  };
   const fileBase = `fp-${type}-${slugOf(f.headline || f.name || f.place || f.outlet || f.number || f.quote)}`;
   const save = (blob, name) => { const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); };
   const withRunner = async (alpha, fn) => {
     const { createRunner } = await import("../lib/bespoke/sandbox");
-    const data = type === "photo" ? { photo } : {}; if (alpha) data.__alpha = true;
+    const data = await dataFor(); if (alpha) data.__alpha = true;
     const r = await createRunner(code, data, { timeout: 15000 });
     try { return await fn(r); } finally { r.dispose(); }
   };

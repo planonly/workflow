@@ -13,6 +13,8 @@ const fileName = (g) => `custom-${(g.title || "animation").replace(/[^a-z0-9]+/g
 // and when each narrated word lands (from the voice audio once it exists)
 const mapData = (g) => {
   const cues = Array.isArray(g && g.cues) ? g.cues : [];
+  // the house map template gets its own panel of geography
+  if (g && g.mapPanel) return import("../lib/bespoke/geo").then(({ prepareMapPanel }) => prepareMapPanel(g.mapPanel)).then((mapPanel) => (mapPanel ? { mapPanel, cues } : { cues })).catch(() => ({ cues }));
   return (g && g.map ? import("../lib/bespoke/geo").then(({ prepareGeo }) => prepareGeo(g)).then((geo) => (geo ? { geo, cues } : { cues })).catch(() => ({ cues })) : Promise.resolve({ cues }));
 };
 
