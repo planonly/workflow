@@ -324,11 +324,12 @@ function makePress(kit) {
       ctx.save(); ctx.font = nameF; const nw = ctx.measureText(String(o.name || "")).width; ctx.font = roleF;
       const extra = o.place ? 60 + String(o.place).length * 15 : 0;
       const w = Math.max(620, nw + 100, ctx.measureText(String(o.role || "")).width + 80 + extra); ctx.restore();
-      if (!noRow) pr.labelRow(ctx, t, x, 846, o.tag ? String(o.tag).toUpperCase() : "THE FOUNDING PRESS", { at, mono: !!o.tag });
+      if (!noRow) pr.labelRow(ctx, t, x, 846, o.tag ? String(o.tag).toUpperCase() : "THE FOUNDING PRESS", { at, mono: !!o.tag, loop: o.loop });
       const bAt = at + (noRow ? 0 : 0.14);
       pr.sweep(ctx, t, x, 890, w, 88, bAt, () => {
         ctx.fillStyle = P.paper; ctx.fillRect(x + 10, 890, w - 10, 88); ctx.fillStyle = P.signal; ctx.fillRect(x, 890, 10, 88);
       });
+      if (o.loop === "glint") pr.glint(ctx, t, x + 10, 890, w - 10, 88, bAt + 1.4, 5);
       pr.rise(ctx, t, String(o.name || ""), x + 40, 952, nameF, P.ink, bAt + 0.22, { clip: [x, 890, w, 88], tracking: "-1px" });
       // the role bar drops out from under the name bar
       const d = smooth(step(t, bAt + 0.42, 0.5));
@@ -355,6 +356,26 @@ function makePress(kit) {
         pr.rise(ctx, t, detail, x + pw + 90, y + 36, pr.mono(500, 19), P.onPaper, at + 0.6, { clip: [x + pw + 70, y, dw, 56], tracking: "1.5px" });
       }
       return { w: pw + 70 + dw };
+    },
+
+    // LOOPS while a graphic holds: kind "glint" (a soft light passes across the panel), "stamp" (the F re-stamps),
+    // "pulse" (a live dot breathes). period seconds between, from "from" (when the build is done).
+    glint(ctx, t, x, y, w, h, from, period = 5, dark = false) {
+      if (t < from) return; const ph = ((t - from) % period) / 0.9; if (ph > 1) return;
+      const gx = x - 200 + (w + 400) * smooth(ph);
+      // on light paper a soft shade passes (a glint can't brighten white); on dark panels, light
+      ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.globalCompositeOperation = dark ? "lighter" : "multiply";
+      const c = dark ? "255,255,255" : "150,120,100", a = dark ? 0.2 : 0.35;
+      ctx.transform(1, 0, -0.35, 1, 0, 0);
+      const cx = gx + (y + h / 2) * 0.35;
+      const g = ctx.createLinearGradient(cx - 140, 0, cx + 140, 0); g.addColorStop(0, `rgba(${c},0)`); g.addColorStop(0.5, `rgba(${c},${a})`); g.addColorStop(1, `rgba(${c},0)`);
+      ctx.fillStyle = g; ctx.fillRect(cx - 160, y, 320, h); ctx.restore();
+    },
+    restamp(t, from, period = 6) { if (t < from) return 1; const ph = ((t - from) % period); return ph < 0.4 ? lerp(1.25, 1, overshoot(ph / 0.4, 2.2)) : 1; },
+    pulse(ctx, t, cx, cy, r, color, from) {
+      if (t < from) return; const ph = ((t - from) % 1.6) / 1.6;
+      ctx.save(); ctx.fillStyle = color; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 0.5 * (1 - ph); ctx.beginPath(); ctx.arc(cx, cy, r * (1 + 1.6 * smooth(ph)), 0, Math.PI * 2); ctx.fill(); ctx.restore();
     },
     // MOTION PIECES for the package
     // sweep: a panel is uncovered behind an orange slab that sweeps across it (soft start, soft stop)
@@ -386,7 +407,7 @@ function makePress(kit) {
     // the label row: the F stamps in, then the wordmark (or a tag) panel is swept in beside it
     labelRow(ctx, t, x, y, label, o = {}) {
       const at = o.at || 0, s = step(t, at, 0.4);
-      if (s > 0) { const k = lerp(1.45, 1, overshoot(s, 2.2)); ctx.save(); ctx.translate(x + 22, y + 22); ctx.scale(k, k); pr.mark(ctx, -22, -22, 44); ctx.restore(); }
+      if (s > 0) { const k = lerp(1.45, 1, overshoot(s, 2.2)) * (o.loop === "stamp" ? pr.restamp(t, at + 1.6) : 1); ctx.save(); ctx.translate(x + 22, y + 22); ctx.scale(k, k); pr.mark(ctx, -22, -22, 44); ctx.restore(); }
       ctx.save(); ctx.font = o.mono ? pr.mono(700, 19) : pr.sans(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = o.mono ? "2px" : "3px";
       const lw = ctx.measureText(label).width + 36; ctx.restore();
       pr.sweep(ctx, t, x + 44, y, lw, 44, at + 0.12, () => { ctx.fillStyle = P.ink; ctx.fillRect(x + 44, y, lw, 44); }, { dur: 0.45 });
@@ -417,12 +438,13 @@ function makePress(kit) {
     strip(ctx, t, o = {}) {
       S.strip = true;
       const L = 96, R = 1824, at = o.at || 0, br = !!o.breaking, second = o.second, barH = second ? 156 : 112, barY = 986 - barH, rowY = barY - 44;
-      const row = pr.labelRow(ctx, t, L, rowY, "THE FOUNDING PRESS", { at });
+      const row = pr.labelRow(ctx, t, L, rowY, "THE FOUNDING PRESS", { at, loop: o.loop });
       // the topic tag, swept in after the wordmark
       const topic = String(br ? "BREAKING NEWS" : (o.topic || "POLITICS")).toUpperCase();
       ctx.save(); ctx.font = br ? pr.sans(800, 20) : pr.mono(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; const tw = ctx.measureText(topic).width + 38; ctx.restore();
       const tx = L + row.w + 1;
       pr.sweep(ctx, t, tx, rowY, tw, 44, at + 0.24, () => { ctx.fillStyle = br ? P.breaking : P.ink; ctx.fillRect(tx, rowY, tw, 44); }, { dur: 0.4, slab: br ? P.paper : P.signal });
+      if (o.loop === "pulse") pr.pulse(ctx, t, tx + tw + 18, rowY + 22, 6, br ? P.breaking : P.signal, at + 0.8);
       pr.rise(ctx, t, topic, tx + 19, rowY + 30, br ? pr.sans(800, 20) : pr.mono(700, 19), br ? P.paper : P.signal, at + 0.42, { clip: [tx, rowY, tw, 44], tracking: "2px" });
       // the bar
       const bAt = at + 0.2;
@@ -430,6 +452,7 @@ function makePress(kit) {
         ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 30; ctx.fillStyle = br ? P.breaking : P.paper; ctx.fillRect(L + 10, barY, R - L - 10, barH); ctx.restore();
         ctx.fillStyle = br ? P.ink : P.signal; ctx.fillRect(L, barY, 10, barH);
       }, { dur: 0.7, lag: 0.12, slab: br ? P.ink : P.signal });
+      if (o.loop === "glint") pr.glint(ctx, t, L + 10, barY, R - L - 10, barH, bAt + 1.6, 5);
       const hsz = kit.fit(ctx, o.headline || "", R - L - 380, 62, 800, 40);
       pr.rise(ctx, t, String(o.headline || ""), L + 46, barY + (second ? 78 : 76), pr.sans(800, hsz), br ? P.paper : P.ink, bAt + 0.4, { clip: [L, barY, R - L, barH], tracking: `${-0.02 * hsz}px`, stagger: 0.05 });
       if (second) pr.rise(ctx, t, String(second), L + 46, barY + 128, pr.sans(500, 32), br ? P.paper : P.onPaper, bAt + 0.75, { clip: [L, barY, R - L, barH], tracking: "-0.3px", stagger: 0.03 });
