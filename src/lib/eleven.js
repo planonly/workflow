@@ -90,8 +90,11 @@ async function voiceSettings(key, voiceId, speed, modelId, tone, levels) {
   const sp = speed && Number(speed) !== 1 ? Number(speed) : v.speed || 1;
   const out = { stability: stabilityFor(modelId, tone, v.stability, levels), similarity_boost: v.similarity_boost };
   if (speedWorksWith(modelId)) out.speed = Math.min(1.2, Math.max(0.7, sp));
-  if (v.style != null) out.style = v.style;
-  if (v.use_speaker_boost != null) out.use_speaker_boost = v.use_speaker_boost;
+  // v4 has only Stability and Similarity (no Style, no Speaker boost), so those stay off its requests
+  if (!/v4/.test(modelId || "")) {
+    if (v.style != null) out.style = v.style;
+    if (v.use_speaker_boost != null) out.use_speaker_boost = v.use_speaker_boost;
+  }
   return out;
 }
 // The narration either side of a block, so its delivery carries on from the last one
