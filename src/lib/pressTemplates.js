@@ -132,6 +132,50 @@ return { seconds: ${g.seconds || 6}, draw(ctx, t) {
   kit.finish(ctx, t, {});
 } };`;
     }
+    // THE HOUSE MAP: the story in type on the left, the map in its own panel on the right. The country (or
+    // state) the story is about is printed in orange dots, its neighbours in dim dots, the sea is the plate.
+    // Cities are ink pins with mono labels; a zone ring marks an area inside a city (a ban, a curfew).
+    // The map itself (data.mapPanel: land rings and city points in panel pixels) is prepared outside the sandbox.
+    case "mapPanel":
+      return `${F({ kicker: clean(g.kicker, 40), headline: String(g.headline == null ? "" : g.headline).trim().slice(0, 110), line: clean(g.line, 160), source: clean(g.source, 60), zones: !!g.zones })}const M = data.mapPanel || { land: [], cities: [], w: 984, h: 840 };
+const PX = 840, PY = 140;
+let FOCUS = null, NEAR = null;
+return { seconds: ${secondsFor(g, 7, 20)}, draw(ctx, t) {
+  pr.frame(ctx, t, { slug: "MAP", code: F.desk });
+  if (!FOCUS) {
+    const paint = (focus) => pr.art(M.w, M.h, (g2) => { g2.fillStyle = "#fff"; M.land.filter((l) => !!l.focus === focus).forEach((l) => { g2.beginPath(); l.rings.forEach((r) => r.forEach(([x, y], i) => (i ? g2.lineTo(x, y) : g2.moveTo(x, y)))); g2.fill("evenodd"); }); });
+    FOCUS = paint(true); NEAR = paint(false);
+    // the neighbours fade out toward the panel's edges, so the map has no hard box
+    const g3 = NEAR.getContext("2d"); g3.globalCompositeOperation = "destination-in";
+    const gr = g3.createRadialGradient(M.w * 0.55, M.h * 0.5, Math.min(M.w, M.h) * 0.3, M.w * 0.55, M.h * 0.5, Math.max(M.w, M.h) * 0.62);
+    gr.addColorStop(0, "rgba(0,0,0,1)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g3.fillStyle = gr; g3.fillRect(0, 0, M.w, M.h);
+  }
+  // the column rule between the story and the map
+  ctx.fillStyle = "rgba(245,243,238,0.14)"; ctx.fillRect(PX - 40, PY, 2, M.h * pr.p(t, 0, 0.6));
+  ctx.save(); ctx.beginPath(); ctx.rect(PX, PY, M.w, M.h); ctx.clip();
+  pr.dots(ctx, t, NEAR, PX, PY, { step: 11, at: 0.05, dur: 0.9, color: "rgba(245,243,238,0.22)", bite: false });
+  pr.dots(ctx, t, FOCUS, PX, PY, { step: 11, at: 0.15, dur: 0.9, color: C.signal, bite: false });
+  // cities: an ink pin with a paper ring, a mono label on an ink tag; zones: a dashed paper ring
+  (M.cities || []).forEach((c, i) => {
+    const at = 1.0 + i * 0.25, k = pr.p(t, at, 0.35); if (k <= 0) return;
+    const x = PX + c.x, y = PY + c.y;
+    if (F.zones) { ctx.save(); ctx.setLineDash([6, 6]); ctx.lineWidth = 3; ctx.strokeStyle = C.paper; ctx.beginPath(); ctx.arc(x, y, 46 * k, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
+    ctx.fillStyle = C.paper; ctx.beginPath(); ctx.arc(x, y, 13 * k, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(x, y, 8 * k, 0, Math.PI * 2); ctx.fill();
+    const left = c.side === "left", lx = left ? x - (F.zones ? 62 : 26) : x + (F.zones ? 62 : 26);
+    ctx.font = pr.mono(700, 24); const tw = ctx.measureText(String(c.name).toUpperCase()).width + 28;
+    const bx = left ? lx - tw : lx;
+    ctx.globalAlpha = k; ctx.fillStyle = C.ink; ctx.fillRect(bx, y - 22, tw, 44); ctx.globalAlpha = 1;
+    pr.rise(ctx, t, String(c.name).toUpperCase(), bx + 14, y + 9, pr.mono(700, 24), C.paper, at + 0.1, { clip: [bx, y - 22, tw, 44], tracking: "1px" });
+  });
+  ctx.restore();
+  // the story, on the plate
+  let y = 330;
+  if (F.kicker) { pr.kicker(ctx, F.kicker, 96, y, { t, at: 0.3 }); y += 110; }
+  const h = F.headline ? pr.headline(ctx, t, F.headline, { x: 96, y, size: F.headline.length > 50 ? 76 : 92, maxWidth: 640, maxLines: 5, at: 0.4 }) : { bottom: y };
+  if (F.line) pr.line(ctx, t, F.line, 96, h.bottom + 64, { at: 0.9, maxWidth: 620, size: 32 });
+  kit.finish(ctx, t, { source: F.source || undefined });
+} };`;
     case "quoteCard":
       return `${F({ quote: marked(g.quote, g.highlights), name: clean(g.name, 60), role: clean(g.role, 80), source: clean(g.source || g.said, 80) })}return { seconds: ${secondsFor(g, 7, 16)}, draw(ctx, t) {
   pr.frame(ctx, t, { slug: "QUOTE", code: F.desk });
