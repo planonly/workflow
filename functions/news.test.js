@@ -1,0 +1,11 @@
+const assert = require("assert");
+const N = require("./news");
+assert.deepStrictEqual(N.splitSource("Senate passes defense bill - The New York Times"), { title: "Senate passes defense bill", source: "The New York Times" });
+assert.strictEqual(N.tickerReady("WATCH: Fed holds rates steady as inflation cools"), "Fed holds rates steady as inflation cools");
+assert.strictEqual(N.tickerReady("Is this the end of the filibuster for good this time?"), "");
+assert.strictEqual(N.tickerReady("Short"), "");
+const xml = `<rss><channel><item><title>Fed holds rates steady as inflation cools - Reuters</title></item><item><title><![CDATA[Storm warnings issued across the Midwest &amp; Plains - AP News]]></title></item><item><title>Fed holds rates steady as inflation cools - CNBC</title></item><item><title>Here's what to know about the storm - CNN</title></item></channel></rss>`;
+const r = N.parseNews(xml);
+assert.deepStrictEqual(r.map((x) => x.title), ["Fed holds rates steady as inflation cools", "Storm warnings issued across the Midwest & Plains"]);
+assert.strictEqual(r[1].source, "AP News");
+console.log("news tests passed");

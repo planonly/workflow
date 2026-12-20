@@ -20,13 +20,19 @@ function marked(text, highlights) {
   return out;
 }
 
+const DESKS = { NEWS: "News Desk", HILL: "Hill Desk", EXPLAINER: "Explainer Desk" };
+const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+const today = (d = new Date()) => `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+// what the label cell cycles through while an overlay holds (after the wordmark), and the flip line on the strip
+const cycleWords = (g, extra) => [extra, DESKS[g.desk] || ""].filter(Boolean);
+
 const secondsFor = (g, min, max) => Math.max(min, Math.min(max, Math.round(words(g.covers) / 2.5) || min));
 
 export function pressTemplate(type, g = {}) {
   const F = (o) => `const pr = kit.press, C = pr.colors, F = ${JSON.stringify({ ...o, desk: g.desk || "" })};\n`;
   switch (type) {
     case "lowerThird":
-      return `${F({ name: clean(g.name, 60), role: clean(g.role, 80), place: clean(g.place, 30), tag: clean(g.tag, 24) })}return { seconds: 6, draw(ctx, t, dur) {
+      return `${F({ name: clean(g.name, 60), role: clean(g.role, 80), place: clean(g.place, 30), tag: clean(g.tag, 24), loop: "cycle", words: cycleWords(g) })}return { seconds: 6, draw(ctx, t, dur) {
   pr.overlay(ctx);
   pr.lowerThird(ctx, t, { ...F, at: 0.1 });
 } };`;
@@ -43,9 +49,10 @@ export function pressTemplate(type, g = {}) {
 } };`;
     case "strip": {
       const ticker = (Array.isArray(g.ticker) ? g.ticker : []).map((x) => clean(x, 90)).filter(Boolean).slice(0, 5);
-      return `${F({ headline: clean(g.headline, 90), second: clean(g.second, 110), topic: clean(g.topic, 20) || "Politics", breaking: !!g.breaking, ticker })}return { seconds: ${secondsFor(g, 8, 20)}, draw(ctx, t, dur) {
+      const place = clean(g.place, 28);
+      return `${F({ headline: clean(g.headline, 90), second: clean(g.second, 110), topic: clean(g.topic, 20) || "Politics", breaking: !!g.breaking, ticker, loop: "cycle", words: cycleWords(g, g.breaking ? "Just In" : ""), flip: [place, g.date ? clean(g.date, 20) : today()].filter(Boolean) })}return { seconds: ${secondsFor(g, 8, 20)}, draw(ctx, t, dur) {
   pr.overlay(ctx);
-  pr.strip(ctx, t, { headline: F.headline, second: F.second || undefined, topic: F.topic, breaking: F.breaking, ticker: F.ticker, stamp: F.breaking ? "JUST IN" : false, at: 0.1 });
+  pr.strip(ctx, t, { headline: F.headline, second: F.second || undefined, topic: F.topic, breaking: F.breaking, ticker: F.ticker, loop: F.loop, words: F.words, flip: F.flip, at: 0.1 });
 } };`;
     }
     case "quoteCard":

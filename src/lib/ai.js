@@ -6,6 +6,7 @@ import { sourceOf, parseSources, sourceLabel } from "./sources";
 import { providerOf, streamGemini } from "./providers";
 import { STYLES, styleById, styleMenu } from "./bespoke/styles";
 import { pressTemplate, PRESS_OVERLAYS } from "./pressTemplates";
+import firebase from "./firebase";
 // Claude client for turning a clip transcript into a publishing package.
 //
 // The API key is held in this browser only — never committed, never synced to
@@ -1913,7 +1914,21 @@ function checkVisuals(parsed, targets, blocks = [], fmt = "explainer") {
 
 // A package graphic from the visual director, made into a ready animation:
 // the house template's code, so it is never sent to the designer.
-function pkgGraphic(g) {
+// The latest top headlines (meta/newsTicker, kept fresh by the newsTicker function every 10 minutes),
+// for the strip's ticker. Null when they're missing or more than three hours old.
+export async function latestHeadlines() {
+  try {
+    const s = await firebase.firestore().collection("meta").doc("newsTicker").get();
+    const d = s.exists ? s.data() : null;
+    if (!d || !Array.isArray(d.headlines) || !d.updatedAt || Date.now() - Date.parse(d.updatedAt) > 3 * 3600e3) return null;
+    return d.headlines.map((h) => (typeof h === "string" ? h : h && h.title)).filter(Boolean);
+  } catch { return null; }
+}
+// the strip's own story is left out of its ticker
+const sameStory = (a, b) => { const w = (x) => new Set(String(x || "").toLowerCase().match(/[a-z0-9]{4,}/g) || []); const A = w(a), B = w(b); let n = 0; A.forEach((x) => { if (B.has(x)) n += 1; }); return n >= Math.max(2, Math.min(A.size, B.size) * 0.5); };
+
+function pkgGraphic(g, headlines) {
+  if (g.type === "strip" && headlines && headlines.length) g = { ...g, ticker: headlines.filter((h) => !sameStory(h, g.headline)).slice(0, 5) };
   const code = pressTemplate(g.type, { ...g, desk: "NEWS" });
   if (!code) return null;
   const name = { strip: "Headline strip", lowerThird: "Lower third", twoGuests: "Lower thirds · two guests", locator: "Locator", quoteCard: "Quote card", articleCard: "Article card", socialCard: "Post card" }[g.type] || "Package graphic";
@@ -1955,7 +1970,7 @@ function toCustom(g) {
 // director and drawn by the app from fixed templates (pressTemplates.js).
 export const SEGMENT_GRAPHICS = `THIS IS A NEWS SEGMENT (the News Desk). It looks like a real newscast: the house graphics package, and almost nothing else.
 PACKAGE GRAPHICS go in "graphics" as { "kind": "pkg", "type": ..., "covers": "the exact words it appears over", ...fields }. The app draws them from the house templates; you only fill them in, with facts from the script, the source or the research, exactly as stated:
-  - "strip": the headline strip over footage. { "type": "strip", "headline": "the news in at most 7 words, sentence case", "second": "an optional second line, sentence case, or empty", "topic": "one word: Politics, Congress, Courts, World, Economy, Election, Crime", "breaking": true only when the story broke within the last few hours, "ticker": [ three or four short real related headlines from your research, or [] ] }. One at the start of the package on the first footage; a second one only if the story turns to a new development.
+  - "strip": the headline strip over footage. { "type": "strip", "headline": "the news in at most 7 words, sentence case", "second": "an optional second line, sentence case, or empty", "topic": "one word: Politics, Congress, Courts, World, Economy, Election, Crime", "place": "where the story is, short: a city, \"Capitol Hill\", a state or a country, or empty", "breaking": true only when the story broke within the last few hours, "ticker": [ three or four short real related headlines from your research, or [] ] }. One at the start of the package on the first footage; a second one only if the story turns to a new development.
   - "lowerThird": names a person the first time they appear in a soundbite. Put it on that SOURCE CLIP's entry. { "type": "lowerThird", "name": "Full Name", "role": "their title, sentence case", "place": "optional: where they spoke, e.g. Capitol Hill", "tag": "optional: one or two words, e.g. Senate floor" }.
   - "twoGuests": two people side by side in one shot. { "type": "twoGuests", "name": "", "role": "", "name2": "", "role2": "" }
   - "locator": where the story is, the first time the place matters. { "type": "locator", "place": "CITY, STATE or COUNTRY in the house style, e.g. Washington, D.C.", "detail": "optional: the building or site" }
@@ -2407,7 +2422,9 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         // and can be designed again from its card.
         // no templates: anything the planner still wrote as a ready-made kind becomes a custom brief
         // news segment: package graphics are drawn by the house templates, not designed
-        Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.map((g) => (g && g.kind === "pkg" ? pkgGraphic(g) : g)).filter(Boolean); });
+        const hasStrip = Object.values(vis.byId).some((b) => Array.isArray(b.graphics) && b.graphics.some((g) => g && g.kind === "pkg" && g.type === "strip"));
+        const headlines = hasStrip ? await latestHeadlines() : null;
+        Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.map((g) => (g && g.kind === "pkg" ? pkgGraphic(g, headlines) : g)).filter(Boolean); });
         Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.map((g) => (g && g.kind !== "custom" ? toCustom(g) : g)).filter(Boolean); });
         const clipIds = new Set(vo.blocks.filter((b) => b.type === "clip").map((b) => b.id));
         Object.entries(vis.byId).forEach(([id, b]) => { if (clipIds.has(id)) (b.graphics || []).forEach((g) => { if (g && !g.pkg) g.half = true; }); });

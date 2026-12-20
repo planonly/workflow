@@ -229,3 +229,26 @@ exports.watchYouTube = functions
   });
 
 exports._run = run; // for tests
+
+// ---- the news ticker (see news.js) ----
+const N = require("./news");
+async function refreshTicker() {
+  const ref = db.collection("meta").doc("newsTicker");
+  const r = await fetch(N.FEED, { headers: { "User-Agent": "Mozilla/5.0 (compatible; FoundingPressTicker/1.0)" } });
+  if (!r.ok) throw new Error(`Google News answered ${r.status}`);
+  const headlines = N.parseNews(await r.text()).slice(0, 12);
+  if (!headlines.length) throw new Error("no headlines in the feed");
+  await ref.set({ headlines, updatedAt: new Date().toISOString(), error: "" });
+  return headlines.length;
+}
+exports.newsTicker = functions
+  .runWith({ timeoutSeconds: 30, memory: "256MB" })
+  .pubsub.schedule("every 10 minutes")
+  .onRun(async () => {
+    try { await refreshTicker(); } catch (e) {
+      functions.logger.error(e);
+      await db.collection("meta").doc("newsTicker").set({ error: String(e.message || e).slice(0, 300) }, { merge: true }).catch(() => {});
+    }
+    return null;
+  });
+exports._refreshTicker = refreshTicker;
