@@ -62,8 +62,29 @@ export async function credits(key) {
   }
 }
 
+// The voice's own settings as saved in ElevenLabs (stability, similarity,
+// style, speaker boost): the same ones its preview uses. Only the speed is
+// ours. Fetched once per voice; the old fixed values if they can't be read.
+const settingsCache = {};
+async function voiceSettings(key, voiceId, speed) {
+  if (!(voiceId in settingsCache)) {
+    settingsCache[voiceId] = call(`/voices/${encodeURIComponent(voiceId)}/settings`, key).then((r) => r.json()).catch(() => null);
+  }
+  const v = (await settingsCache[voiceId]) || { stability: 0.5, similarity_boost: 0.75 };
+  const out = { stability: v.stability, similarity_boost: v.similarity_boost, speed: Math.min(1.2, Math.max(0.7, speed || v.speed || 1)) };
+  if (v.style != null) out.style = v.style;
+  if (v.use_speaker_boost != null) out.use_speaker_boost = v.use_speaker_boost;
+  return out;
+}
+// The narration either side of a block, so its delivery carries on from the last one
+// (the v3 model doesn't take it, so it's left out there).
+const context = (modelId, previous, next) => (/v3/.test(modelId || "") ? {} : {
+  ...(previous ? { previous_text: String(previous).slice(-600) } : {}),
+  ...(next ? { next_text: String(next).slice(0, 600) } : {}),
+});
+
 // One block of narration -> an MP3 blob.
-export async function speak({ key, voiceId, modelId, text, speed = 1, signal }) {
+export async function speak({ key, voiceId, modelId, text, speed = 1, signal, previous = "", next = "" }) {
   if (!voiceId) { const e = new Error("No voice is chosen for voice-overs yet. Tell an admin."); e.detail = "Pick a voice in settings."; throw e; }
   const res = await call(`/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, key, {
     method: "POST",
@@ -71,7 +92,8 @@ export async function speak({ key, voiceId, modelId, text, speed = 1, signal }) 
     body: JSON.stringify({
       text,
       model_id: modelId || "eleven_multilingual_v2",
-      voice_settings: { stability: 0.5, similarity_boost: 0.75, speed: Math.min(1.2, Math.max(0.7, speed || 1)) },
+      voice_settings: await voiceSettings(key, voiceId, speed),
+      ...context(modelId, previous, next),
     }),
     signal,
   });
@@ -83,8 +105,8 @@ export async function speak({ key, voiceId, modelId, text, speed = 1, signal }) 
 // the words split the same way the timeline splits the script, so a sentence
 // can be found in it. If the timed endpoint fails, plain audio with no timing.
 const normWord = (t) => (t || "").toLowerCase().replace(/[^a-z0-9$%.\s]/g, " ").replace(/\s+/g, " ").trim();
-export async function speakTimed({ key, voiceId, modelId, text, speed = 1, signal }) {
-  if (!voiceId) return { blob: await speak({ key, voiceId, modelId, text, speed, signal }), timing: null };
+export async function speakTimed({ key, voiceId, modelId, text, speed = 1, signal, previous = "", next = "" }) {
+  if (!voiceId) return { blob: await speak({ key, voiceId, modelId, text, speed, signal, previous, next }), timing: null };
   let data;
   try {
     const res = await call(`/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=mp3_44100_128`, key, {
@@ -93,14 +115,15 @@ export async function speakTimed({ key, voiceId, modelId, text, speed = 1, signa
       body: JSON.stringify({
         text,
         model_id: modelId || "eleven_multilingual_v2",
-        voice_settings: { stability: 0.5, similarity_boost: 0.75, speed: Math.min(1.2, Math.max(0.7, speed || 1)) },
+        voice_settings: await voiceSettings(key, voiceId, speed),
+        ...context(modelId, previous, next),
       }),
       signal,
     });
     data = await res.json();
   } catch (e) {
     if (e && (e.cancelled || e.name === "AbortError")) throw e;
-    return { blob: await speak({ key, voiceId, modelId, text, speed, signal }), timing: null };
+    return { blob: await speak({ key, voiceId, modelId, text, speed, signal, previous, next }), timing: null };
   }
   const bin = atob(data.audio_base64 || "");
   const bytes = new Uint8Array(bin.length);

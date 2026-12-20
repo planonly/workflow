@@ -106,7 +106,9 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
     setErrors((e) => { const { [it.id]: _x, ...rest } = e; return rest; });
     try {
       // the audio, and when each word is spoken in it (animations time themselves to it)
-      const { blob, timing } = await speakTimed({ key: cfg.elevenKey, voiceId: cfg.elevenVoiceId, modelId: cfg.elevenModel, text: it.text, speed });
+      // the narration either side, so the voice carries on from one block to the next
+      const vos = items.filter((x) => x.type === "vo"), k = vos.indexOf(it);
+      const { blob, timing } = await speakTimed({ key: cfg.elevenKey, voiceId: cfg.elevenVoiceId, modelId: cfg.elevenModel, text: it.text, speed, previous: k > 0 ? vos[k - 1].text : "", next: k >= 0 && k < vos.length - 1 ? vos[k + 1].text : "" });
       const seconds = (await audioSeconds(blob)) || Math.max(1, Math.round(words(it.text) / 2.5 / speed));
       const rec = { seconds, textHash: textHash(it.text), chars: it.text.length, voiceId: cfg.elevenVoiceId, at: new Date().toISOString(), ...(timing ? { timing } : {}) };
       setLocalAudio((a) => ({ ...a, [it.id]: { ...rec, url: URL.createObjectURL(blob), blob } }));
