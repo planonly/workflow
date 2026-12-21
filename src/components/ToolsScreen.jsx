@@ -15,6 +15,7 @@ const TYPES = [
     { id: "source", name: "Source", fields: ["outlet"] },
     { id: "sourcePlace", name: "Source + place", fields: ["place", "outlet"] },
     { id: "locator", name: "Place", fields: ["place", "detail"] },
+    { id: "subscribe", name: "Subscribe", fields: [] },
   ] },
   { group: "Vertical footage", items: [
     { id: "pillar", name: "Pillar", fields: ["place", "detail", "kicker", "headline", "line", "name", "role", "source"] },
@@ -109,9 +110,9 @@ export default function ToolsScreen({ onClose }) {
   const set = (k, v) => setForms((all) => ({ ...all, [type]: { ...(all[type] || {}), [k]: v } }));
   const overlay = PRESS_OVERLAYS.has(type);
   const { code, seconds } = useMemo(() => codeFor(type, f, desk, hold, loop), [type, f, desk, hold, loop]);
-  const total = seconds + 2;
+  const total = type === "subscribe" ? seconds : seconds + 2; // the subscribe bug leaves by itself
   // the moment shown when nothing is scrubbed: the built graphic (before a cycling label starts to change)
-  const restAt = loop && (type === "strip" || type === "lowerThird" || type === "verticalStrip") ? Math.min(2.6, seconds - 0.05) : seconds - 0.05;
+  const restAt = type === "subscribe" ? 2.2 : loop && (type === "strip" || type === "lowerThird" || type === "verticalStrip") ? Math.min(2.6, seconds - 0.05) : seconds - 0.05;
 
   // a sandbox for the current graphic (rebuilt shortly after the form stops changing)
   useEffect(() => {
@@ -175,7 +176,7 @@ export default function ToolsScreen({ onClose }) {
     }
     return {};
   };
-  const fileBase = `fp-${type}-${slugOf(f.headline || f.name || f.place || f.outlet || f.number || f.quote)}`;
+  const fileBase = type === "subscribe" ? "fp-subscribe" : `fp-${type}-${slugOf(f.headline || f.name || f.place || f.outlet || f.number || f.quote)}`;
   const save = (blob, name) => { const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); };
   const withRunner = async (alpha, fn) => {
     const { createRunner } = await import("../lib/bespoke/sandbox");
@@ -286,7 +287,7 @@ export default function ToolsScreen({ onClose }) {
           </div>
           {err && <span style={{ color: COLORS.danger }} className="text-xs">{err}</span>}
           <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">
-            {overlay ? "Overlays come on green for keying, or as a transparent PNG sequence (drop the folder into Premiere as an image sequence: no keying)." : type === "pillar" || type === "verticalStrip" ? "Key your vertical clip into the green window (it's 9:16). For a headline in the pillar, put [square brackets] around the key words to set them on orange." : "Full-frame graphics are on the house plate."} Every file is 1920×1080 at 30 fps and holds 2 seconds past the last move.
+            {overlay ? "Overlays come on green for keying, or as a transparent PNG sequence (drop the folder into Premiere as an image sequence: no keying)." : type === "pillar" || type === "verticalStrip" ? "Key your vertical clip into the green window (it's 9:16). For a headline in the pillar, put [square brackets] around the key words to set them on orange." : "Full-frame graphics are on the house plate."} {type === "subscribe" ? "It sits top right, clear of the strip, name tags and cards. Put it on its own track above the strip at 1:30 and about every 90 seconds after. Every file is 1920×1080 at 30 fps; Length sets how long it stays up." : "Every file is 1920×1080 at 30 fps and holds 2 seconds past the last move."}
           </span>
         </div>
 

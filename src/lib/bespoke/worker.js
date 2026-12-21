@@ -351,6 +351,62 @@ function makePress(kit) {
     // out: the wipe that takes an overlay off at the end (right to left), 0 = gone
     out: (t, dur, d = WIPE) => 1 - pressEase(step(t, dur - d - 0.05, d)),
 
+    // THE SUBSCRIBE BUG: top right, under the cards' slug row, so it clears the strip, name supers and cards.
+    // The F stamps in, a paper SUBSCRIBE panel sweeps out beside it, the F tumbles over to a bell that rings twice,
+    // and at o.out (default 4.15 s) the panel folds back into the tile and the tile drops away (gone 0.75 s later).
+    subscribe(ctx, t, o = {}) {
+      const R = 1824, Y = o.y || 150, TH = 76, SUBH = 34, OUT = o.out == null ? 4.15 : o.out, word = String(o.word || "SUBSCRIBE").toUpperCase(), line = String(o.line == null ? "THE FOUNDING PRESS" : o.line).toUpperCase();
+      ctx.save(); ctx.font = pr.sans(800, 40); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; const ww = ctx.measureText(word).width;
+      ctx.font = pr.mono(700, 17); const lwid = line ? ctx.measureText(line).width : 0; ctx.restore();
+      const PW = Math.round(Math.max(ww, lwid) + 84), X = R - PW - TH, PX = X + TH;
+      const o2 = smooth(step(t, OUT, 0.45));
+      if (o2 < 1) {
+        ctx.save(); ctx.beginPath(); ctx.rect(PX, Y - 10, PW * (1 - o2) + 2, TH + SUBH + 20); ctx.clip();
+        pr.sweep(ctx, t, PX, Y, PW, TH, 0.18, () => {
+          ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 24; ctx.fillStyle = P.paper; ctx.fillRect(PX, Y, PW - 8, TH); ctx.restore();
+          ctx.fillStyle = P.signal; ctx.fillRect(PX + PW - 8, Y, 8, TH);
+        }, { dur: 0.5 });
+        pr.glint(ctx, t, PX, Y, PW - 8, TH, 2.0, 9);
+        pr.rise(ctx, t, word, PX + 38, Y + TH / 2 + 15, pr.sans(800, 40), P.ink, 0.56, { clip: [PX, Y, PW, TH], tracking: "2px" });
+        const u = smooth(step(t, 0.62, 0.4));
+        if (line && u > 0) {
+          ctx.save(); ctx.beginPath(); ctx.rect(PX, Y + TH, PW, SUBH); ctx.clip(); ctx.translate(0, -SUBH * (1 - u));
+          ctx.fillStyle = P.ink; ctx.fillRect(PX, Y + TH, PW, SUBH); ctx.font = pr.mono(700, 17); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px";
+          ctx.fillStyle = P.signal; ctx.textBaseline = "middle"; ctx.fillText(line, PX + 38, Y + TH + SUBH / 2 + 1); ctx.restore();
+        }
+        ctx.restore();
+        if (o2 > 0) { ctx.fillStyle = P.signal; ctx.fillRect(PX + PW * (1 - o2), Y, 60 * Math.min(1, o2 * 5) * (1 - o2), TH + (line ? SUBH : 0)); }
+      }
+      const s = step(t, 0, 0.4), drop = step(t, OUT + 0.4, 0.3);
+      if (s <= 0 || drop >= 1) return;
+      const k = lerp(1.45, 1, overshoot(s, 2.2)) * (1 - 0.9 * Math.pow(drop, 3)), fp = step(t, 0.95, 0.45);
+      let sy = 1;
+      if (fp > 0 && fp < 0.5) sy = Math.cos((Math.PI * Math.pow(fp * 2, 3)) / 2); else if (fp >= 0.5 && fp < 1) sy = overshoot((fp - 0.5) * 2, 1.9);
+      ctx.save(); ctx.translate(X + TH / 2, Y + TH / 2); ctx.scale(k, k * Math.max(0.001, sy)); ctx.translate(-TH / 2, -TH / 2);
+      if (fp < 0.5) pr.mark(ctx, 0, 0, TH);
+      else {
+        pr.bite(ctx, 0, 0, TH, TH, P.signal, Math.round(TH * 0.14));
+        const ring = (q) => (q > 0 && q < 1.1 ? 0.42 * Math.sin(q * 15) * Math.exp(-q * 3.2) : 0);
+        pr.bell(ctx, TH / 2 + 2, TH / 2 + 3, 1.45, ring(t - 1.45) + ring(t - 3.0));
+      }
+      if (sy < 1 && fp < 0.5) { ctx.fillStyle = `rgba(0,0,0,${0.45 * (1 - sy)})`; ctx.fillRect(0, 0, TH, TH); }
+      ctx.restore();
+    },
+    // a bell (ink) centred at cx, cy, k times its 24 px size, swung by ang radians from its top; ring marks when it swings hard
+    bell(ctx, cx, cy, k = 1, ang = 0, color = P.ink) {
+      ctx.save(); ctx.translate(cx, cy - 12 * k); ctx.rotate(ang); ctx.translate(0, 12 * k); ctx.scale(k, k); ctx.fillStyle = color;
+      ctx.fillRect(-1.6, -14.5, 3.2, 3.5);
+      ctx.beginPath(); ctx.moveTo(-10.5, 6); ctx.lineTo(-8.5, -1.5); ctx.quadraticCurveTo(-8.5, -11.5, 0, -11.8); ctx.quadraticCurveTo(8.5, -11.5, 8.5, -1.5); ctx.lineTo(10.5, 6); ctx.closePath(); ctx.fill();
+      ctx.fillRect(-12, 5.5, 24, 3.4);
+      ctx.beginPath(); ctx.arc(Math.sin(-ang) * 3, 11.6, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      const a = Math.min(1, Math.abs(ang) / 0.3);
+      if (a > 0.35) {
+        ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 2.2 * k; ctx.globalAlpha = a; ctx.lineCap = "round"; const right = ang > 0;
+        for (const r of [15, 20]) { ctx.beginPath(); ctx.arc(cx, cy - 2 * k, r * k, right ? -0.55 : Math.PI - 0.15, right ? 0.15 : Math.PI + 0.55); ctx.stroke(); }
+        ctx.restore();
+      }
+    },
     // THE LOWER THIRD (from the package): label row (logo + wordmark, or a tag), paper name bar with a signal edge, ink role bar.
     // Motion: the F stamps in, panels are uncovered behind a sweeping orange slab, the name rises word by word, the role bar drops out from under it.
     lowerThird(ctx, t, o = {}) {

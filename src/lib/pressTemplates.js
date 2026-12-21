@@ -4,7 +4,7 @@
 // same shape a designed custom animation has, so it previews and renders the
 // same way. Overlays draw on chroma green for the editor to key over footage.
 
-export const PRESS_OVERLAYS = new Set(["strip", "lowerThird", "twoGuests", "locator", "source", "sourcePlace"]);
+export const PRESS_OVERLAYS = new Set(["strip", "lowerThird", "twoGuests", "locator", "source", "sourcePlace", "subscribe"]);
 
 const words = (t) => String(t || "").split(/\s+/).filter(Boolean).length;
 const clean = (v, n = 400) => String(v == null ? "" : v).replace(/[[\]]/g, "").trim().slice(0, n);
@@ -67,6 +67,12 @@ return { seconds: ${secondsFor(g, 8, 20)}, draw(ctx, t, dur) {
   if (o > 0) { ctx.fillStyle = F.breaking ? C.ink : C.signal; ctx.fillRect(edge, F.second ? 786 : 830, 90 * (1 - o), F.second ? 240 : 196); }
 } };`;
     }
+    case "subscribe":
+      // the subscribe bug: its own short clip (top right), placed every 90 s or so, never in the first 30
+      return `${F({ line: g.tagline == null ? "The Founding Press" : clean(g.tagline, 30) })}return { seconds: 5, draw(ctx, t, dur) {
+  pr.overlay(ctx);
+  pr.subscribe(ctx, t, { line: F.line, out: Math.max(1.6, dur - 0.85) });
+} };`;
     case "source":
       return `${F({ outlet: clean(g.outlet, 40), label: clean(g.label, 16) || "Source" })}return { seconds: 5, draw(ctx, t, dur) {
   pr.overlay(ctx);
