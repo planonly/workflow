@@ -517,8 +517,27 @@ function makePress(kit) {
       }, { dur: 0.7, lag: 0.12, slab: br ? P.ink : P.signal });
       if (o.loop === "glint") pr.glint(ctx, t, L + 10, barY, R - L - 10, barH, bAt + 1.6, 5);
       const hsz = kit.fit(ctx, o.headline || "", R - L - 380, 62, 800, 40);
-      pr.rise(ctx, t, String(o.headline || ""), L + 46, barY + (second ? 78 : 76), pr.sans(800, hsz), br ? P.paper : P.ink, bAt + 0.4, { clip: [L, barY, R - L, barH], tracking: `${-0.02 * hsz}px`, stagger: 0.05 });
-      if (second) pr.rise(ctx, t, String(second), L + 46, barY + 128, pr.sans(500, 32), br ? P.paper : P.onPaper, bAt + 0.75, { clip: [L, barY, R - L, barH], tracking: "-0.3px", stagger: 0.03 });
+      // A HEADLINE CHANGE on a strip that is already up (o.change: { from, fromSecond, at }): the bar, the label row,
+      // the topic and the ticker stay; an orange slab wipes the old words off left to right, and the new headline
+      // rises word by word behind it. The text area ends before the place/date flip, which keeps running.
+      let hAt = bAt + 0.4;
+      const ch = o.change;
+      if (ch && ch.from) {
+        const tx0 = L + 10, tx1 = R - 300, p = smooth(step(t, ch.at, 0.5)), edge = tx0 + (tx1 - tx0) * p;
+        const osz = kit.fit(ctx, ch.from, R - L - 380, 62, 800, 40), oldSecond = ch.fromSecond || "";
+        if (p < 1) {
+          ctx.save(); ctx.beginPath(); ctx.rect(edge, barY, tx1 - edge, barH); ctx.clip();
+          ctx.textBaseline = "alphabetic"; ctx.fillStyle = br ? P.paper : P.ink; ctx.font = pr.sans(800, osz); if ("letterSpacing" in ctx) ctx.letterSpacing = `${-0.02 * osz}px`;
+          ctx.fillText(String(ch.from), L + 46, barY + (oldSecond ? 78 : 76));
+          if (oldSecond) { ctx.fillStyle = br ? P.paper : P.onPaper; ctx.font = pr.sans(500, 32); if ("letterSpacing" in ctx) ctx.letterSpacing = "-0.3px"; ctx.fillText(String(oldSecond), L + 46, barY + 128); }
+          ctx.restore();
+        }
+        const band = 90 * (1 - p);
+        if (p > 0 && band > 0.5) { ctx.save(); ctx.fillStyle = br ? P.ink : P.signal; ctx.fillRect(edge, barY, Math.min(band, tx1 - edge + band), barH); ctx.restore(); }
+        hAt = ch.at + 0.22;
+      }
+      pr.rise(ctx, t, String(o.headline || ""), L + 46, barY + (second ? 78 : 76), pr.sans(800, hsz), br ? P.paper : P.ink, hAt, { clip: [L, barY, ch && ch.from ? R - 300 - L : R - L, barH], tracking: `${-0.02 * hsz}px`, stagger: 0.05 });
+      if (second) pr.rise(ctx, t, String(second), L + 46, barY + 128, pr.sans(500, 32), br ? P.paper : P.onPaper, hAt + 0.35, { clip: [L, barY, ch && ch.from ? R - 300 - L : R - L, barH], tracking: "-0.3px", stagger: 0.03 });
       if (o.flip && o.flip.length > 1 && t > bAt + 1.4) {
         const fw = 260; pr.cycleText(ctx, t, o.flip.map((w) => String(w).toUpperCase()), R - 32 - fw, barY + barH / 2 - 20, fw, 40, barY + barH / 2 + 7, bAt + 1.4, { font: pr.mono(700, 18), tracking: "1.5px", colors: br ? [P.paper, P.ink] : [P.stamp, P.signal], hold: 2.6 });
       } else if (o.flip && o.flip.length) pr.rise(ctx, t, String(o.flip[0]).toUpperCase(), R - 32 - 260 + 18, barY + barH / 2 + 7, pr.mono(700, 18), br ? P.paper : P.stamp, bAt + 0.9, { clip: [L, barY, R - L, barH], tracking: "1.5px" });
@@ -532,8 +551,10 @@ function makePress(kit) {
           ctx.fillStyle = "#1A1A1D"; ctx.fillRect(L, 986, 140, 40);
           ctx.font = pr.mono(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; ctx.fillStyle = P.signal; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillText("LATEST", L + 18, 1007);
           ctx.beginPath(); ctx.rect(L + 141, 986, R - L - 141, 40); ctx.clip();
-          ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "0px"; let x = L + 160 - Math.max(0, t - bAt - 1.2) * 90 % 4000;
-          for (let k = 0; k < 3; k++) for (const it of o.ticker) { ctx.fillStyle = P.onInk; ctx.fillText(String(it), x, 1007); x += ctx.measureText(String(it)).width + 26; ctx.fillStyle = P.signal; ctx.fillRect(x, 1003, 7, 7); x += 33; }
+          ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "0px"; // one pass of the items is cw wide; it scrolls by that, so a strip held for minutes never runs empty
+          const cw = o.ticker.reduce((a, it) => a + ctx.measureText(String(it)).width + 66, 0) || 1;
+          let x = L + 160 - (Math.max(0, t - bAt - 1.2) * 90) % cw;
+          for (let k = 0; k < Math.ceil((R - L) / cw) + 2; k++) for (const it of o.ticker) { ctx.fillStyle = P.onInk; ctx.fillText(String(it), x, 1007); x += ctx.measureText(String(it)).width + 26; ctx.fillStyle = P.signal; ctx.fillRect(x, 1003, 7, 7); x += 33; }
           ctx.restore();
         }
       }
