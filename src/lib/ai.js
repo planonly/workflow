@@ -1,6 +1,6 @@
 import { VO_SYSTEM } from "./voPrompt";
 import ICONS from "./icons.json";
-import { gapsIn } from "./coverage";
+import { gapsIn, sentencesOf } from "./coverage";
 import { snapClip } from "./clipSnap";
 import { sourceOf, parseSources, sourceLabel } from "./sources";
 import { providerOf, streamGemini } from "./providers";
@@ -2476,6 +2476,24 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         // and can be designed again from its card.
         // no templates: anything the planner still wrote as a ready-made kind becomes a custom brief
         // news segment: package graphics are drawn by the house templates, not designed
+        // News Desk: the animations layer is never left bare. Any narration
+        // with no graphic over it gets the story's headline strip (the first
+        // one the planner wrote, or one made from the video's title).
+        if (fmt === "segment") {
+          const raw = Object.values(vis.byId).flatMap((b) => (Array.isArray(b.graphics) ? b.graphics : [])).find((g) => g && g.kind === "pkg" && g.type === "strip");
+          const base = raw ? { ...raw } : { kind: "pkg", type: "strip", headline: String(title || vo.angle || "").replace(/\s*[:|–—-].*$/, "").trim().slice(0, 60), second: "", topic: "Politics", place: "" };
+          if (base.headline) vo.blocks.filter((b) => b.type === "vo").forEach((b) => {
+            const entry = vis.byId[b.id] || (vis.byId[b.id] = { id: b.id, graphics: [], shots: [] });
+            if (!Array.isArray(entry.graphics)) entry.graphics = [];
+            const left = new Set(gapsIn(b.text, entry.graphics));
+            if (!left.size) return;
+            // one strip per run of uncovered sentences, in order
+            let run = [];
+            const flush = () => { if (run.length) entry.graphics.push({ ...base, covers: run.join(" "), filled: true }); run = []; };
+            sentencesOf(b.text).forEach((x) => { if (left.has(x)) run.push(x); else flush(); });
+            flush();
+          });
+        }
         const hasStrip = Object.values(vis.byId).some((b) => Array.isArray(b.graphics) && b.graphics.some((g) => g && g.kind === "pkg" && g.type === "strip"));
         const headlines = hasStrip ? await latestHeadlines() : null;
         Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.map((g) => (g && g.kind === "pkg" ? pkgGraphic(g, headlines) : g)).filter(Boolean); });
