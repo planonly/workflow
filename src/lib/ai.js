@@ -1988,7 +1988,7 @@ function toCustom(g) {
 // director and drawn by the app from fixed templates (pressTemplates.js).
 export const SEGMENT_GRAPHICS = `THIS IS A NEWS SEGMENT (the News Desk). It looks like a real newscast: the house graphics package, and almost nothing else.
 PACKAGE GRAPHICS go in "graphics" as { "kind": "pkg", "type": ..., "covers": "the exact words it appears over", ...fields }. The app draws them from the house templates; you only fill them in, with facts from the script, the source or the research, exactly as stated:
-  - "strip": the headline strip over footage. { "type": "strip", "headline": "the news in at most 7 words, sentence case", "second": "an optional second line, sentence case, or empty", "topic": "one word: Politics, Congress, Courts, World, Economy, Election, Crime", "place": "where the story is, short: a city, \"Capitol Hill\", a state or a country, or empty", "breaking": true only when the story broke within the last few hours, "ticker": [ three or four short real related headlines from your research, or [] ] }. One at the start of the package on the first footage; a second one only if the story turns to a new development.
+  - "strip": the headline strip over footage. { "type": "strip", "headline": "the news in at most 7 words, sentence case", "second": "an optional second line, sentence case, or empty", "topic": "one word: Politics, Congress, Courts, World, Economy, Election, Crime", "place": "where the story is, short: a city, \"Capitol Hill\", a state or a country, or empty", "breaking": true only when the story broke within the last few hours, "ticker": [ three or four short real related headlines from your research, or [] ] }. One at the start of the package on the first footage, then a new strip each time the narration moves on to a new fact or development, its headline written for that part of the story, so the headlines move on as the story does. Never repeat a headline word for word.
   - "lowerThird": names a person the first time they appear in a soundbite. Put it on that SOURCE CLIP's entry. { "type": "lowerThird", "name": "Full Name", "role": "their title, sentence case", "place": "optional: where they spoke, e.g. Capitol Hill", "tag": "optional: one or two words, e.g. Senate floor" }.
   - "twoGuests": two people side by side in one shot. { "type": "twoGuests", "name": "", "role": "", "name2": "", "role2": "" }
   - "locator": where the story is, the first time the place matters. { "type": "locator", "place": "CITY, STATE or COUNTRY in the house style, e.g. Washington, D.C.", "detail": "optional: the building or site" }
@@ -2477,20 +2477,38 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         // no templates: anything the planner still wrote as a ready-made kind becomes a custom brief
         // news segment: package graphics are drawn by the house templates, not designed
         // News Desk: the animations layer is never left bare. Any narration
-        // with no graphic over it gets the story's headline strip (the first
-        // one the planner wrote, or one made from the video's title).
+        // with no graphic over it gets a headline strip: the latest one the
+        // planner wrote before that point in the story, so the headlines keep
+        // moving on with the story (before the first one, the opening strip;
+        // with none at all, one made from the video's title).
         if (fmt === "segment") {
-          const raw = Object.values(vis.byId).flatMap((b) => (Array.isArray(b.graphics) ? b.graphics : [])).find((g) => g && g.kind === "pkg" && g.type === "strip");
-          const base = raw ? { ...raw } : { kind: "pkg", type: "strip", headline: String(title || vo.angle || "").replace(/\s*[:|–—-].*$/, "").trim().slice(0, 60), second: "", topic: "Politics", place: "" };
-          if (base.headline) vo.blocks.filter((b) => b.type === "vo").forEach((b) => {
+          const isStrip = (g) => g && g.kind === "pkg" && g.type === "strip" && !g.filled;
+          const stripsOf = (id) => ((vis.byId[id] && Array.isArray(vis.byId[id].graphics)) ? vis.byId[id].graphics : []).filter(isStrip);
+          const first = vo.blocks.flatMap((b) => stripsOf(b.id))[0] || Object.values(vis.byId).flatMap((b) => (Array.isArray(b.graphics) ? b.graphics : [])).find(isStrip);
+          const fallback = first ? null : { kind: "pkg", type: "strip", headline: String(title || vo.angle || "").replace(/\s*[:|–—-].*$/, "").trim().slice(0, 60), second: "", topic: "Politics", place: "" };
+          let latest = null;
+          vo.blocks.forEach((b) => {
+            const own = stripsOf(b.id);
+            if (b.type !== "vo") { if (own.length) latest = own[own.length - 1]; return; }
             const entry = vis.byId[b.id] || (vis.byId[b.id] = { id: b.id, graphics: [], shots: [] });
             if (!Array.isArray(entry.graphics)) entry.graphics = [];
+            const sentences = sentencesOf(b.text);
+            // which of this block's own strips sit over each sentence
+            const over = own.map((g) => { const out = new Set(gapsIn(b.text, [g])); return { g, at: sentences.filter((x) => !out.has(x)) }; });
+            over.filter((o) => !o.at.length).forEach((o) => { latest = o.g; }); // a strip whose words don't match: counts from the block's start
             const left = new Set(gapsIn(b.text, entry.graphics));
-            if (!left.size) return;
-            // one strip per run of uncovered sentences, in order
             let run = [];
-            const flush = () => { if (run.length) entry.graphics.push({ ...base, covers: run.join(" "), filled: true }); run = []; };
-            sentencesOf(b.text).forEach((x) => { if (left.has(x)) run.push(x); else flush(); });
+            const flush = () => {
+              const src = latest || first || fallback;
+              if (run.length && src && src.headline) entry.graphics.push({ ...src, covers: run.join(" "), filled: true });
+              run = [];
+            };
+            sentences.forEach((x) => {
+              if (left.has(x)) { run.push(x); return; }
+              flush();
+              const here = over.filter((o) => o.at.includes(x));
+              if (here.length) latest = here[here.length - 1].g;
+            });
             flush();
           });
         }
