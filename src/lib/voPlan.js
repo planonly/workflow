@@ -128,7 +128,11 @@ function timeAt(text, idx, edge) {
   while ((m = MARK.exec(text))) { if (m.index <= idx) last = m; else { next = m; break; } }
   if (!last) return null;
   const a = toSec(last[1]), b = toSec(last[2]);
-  const from = last.index + last[0].length, to = next ? next.index : text.length;
+  let from = last.index + last[0].length;
+  const to = next ? next.index : text.length;
+  // the speaker's name at the start of the line isn't spoken
+  const sp = text.slice(from, to).match(/^\s*[A-Z][\w.'’ -]{0,40}:\s+/);
+  if (sp) from += sp[0].length;
   const count = (s) => (s.match(/[A-Za-z0-9][^\s]*/g) || []).length;
   const all = count(text.slice(from, to)), before = count(text.slice(from, idx));
   if (!all) return edge === "end" ? b : a;
@@ -179,7 +183,9 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   const clean = cleanTranscript(transcript || "");
   const items = [];
   // a cold open never ends on the anchor's handoff to someone the video doesn't play (packages made before this rule too)
-  const co = dropHandoff(voiceover.coldOpen);
+  // (unless the soundbite it throws to plays right after it)
+  const first = (voiceover.blocks || [])[0];
+  const co = first && first.type === "clip" ? voiceover.coldOpen : dropHandoff(voiceover.coldOpen);
   if (co && (co.startsWith || co.quote)) items.push({ id: "open", type: "open", label: "Cold open", ...co, ...locateClip(clean, co) });
   let n = { vo: 0, clip: 0 };
   (voiceover.blocks || []).forEach((b) => {

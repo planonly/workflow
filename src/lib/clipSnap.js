@@ -87,15 +87,16 @@ export function dropHandoff(clip) {
 // ("Here is the FBI's director…"), which is left out. Null when the source has no such intro (a speech, a
 // hearing, raw footage): the script then chooses its own opening.
 const GREETING = /^(?:good (?:morning|afternoon|evening)|welcome (?:back|to)|hello|hi\b|thanks? (?:you )?for (?:joining|watching|being)|i'?m [A-Z]|this is [A-Z])/i;
-export function anchorIntro(transcript, { maxWords = 90 } = {}) {
+const secs = (hms) => { const m = String(hms || "").match(/^(\d{1,2}):(\d{2}):(\d{2})$/); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : null; };
+export function anchorIntro(transcript, { maxWords = 90, maxBite = 40 } = {}) {
   const words = wordsOf(transcript);
   if (words.length < 20) return null;
   const who = words[0].speaker;
   // sentences of the opening speaker, in order, as word ranges
   const sentences = [];
-  let from = 0, handedOff = false;
+  let from = 0, handedOff = false, otherAt = -1;
   for (let k = 0; k < words.length && k < maxWords + 60; k++) {
-    if (who && words[k].speaker && words[k].speaker !== who) { handedOff = true; break; }
+    if (who && words[k].speaker && words[k].speaker !== who) { handedOff = true; otherAt = k; break; }
     if (ends(words[k].raw)) { sentences.push([from, k]); from = k + 1; }
   }
   const text = ([a, b]) => words.slice(a, b + 1).map((w) => w.raw).join(" ");
@@ -113,7 +114,34 @@ export function anchorIntro(transcript, { maxWords = 90 } = {}) {
   if (b - a + 1 < 15) return null;
   // proceedings (a hearing, a floor session, a briefing opening) are not a news anchor's intro
   if (/\b(come to order|the committee will|i (?:now )?recognize|the gentle(?:man|woman|lady)|without objection|pledge of allegiance|the chair (?:recognizes|will))\b/i.test(text([a, b]))) return null;
-  const quote = words.slice(a, b + 1).map((w) => w.raw).join(" ");
+  // THE SOUNDBITE IT THROWS TO: when the anchor's very last line is the handoff and the next speaker starts right
+  // after it, that speaker's stretch (until someone else speaks) plays straight after the intro, so the throw keeps
+  // its promise. Only a short one (up to maxBite seconds); a long one, or one we can't place, ends the intro
+  // before the throw instead.
+  const soundbite = (() => {
+    const hand = sentences[end];
+    if (!hand || end !== sentences.length - 1 || otherAt !== hand[1] + 1 || last !== end - 1) return null;
+    const s2 = words[otherAt].speaker;
+    let z = otherAt;
+    while (z + 1 < words.length && words[z + 1].speaker === s2) z++;
+    const t0 = secs(words[otherAt].start), t1 = secs(words[z].end || words[z].start);
+    if (t0 == null || t1 == null || t1 - t0 < 3 || t1 - t0 > maxBite) return null;
+    return {
+      type: "clip", speaker: s2, startsWith: words.slice(otherAt, otherAt + 8).map((w) => w.raw).join(" "),
+      endsWith: words.slice(Math.max(otherAt, z - 7), z + 1).map((w) => w.raw).join(" "),
+      timecode: `${words[otherAt].start} - ${words[z].end || words[z].start}`,
+      quote: words.slice(otherAt, z + 1).map((w) => w.raw).join(" "), throwLine: text(hand), seconds: t1 - t0,
+    };
+  })();
+  const b2 = soundbite ? sentences[end][1] : b;
+  const quote = words.slice(a, b2 + 1).map((w) => w.raw).join(" ");
+  if (soundbite) return {
+    speaker: who || "Anchor", startsWith: words.slice(a, a + 8).map((w) => w.raw).join(" "),
+    endsWith: words.slice(Math.max(a, b2 - 7), b2 + 1).map((w) => w.raw).join(" "),
+    timecode: words[a].start ? `${words[a].start} - ${words[b2].end || words[b2].start}` : "",
+    quote, lastLine: text(sentences[end]), soundbite,
+    why: "The anchor's own introduction and the soundbite it throws to: the video starts the way the news did.", anchorIntro: true,
+  };
   return {
     speaker: who || "Anchor", startsWith: words.slice(a, a + 8).map((w) => w.raw).join(" "),
     endsWith: words.slice(Math.max(a, b - 7), b + 1).map((w) => w.raw).join(" "),
@@ -122,3 +150,6 @@ export function anchorIntro(transcript, { maxWords = 90 } = {}) {
     why: "The anchor's own introduction, up to where they hand off: the video starts the way the news did.", anchorIntro: true,
   };
 }
+
+// Where a phrase sits in the transcript, as a word position (-1 if not found).
+export function wordIndexOf(transcript, phrase) { return find(wordsOf(transcript), phrase); }

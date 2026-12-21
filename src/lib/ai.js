@@ -1,7 +1,7 @@
 import { VO_SYSTEM } from "./voPrompt";
 import ICONS from "./icons.json";
 import { gapsIn, sentencesOf } from "./coverage";
-import { snapClip, dropHandoff, anchorIntro } from "./clipSnap";
+import { snapClip, dropHandoff, anchorIntro, wordIndexOf } from "./clipSnap";
 import { sourceOf, parseSources, sourceLabel } from "./sources";
 import { providerOf, streamGemini } from "./providers";
 import { STYLES, styleById, styleMenu } from "./bespoke/styles";
@@ -1764,7 +1764,10 @@ export function buildVoiceoverPrompt(transcript, task) {
   const cleaned = cleanTranscript(transcript);
   // a broadcast source: the cold open is the anchor's intro, chosen here, and the first narration is written to follow it
   const intro = broadcastSource(task) ? anchorIntro(cleaned) : null;
-  if (intro) bits.push(`\nTHE COLD OPEN IS ALREADY CHOSEN: the source anchor's own introduction, up to where they hand off. Return it as "coldOpen" exactly as given (speaker, startsWith, endsWith, timecode, quote).\n  speaker: ${intro.speaker}\n  startsWith: ${intro.startsWith}\n  endsWith: ${intro.endsWith}\n  timecode: ${intro.timecode}\n  quote: "${intro.quote}"\nThe anchor's last line before our narration: "${intro.lastLine}"\nOUR FIRST NARRATION PICKS UP RIGHT THERE: its first sentence carries on from that last line, the way a second anchor takes over from the first: the next fact or the newest development, said as if the viewer has just heard the intro. It never repeats or rephrases anything the anchor said, never re-introduces the story, and never jumps to a different part of it.`);
+  if (intro && intro.soundbite) {
+    const sb = intro.soundbite;
+    bits.push(`\nTHE OPENING IS ALREADY CHOSEN: the source anchor's own introduction, ending on their throw to a soundbite, and then that soundbite, the way the source ran it.\n  1. Return the intro as "coldOpen" exactly as given:\n     speaker: ${intro.speaker}\n     startsWith: ${intro.startsWith}\n     endsWith: ${intro.endsWith}\n     timecode: ${intro.timecode}\n     quote: "${intro.quote}"\n  2. The FIRST entry in "blocks" is that soundbite, as a clip, with these words exactly (startsWith, endsWith, timecode, quote), the speaker's real name as the anchor's throw names them ("${sb.throwLine}"; the transcript label "${sb.speaker}" is automatic and may be wrong), and its "why":\n     startsWith: ${sb.startsWith}\n     endsWith: ${sb.endsWith}\n     timecode: ${sb.timecode}\n     quote: "${sb.quote}"\nOUR FIRST NARRATION COMES AFTER THAT SOUNDBITE and picks up from it, the way an anchor comes back from a soundbite: straight to what it means or the next development, as if the viewer has just heard the intro and the soundbite. It never repeats or rephrases what the anchor or the soundbite said, never re-introduces who just spoke, and never re-introduces the story. Don't use this soundbite again later in the video.`);
+  } else if (intro) bits.push(`\nTHE COLD OPEN IS ALREADY CHOSEN: the source anchor's own introduction, up to where they hand off. Return it as "coldOpen" exactly as given (speaker, startsWith, endsWith, timecode, quote).\n  speaker: ${intro.speaker}\n  startsWith: ${intro.startsWith}\n  endsWith: ${intro.endsWith}\n  timecode: ${intro.timecode}\n  quote: "${intro.quote}"\nThe anchor's last line before our narration: "${intro.lastLine}"\nOUR FIRST NARRATION PICKS UP RIGHT THERE: its first sentence carries on from that last line, the way a second anchor takes over from the first: the next fact or the newest development, said as if the viewer has just heard the intro. It never repeats or rephrases anything the anchor said, never re-introduces the story, and never jumps to a different part of it.`);
   const minutes = Math.round(estimateSeconds(cleaned) / 60);
   bits.push(`\nTRANSCRIPT LENGTH: roughly ${minutes < 1 ? "under a minute" : `${minutes} minute${minutes === 1 ? "" : "s"}`} of speech.`);
   return `${bits.join("\n")}\n\nWrite the ${task && task.outputType === "segment" ? "news segment" : "voice-over video"} for this source.\n\n${task && task.sourceKind === "article" && task.outputType !== "segment" ? "Article" : "Transcript"}:\n\n${cleaned}`;
@@ -2229,10 +2232,17 @@ export function narrationFlaws(vo, fmt = "explainer") {
     });
     // the first narration carries on from the cold open: it never says again what the anchor just said
     if (b === firstVo && vo.coldOpen && vo.coldOpen.quote && ss[0]) {
-      const content = (t) => new Set(String(t).toLowerCase().replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter((w) => w.length > 3));
-      const said = content(vo.coldOpen.quote), first = [...content(ss[0])];
-      if (first.length >= 4 && first.filter((w) => said.has(w)).length / first.length >= 0.5)
-        out.push({ id: b.id, line: ss[0], why: `repeats what the anchor said in the cold open; pick up where they stop ("${String(vo.coldOpen.lastLine || vo.coldOpen.quote).slice(-120)}") with the next fact` });
+      const SMALL = new Set("that this with from have has had were will they them their said says been into than then what when where which while about after also just only more most some such very".split(" "));
+      const content = (t) => new Set(String(t).toLowerCase().replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter((w) => w.length > 3 && !SMALL.has(w)));
+      const bite = blocks[0] && blocks[0].type === "clip" && blocks.indexOf(b) === 1 ? ` ${blocks[0].quote || ""}` : "";
+      const said = content(vo.coldOpen.quote + bite), first = [...content(ss[0])];
+      // the same key words (topic words alone, like "task force" or "subway", don't count), or the same run of words
+      const tri = (t) => { const w = String(t).toLowerCase().replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter(Boolean); return w.slice(0, -2).map((x, i) => `${x} ${w[i + 1]} ${w[i + 2]}`); };
+      const saidTri = new Set(tri(vo.coldOpen.quote + bite)), firstTri = tri(ss[0]);
+      const sameWords = first.length >= 4 && first.filter((w) => said.has(w)).length / first.length >= 0.7;
+      const sameRun = firstTri.length >= 4 && firstTri.filter((x) => saidTri.has(x)).length / firstTri.length >= 0.3;
+      if (sameWords || sameRun)
+        out.push({ id: b.id, line: ss[0], why: `repeats what the viewer just heard in ${bite ? "the cold open or the soundbite" : "the cold open"}; ${bite ? "come back from the soundbite with what it means or the next development" : `pick up where it stops ("${String(vo.coldOpen.lastLine || vo.coldOpen.quote).slice(-120)}") with the next fact`}` });
     }
     if (b === firstVo && /\b(the answer is|the answer:|it turns out)\b/i.test(b.text))
       out.push({ id: b.id, line: ss.find((x) => /\b(the answer|it turns out)\b/i.test(x)) || "", why: "gives away the video's answer in the first narration" });
@@ -2419,7 +2429,19 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     vo.blocks = vo.blocks.map((b) => (b.type === "clip" ? snapClip(b, transcript) : b));
     // a broadcast source opens on the intro the writer was given (picked from the transcript before writing)
     const intro = broadcastSource(task) ? anchorIntro(cleanTranscript(transcript)) : null;
-    if (intro) vo.coldOpen = { ...intro, why: (vo.coldOpen && vo.coldOpen.why) || intro.why };
+    if (intro) {
+      const { soundbite, ...open } = intro;
+      vo.coldOpen = { ...open, why: (vo.coldOpen && vo.coldOpen.why) || intro.why };
+      // the soundbite the intro throws to plays first: the script's own copy of it (it names the speaker), else ours
+      if (soundbite) {
+        const at = (c) => (c && c.type === "clip" ? wordIndexOf(transcript, c.startsWith || c.quote) : -1);
+        const want = wordIndexOf(transcript, soundbite.startsWith);
+        const mine = vo.blocks.find((c) => c.type === "clip" && want >= 0 && Math.abs(at(c) - want) <= 3);
+        vo.blocks = vo.blocks.filter((c) => c !== mine && !(c.type === "clip" && want >= 0 && Math.abs(at(c) - want) <= 3));
+        const { throwLine, seconds, ...clip } = soundbite;
+        vo.blocks.unshift({ ...clip, ...(mine ? { speaker: mine.speaker || clip.speaker, why: mine.why || "", label: mine.label || "" } : { label: "The soundbite the anchor throws to", why: "The anchor's intro promises this soundbite." }), id: (mine && mine.id) || "open-bite", type: "clip" });
+      }
+    }
     else if (vo.coldOpen) vo.coldOpen = dropHandoff(snapClip(vo.coldOpen, transcript, { withQuestion: false, maxWords: 60 }));
     // which source video each clip is really from: found by its words, whatever the model said
     const tagSource = (c) => { const src = sourceOf(transcript, c.startsWith || c.quote); return src && parseSources(transcript).length > 1 ? { ...c, source: src.id, sourceName: sourceLabel(src), sourceLink: src.link || "" } : c; };
