@@ -42,7 +42,7 @@ jobs:
         working-directory: functions
       - name: Test the watcher
         if: steps.key.outputs.ready == 'true'
-        run: node watch.test.js && node run.test.js && node news.test.js
+        run: node watch.test.js && node run.test.js && node news.test.js && node articles.test.js && node articles.run.test.js
         working-directory: functions
       - uses: google-github-actions/auth@v2
         if: steps.key.outputs.ready == 'true'

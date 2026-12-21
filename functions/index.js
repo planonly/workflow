@@ -252,3 +252,230 @@ exports.newsTicker = functions
     return null;
   });
 exports._refreshTicker = refreshTicker;
+
+// ---- the article watcher (see articles.js) ----
+// Every five minutes each news provider switched on in Settings → Watch news
+// sites is read; each new article becomes an Explainer Desk task.
+const A = require("./articles");
+const UA = "Mozilla/5.0 (compatible; FoundingPressWatcher/1.0; +https://planonly.github.io/workflow/)";
+const MAX_PER_RUN = 30;          // the rest wait for the next run
+const MAX_AGE_MS = 48 * 3600e3;  // older articles are never made into tasks
+const STORY_WINDOW_MS = 12 * 3600e3;
+
+async function getText(url, ms = 10000) {
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), ms);
+  try {
+    const r = await fetch(url, { headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.8" }, redirect: "follow", signal: ac.signal });
+    if (!r.ok) throw new Error(`answered ${r.status}`);
+    return await r.text();
+  } catch (e) {
+    throw new Error(e && e.name === "AbortError" ? "took too long to answer" : String((e && e.message) || e));
+  } finally { clearTimeout(t); }
+}
+
+const isGoogle = (u) => /news\.google\.com\//.test(u);
+async function readFeed(feed) {
+  const items = A.parseFeed(await getText(feed.url, 12000));
+  if (isGoogle(feed.url)) items.forEach((i) => { const s = A.splitSource(i.title); i.title = s.title; });
+  return items;
+}
+
+// The article's text and picture, by the provider's kind: straight from the
+// feed, from its free page, or none (paywalled, or a site that turns readers away).
+async function articleBody(prov, item) {
+  if (prov.text === "feed" && item.contentText && item.contentText.length >= 400) return { text: item.contentText.slice(0, 40000), image: item.image };
+  if (prov.text === "page" || prov.text === "feed") {
+    try { const x = A.extractArticle(await getText(item.link)); return { text: x.text, image: item.image || x.image }; } catch (e) { return { text: "", image: item.image }; }
+  }
+  return { text: "", image: item.image };
+}
+
+const activeFeeds = (p) => (p.on === false ? [] : (p.feeds || []).filter((f) => f.on));
+
+// One new article -> a task (or its link added to the task of the same story)
+async function makeArticleTask({ c, cfg, now, stories, test }) {
+  const { prov, feed, item } = c;
+  const key = A.seenId(item.link);
+  const seenRef = db.collection("artSeen").doc(key);
+  if (!test) {
+    const same = stories.find((s) => A.sameStory(s.title, item.title));
+    if (same) {
+      const taskRef = db.collection("tasks").doc(same.taskId);
+      await db.runTransaction(async (tx) => {
+        const s = await tx.get(seenRef);
+        if (s.exists) return;
+        const t = await tx.get(taskRef);
+        if (t.exists) {
+          const links = Array.isArray(t.get("links")) ? t.get("links") : [];
+          if (!links.some((l) => l && l.url === item.link)) tx.set(taskRef, { links: [...links, { label: `${prov.name}${feed.opinion ? " (opinion)" : ""}`, url: item.link }] }, { merge: true });
+        }
+        tx.set(seenRef, { providerId: prov.id, at: now, result: "same story", taskId: same.taskId });
+      });
+      return { result: "same story", taskId: same.taskId };
+    }
+  }
+  const body = await articleBody(prov, item);
+  const assignee = cfg.overrideUid || prov.assignToUid || null;
+  const taskRef = db.collection("tasks").doc();
+  const task = A.taskFor({ item, prov, feed, cfg, order: await nextOrder(assignee), now, newId: taskRef.id, text: body.text, image: body.image });
+  if (test) { task.autoSource.test = true; task.autoSource.testRunId = test; task.description = `Test run: ${task.description}`; }
+  const made = await db.runTransaction(async (tx) => {
+    const s = await tx.get(seenRef);
+    if (s.exists && (!test || s.get("result") === "task")) return false;
+    tx.set(taskRef, task);
+    tx.set(seenRef, { providerId: prov.id, at: now, result: "task", taskId: taskRef.id, ...(test ? { test: true } : {}) });
+    tx.set(db.collection("artStories").doc(taskRef.id), { title: item.title, taskId: taskRef.id, providerId: prov.id, at: now });
+    return true;
+  });
+  if (!made) return { result: "already a task" };
+  if (body.text) {
+    await db.collection("transcripts").doc(`task-${taskRef.id}`).set({
+      transcript: A.composeSource({ outlet: prov.name, name: item.title, link: item.link, text: body.text }), taskId: taskRef.id,
+    });
+  }
+  stories.push({ title: item.title, taskId: taskRef.id });
+  return { result: "task", taskId: taskRef.id, title: task.title, hasText: !!body.text };
+}
+
+// Providers' changes merged into whatever Settings holds now
+async function saveProviders(ref, patch, extra) {
+  await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const cur = (s.exists && s.data()) || {};
+    const providers = (cur.providers || []).map((p) => {
+      const d = patch[p.id];
+      if (!d) return p;
+      const { feedsPrimed, ...rest } = d;
+      const feeds = feedsPrimed ? (p.feeds || []).map((f) => (feedsPrimed[f.url] ? { ...f, primedAt: feedsPrimed[f.url] } : f)) : p.feeds;
+      return { ...p, ...rest, feeds };
+    });
+    tx.set(ref, { providers, ...extra }, { merge: true });
+  });
+}
+
+async function recentStories(now) {
+  const cutoff = new Date(Date.parse(now) - STORY_WINDOW_MS).toISOString();
+  const q = await db.collection("artStories").where("at", ">=", cutoff).get();
+  const out = [];
+  q.forEach((d) => out.push({ title: d.get("title"), taskId: d.get("taskId") }));
+  return out;
+}
+
+// A TEST RUN from Settings: for each chosen provider, its newest article
+// becomes a task now, labelled "Test run", whether the watcher is on or off.
+async function articleTestRun(ref, cfg) {
+  const req = cfg.testRequest;
+  const now = new Date().toISOString();
+  const all = Array.isArray(cfg.providers) ? cfg.providers : [];
+  const chosen = all.filter((p) => (Array.isArray(req.providerIds) && req.providerIds.length ? req.providerIds.includes(p.id) : activeFeeds(p).length));
+  const items = [];
+  const patch = {};
+  for (const prov of chosen) {
+    const feeds = activeFeeds(prov).length ? activeFeeds(prov) : (prov.feeds || []);
+    let picked = null;
+    const problems = [];
+    for (const feed of feeds) {
+      try {
+        const list = await readFeed(feed);
+        if (!picked && list.length) picked = { prov, feed, item: list[0] };
+        // a provider's other current articles count as already there, so switching it on doesn't flood Tasks
+        if (!feed.primedAt) {
+          const b = db.batch();
+          list.forEach((i) => b.set(db.collection("artSeen").doc(A.seenId(i.link)), { providerId: prov.id, at: now, result: "already there" }, { merge: true }));
+          await b.commit();
+          patch[prov.id] = { ...(patch[prov.id] || {}), feedsPrimed: { ...((patch[prov.id] || {}).feedsPrimed || {}), [feed.url]: now } };
+        }
+      } catch (e) { problems.push(`${feed.label}: ${e.message}`); }
+    }
+    if (!picked) { items.push({ provider: prov.name, result: "error", error: problems.join("; ") || "no articles in its feeds" }); continue; }
+    try {
+      const r = await makeArticleTask({ c: picked, cfg, now, stories: [], test: req.id });
+      items.push({ provider: prov.name, title: picked.item.title, result: r.result, taskId: r.taskId, hasText: r.hasText, problems: problems.join("; ") });
+    } catch (e) { items.push({ provider: prov.name, result: "error", error: String(e.message || e).slice(0, 200) }); }
+  }
+  await saveProviders(ref, patch, { testResult: { id: req.id, at: now, items } });
+  return items;
+}
+
+async function runArticles() {
+  const ref = db.collection("meta").doc("articleWatch");
+  let snap = await ref.get();
+  if (!snap.exists) return { skipped: "not set up" };
+  let cfg = snap.data() || {};
+  if (cfg.testRequest && cfg.testRequest.id && (!cfg.testResult || cfg.testResult.id !== cfg.testRequest.id)) {
+    await articleTestRun(ref, cfg);
+    snap = await ref.get();
+    cfg = snap.data() || {};
+  }
+  if (!cfg.enabled) return { skipped: "switched off" };
+  const now = new Date().toISOString();
+  const patch = {};
+  const put = (id, f) => { patch[id] = { ...(patch[id] || {}), ...f, ...(f.feedsPrimed ? { feedsPrimed: { ...((patch[id] || {}).feedsPrimed || {}), ...f.feedsPrimed } } : {}) }; };
+  const providers = (Array.isArray(cfg.providers) ? cfg.providers : []).filter((p) => activeFeeds(p).length);
+
+  // 1. every switched-on feed, at once
+  const reads = await Promise.all(providers.flatMap((prov) => activeFeeds(prov).map(async (feed) => {
+    try { return { prov, feed, items: await readFeed(feed) }; } catch (e) { return { prov, feed, error: e.message }; }
+  })));
+
+  // 2. what's new: not seen before. A feed's first look only remembers what's
+  // already there, so switching a provider on never floods Tasks.
+  const errors = {};
+  const byKey = new Map();
+  for (const r of reads) {
+    if (r.error) { (errors[r.prov.id] = errors[r.prov.id] || []).push(`${r.feed.label}: ${r.error}`); continue; }
+    if (!r.feed.primedAt) {
+      const b = db.batch();
+      r.items.forEach((i) => b.set(db.collection("artSeen").doc(A.seenId(i.link)), { providerId: r.prov.id, at: now, result: "already there" }, { merge: true }));
+      await b.commit();
+      put(r.prov.id, { feedsPrimed: { [r.feed.url]: now } });
+      continue;
+    }
+    for (const item of r.items) {
+      const k = A.seenId(item.link);
+      if (!byKey.has(k)) byKey.set(k, { prov: r.prov, feed: r.feed, item, key: k });
+    }
+  }
+  providers.forEach((p) => put(p.id, { lastCheckedAt: now, error: (errors[p.id] || []).join("; ").slice(0, 300) }));
+  let fresh = [...byKey.values()];
+  if (fresh.length) {
+    const seen = [];
+    for (let i = 0; i < fresh.length; i += 100) seen.push(...(await db.getAll(...fresh.slice(i, i + 100).map((c) => db.collection("artSeen").doc(c.key)))));
+    fresh = fresh.filter((c, i) => !seen[i].exists);
+  }
+  // too old to be news: remembered, never made into a task
+  const old = fresh.filter((c) => Date.parse(c.item.published) < Date.parse(now) - MAX_AGE_MS);
+  if (old.length) { const b = db.batch(); old.forEach((c) => b.set(db.collection("artSeen").doc(c.key), { providerId: c.prov.id, at: now, result: "too old" })); await b.commit(); }
+  fresh = fresh.filter((c) => !old.includes(c))
+    .sort((a, b) => (Date.parse(a.item.published) || 0) - (Date.parse(b.item.published) || 0))
+    .slice(0, MAX_PER_RUN);
+  if (!fresh.length) { await saveProviders(ref, patch, { lastRunAt: now, lastRunError: "" }); return { created: 0 }; }
+
+  // 3. a task for each, oldest first; the same story from a second provider joins the first task
+  const stories = await recentStories(now);
+  let created = 0;
+  for (const c of fresh) {
+    try {
+      const r = await makeArticleTask({ c, cfg, now, stories });
+      if (r.result === "task") { created += 1; put(c.prov.id, { lastItemAt: now, lastItemTitle: c.item.title }); }
+    } catch (e) { functions.logger.warn(`article ${c.item.link}: ${e.message}`); }
+  }
+  await saveProviders(ref, patch, { lastRunAt: now, lastRunError: "" });
+  return { created };
+}
+
+exports.watchArticles = functions
+  .runWith({ timeoutSeconds: 240, memory: "512MB" })
+  .pubsub.schedule("every 5 minutes")
+  .onRun(async () => {
+    try {
+      const r = await runArticles();
+      if (r && r.created) functions.logger.info(`Created ${r.created} article task(s)`);
+    } catch (e) {
+      functions.logger.error(e);
+      await db.collection("meta").doc("articleWatch").set({ lastRunAt: new Date().toISOString(), lastRunError: String(e.message || e).slice(0, 300) }, { merge: true }).catch(() => {});
+    }
+    return null;
+  });
+exports._runArticles = runArticles;

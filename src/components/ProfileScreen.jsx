@@ -4,6 +4,7 @@ import { LogOut, Plus, X } from "./Icon";
 import firebase from "../lib/firebase";
 import { listVoices, listModels, credits, speak, familyOf, FIELDS, voiceOwnSettings } from "../lib/eleven";
 import YouTubeWatch from "./YouTubeWatch";
+import ArticleWatch from "./ArticleWatch";
 
 // Settings: your own account for everyone; the team, Clip Studio and the
 // voice-over voice for admins. One section at a time, picked from the menu.
@@ -163,6 +164,7 @@ export default function ProfileScreen({ user, profiles, myRole, isAdmin, channel
     { id: "studio", label: "Clip Studio" },
     { id: "voice", label: "Voice-over audio" },
     ...(isAdmin ? [{ id: "youtube", label: "Watch YouTube" }] : []),
+    ...(isAdmin ? [{ id: "news", label: "Watch news sites" }] : []),
   ];
   const [section, setSection] = useState(() => {
     try { const s = sessionStorage.getItem("settingsSection"); return sections.some((x) => x.id === s) ? s : "account"; } catch (e) { return "account"; }
@@ -214,6 +216,7 @@ export default function ProfileScreen({ user, profiles, myRole, isAdmin, channel
           {section === "studio" && <StudioSection isAdmin={isAdmin} aiConfig={aiConfig} onSave={onSaveAiConfig} />}
           {section === "voice" && <VoiceSettings isAdmin={isAdmin} aiConfig={aiConfig} aiConfigReady={aiConfigReady} onSave={onSaveAiConfig} />}
           {section === "youtube" && isAdmin && <YouTubeWatch profiles={profiles} channels={channels || []} Card={Card} Field={Field} Secret={Secret} StatusLine={StatusLine} />}
+          {section === "news" && isAdmin && <ArticleWatch profiles={profiles} channels={channels || []} Card={Card} Field={Field} StatusLine={StatusLine} />}
         </main>
       </div>
     </div>

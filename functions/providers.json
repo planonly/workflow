@@ -1,0 +1,647 @@
+[
+ {
+  "id": "ap",
+  "name": "AP",
+  "group": "Wire services",
+  "text": "page",
+  "paywalled": false,
+  "note": "AP's own feeds stopped in 2024; these are the feeds AP posts on Flipboard.",
+  "feeds": [
+   {
+    "label": "Top stories",
+    "url": "https://flipboard.com/@associatedpress/top-stories-u7govdf1z.rss",
+    "on": true
+   },
+   {
+    "label": "Everything AP shares",
+    "url": "https://flipboard.com/@AssociatedPress.rss",
+    "on": true
+   }
+  ]
+ },
+ {
+  "id": "reuters",
+  "name": "Reuters",
+  "group": "Wire services",
+  "text": "none",
+  "paywalled": false,
+  "note": "No feed of its own since 2020. Headline and link only.",
+  "feeds": [
+   {
+    "label": "All stories (Google News)",
+    "url": "https://news.google.com/rss/search?q=when:1d+site:reuters.com&hl=en-US&gl=US&ceid=US:en",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "afp",
+  "name": "AFP",
+  "group": "Wire services",
+  "text": "none",
+  "paywalled": false,
+  "note": "No public story feed. Headline and link only.",
+  "feeds": [
+   {
+    "label": "All stories (Google News)",
+    "url": "https://news.google.com/rss/search?q=when:1d+site:afp.com&hl=en-US&gl=US&ceid=US:en",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "upi",
+  "name": "UPI",
+  "group": "Wire services",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "Top news",
+    "url": "https://rss.upi.com/news/top_news.rss",
+    "on": true
+   },
+   {
+    "label": "U.S. news",
+    "url": "https://rss.upi.com/news/tn_us.rss",
+    "on": true
+   }
+  ]
+ },
+ {
+  "id": "bloomberg",
+  "name": "Bloomberg",
+  "group": "Wire services",
+  "text": "none",
+  "paywalled": true,
+  "note": "",
+  "feeds": [
+   {
+    "label": "Politics",
+    "url": "https://www.bloomberg.com/feeds/politics/news.rss",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "yahoo",
+  "name": "Yahoo News",
+  "group": "Wire services",
+  "text": "page",
+  "paywalled": false,
+  "note": "Many items are AP and Reuters stories.",
+  "feeds": [
+   {
+    "label": "Top stories",
+    "url": "https://news.yahoo.com/rss/topstories",
+    "on": true
+   }
+  ]
+ },
+ {
+  "id": "fox",
+  "name": "Fox News",
+  "group": "TV networks",
+  "text": "feed",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "Latest",
+    "url": "https://moxie.foxnews.com/google-publisher/latest.xml",
+    "on": true
+   },
+   {
+    "label": "Politics",
+    "url": "https://moxie.foxnews.com/google-publisher/politics.xml",
+    "on": true
+   },
+   {
+    "label": "U.S.",
+    "url": "https://moxie.foxnews.com/google-publisher/us.xml",
+    "on": true
+   },
+   {
+    "label": "World",
+    "url": "https://moxie.foxnews.com/google-publisher/world.xml",
+    "on": true
+   },
+   {
+    "label": "Opinion",
+    "url": "https://moxie.foxnews.com/google-publisher/opinion.xml",
+    "on": true,
+    "opinion": true
+   }
+  ]
+ },
+ {
+  "id": "nbc",
+  "name": "NBC News",
+  "group": "TV networks",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "News",
+    "url": "https://feeds.nbcnews.com/nbcnews/public/news",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "cbs",
+  "name": "CBS News",
+  "group": "TV networks",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "Main",
+    "url": "https://www.cbsnews.com/latest/rss/main",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "abc",
+  "name": "ABC News",
+  "group": "TV networks",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "Top stories",
+    "url": "https://abcnews.go.com/abcnews/topstories",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "msnow",
+  "name": "MS NOW",
+  "group": "TV networks",
+  "text": "feed",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All stories",
+    "url": "https://www.ms.now/feed",
+    "on": true
+   }
+  ]
+ },
+ {
+  "id": "cnn",
+  "name": "CNN",
+  "group": "TV networks",
+  "text": "none",
+  "paywalled": false,
+  "note": "CNN's own feeds stopped in 2024. Headline and link only.",
+  "feeds": [
+   {
+    "label": "All stories (Google News)",
+    "url": "https://news.google.com/rss/search?q=when:1d+site:cnn.com&hl=en-US&gl=US&ceid=US:en",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "npr",
+  "name": "NPR",
+  "group": "TV networks",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "News",
+    "url": "https://feeds.npr.org/1001/rss.xml",
+    "on": false
+   },
+   {
+    "label": "Politics",
+    "url": "https://feeds.npr.org/1014/rss.xml",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "pbs",
+  "name": "PBS NewsHour",
+  "group": "TV networks",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "Headlines",
+    "url": "https://www.pbs.org/newshour/feeds/rss/headlines",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "politico",
+  "name": "Politico",
+  "group": "Political news sites",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "Top picks",
+    "url": "https://www.politico.com/rss/politicopicks.xml",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "thehill",
+  "name": "The Hill",
+  "group": "Political news sites",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All stories",
+    "url": "https://thehill.com/feed/",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "axios",
+  "name": "Axios",
+  "group": "Political news sites",
+  "text": "feed",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "Top stories",
+    "url": "https://api.axios.com/feed/top/",
+    "on": true
+   }
+  ]
+ },
+ {
+  "id": "nypost",
+  "name": "NY Post",
+  "group": "Political news sites",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All stories",
+    "url": "https://nypost.com/feed/",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "newsweek",
+  "name": "Newsweek",
+  "group": "Political news sites",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All stories",
+    "url": "https://www.newsweek.com/rss",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "rcp",
+  "name": "RealClearPolitics",
+  "group": "Political news sites",
+  "text": "none",
+  "paywalled": false,
+  "note": "Links to other outlets' stories.",
+  "feeds": [
+   {
+    "label": "Front page",
+    "url": "https://www.realclearpolitics.com/index.xml",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "examiner",
+  "name": "Washington Examiner",
+  "group": "Political news sites",
+  "text": "none",
+  "paywalled": false,
+  "note": "No feed found. Headline and link only.",
+  "feeds": [
+   {
+    "label": "All stories (Google News)",
+    "url": "https://news.google.com/rss/search?q=when:1d+site:washingtonexaminer.com&hl=en-US&gl=US&ceid=US:en",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "wtimes",
+  "name": "Washington Times",
+  "group": "Political news sites",
+  "text": "none",
+  "paywalled": false,
+  "note": "No feed found. Headline and link only.",
+  "feeds": [
+   {
+    "label": "All stories (Google News)",
+    "url": "https://news.google.com/rss/search?q=when:1d+site:washingtontimes.com&hl=en-US&gl=US&ceid=US:en",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "newsmax",
+  "name": "Newsmax",
+  "group": "Political news sites",
+  "text": "none",
+  "paywalled": false,
+  "note": "No feed found. Headline and link only.",
+  "feeds": [
+   {
+    "label": "All stories (Google News)",
+    "url": "https://news.google.com/rss/search?q=when:1d+site:newsmax.com&hl=en-US&gl=US&ceid=US:en",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "nyt",
+  "name": "New York Times",
+  "group": "Newspapers",
+  "text": "none",
+  "paywalled": true,
+  "note": "",
+  "feeds": [
+   {
+    "label": "Home page",
+    "url": "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml",
+    "on": false
+   },
+   {
+    "label": "Politics",
+    "url": "https://rss.nytimes.com/services/xml/rss/nyt/Politics.xml",
+    "on": false
+   },
+   {
+    "label": "Opinion",
+    "url": "https://rss.nytimes.com/services/xml/rss/nyt/Opinion.xml",
+    "on": false,
+    "opinion": true
+   }
+  ]
+ },
+ {
+  "id": "wsj",
+  "name": "Wall Street Journal",
+  "group": "Newspapers",
+  "text": "none",
+  "paywalled": true,
+  "note": "",
+  "feeds": [
+   {
+    "label": "U.S. news",
+    "url": "https://feeds.content.dowjones.io/public/rss/RSSUSnews",
+    "on": false
+   },
+   {
+    "label": "Politics",
+    "url": "https://feeds.content.dowjones.io/public/rss/socialpoliticsfeed",
+    "on": false
+   },
+   {
+    "label": "Opinion",
+    "url": "https://feeds.content.dowjones.io/public/rss/RSSOpinion",
+    "on": true,
+    "opinion": true
+   }
+  ]
+ },
+ {
+  "id": "wapo",
+  "name": "Washington Post",
+  "group": "Newspapers",
+  "text": "none",
+  "paywalled": true,
+  "note": "",
+  "feeds": [
+   {
+    "label": "National",
+    "url": "https://feeds.washingtonpost.com/rss/national",
+    "on": false
+   },
+   {
+    "label": "Politics",
+    "url": "https://feeds.washingtonpost.com/rss/politics",
+    "on": false
+   },
+   {
+    "label": "Opinions",
+    "url": "https://feeds.washingtonpost.com/rss/opinions",
+    "on": true,
+    "opinion": true
+   }
+  ]
+ },
+ {
+  "id": "nr",
+  "name": "National Review",
+  "group": "Opinion and commentary",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All",
+    "url": "https://www.nationalreview.com/feed/",
+    "on": false,
+    "opinion": true
+   }
+  ]
+ },
+ {
+  "id": "federalist",
+  "name": "The Federalist",
+  "group": "Opinion and commentary",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All",
+    "url": "https://thefederalist.com/feed",
+    "on": false,
+    "opinion": true
+   }
+  ]
+ },
+ {
+  "id": "freepress",
+  "name": "The Free Press",
+  "group": "Opinion and commentary",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All",
+    "url": "https://www.thefp.com/feed",
+    "on": false,
+    "opinion": true
+   }
+  ]
+ },
+ {
+  "id": "reason",
+  "name": "Reason",
+  "group": "Opinion and commentary",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All",
+    "url": "https://reason.com/feed/",
+    "on": false,
+    "opinion": true
+   }
+  ]
+ },
+ {
+  "id": "dispatch",
+  "name": "The Dispatch",
+  "group": "Opinion and commentary",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All",
+    "url": "https://thedispatch.com/feed",
+    "on": false,
+    "opinion": true
+   }
+  ]
+ },
+ {
+  "id": "atlantic",
+  "name": "The Atlantic",
+  "group": "Opinion and commentary",
+  "text": "none",
+  "paywalled": true,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All",
+    "url": "https://www.theatlantic.com/feed/all/",
+    "on": false,
+    "opinion": true
+   }
+  ]
+ },
+ {
+  "id": "dailywire",
+  "name": "Daily Wire",
+  "group": "Opinion and commentary",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All",
+    "url": "https://www.dailywire.com/feeds/rss.xml",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "dailycaller",
+  "name": "Daily Caller",
+  "group": "Opinion and commentary",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All",
+    "url": "https://dailycaller.com/feed/",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "breitbart",
+  "name": "Breitbart",
+  "group": "Opinion and commentary",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All",
+    "url": "https://feeds.feedburner.com/breitbart",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "freebeacon",
+  "name": "Washington Free Beacon",
+  "group": "Opinion and commentary",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All",
+    "url": "https://freebeacon.com/feed/",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "blaze",
+  "name": "The Blaze",
+  "group": "Opinion and commentary",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All",
+    "url": "https://www.theblaze.com/feeds/feed.rss",
+    "on": false
+   }
+  ]
+ },
+ {
+  "id": "dailysignal",
+  "name": "The Daily Signal",
+  "group": "Opinion and commentary",
+  "text": "page",
+  "paywalled": false,
+  "note": "",
+  "feeds": [
+   {
+    "label": "All",
+    "url": "https://www.dailysignal.com/feed/",
+    "on": false
+   }
+  ]
+ }
+]

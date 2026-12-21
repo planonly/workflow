@@ -95,13 +95,17 @@ function SectionLabel({ children, color, className = "" }) {
   return <p style={{ color: color || COLORS.textMuted }} className={`font-mono text-[11px] tracking-[0.16em] uppercase ${className}`}>{children}</p>;
 }
 
+// Where a watcher's task came from: a YouTube upload or a news article
+const autoLabel = (a) => (!a ? "" : a.test ? "Test run" : a.kind === "article" ? (a.opinion ? "Opinion piece" : "From the news") : "From YouTube");
+
 // The tags on a task's line, most useful first.
 function chipsFor(task, act, due) {
   const out = [];
   const lv = act.live;
   if (lv) out.push({ key: "live", tone: lv.paused ? "orange" : "teal", text: `${lv.paused ? "Paused" : "Being edited"} · step ${lv.stepIndex} of ${lv.stepCount}` });
   if (task.taskType === "record") out.push({ key: "script", tone: "violet", text: task.recordingLink ? "Script · recorded" : "Script" });
-  if (task.autoSource) out.push({ key: "yt", tone: task.autoSource.test ? "violet" : "orange", text: task.autoSource.test ? "Test run" : "From YouTube" });
+  if (task.autoSource) out.push({ key: "yt", tone: task.autoSource.test ? "violet" : "orange", text: autoLabel(task.autoSource) });
+  if (task.autoSource && task.autoSource.kind === "article" && !task.autoSource.hasText && !(task.sources && task.sources.length)) out.push({ key: "notext", tone: "orange", text: "Needs article text" });
   if (task.taskType !== "record") out.push({ key: "vo", tone: "teal", text: deskLabel(task) });
   if (act.pkg && !lv && task.status !== "done") out.push({ key: "pkg", tone: "violet", text: "Package ready" });
   if (act.posted > 0) out.push({ key: "posted", tone: "grey", text: `${act.posted} posted` });
@@ -712,7 +716,7 @@ function WaitingForEditor({ waiting, check, isPicked, onPick, teamMembers, chann
               <div className="flex-1 min-w-[200px]">
                 <a href={link || undefined} target="_blank" rel="noreferrer" style={{ color: COLORS.textPrimary }} className="text-sm font-semibold leading-snug hover:underline">{t.title}</a>
                 <p style={{ color: COLORS.textMuted }} className="text-xs mt-0.5">
-                  {[t.autoSource && (t.autoSource.test ? "Test run" : "From YouTube"), t.autoSource && t.autoSource.channelName, t.autoSource && t.autoSource.seconds ? `${Math.round(t.autoSource.seconds / 60)} min` : null, deskLabel(t), ch && ch.name, agoText(t.createdAt)].filter(Boolean).join(" · ")}
+                  {[t.autoSource && autoLabel(t.autoSource), t.autoSource && t.autoSource.channelName, t.autoSource && t.autoSource.seconds ? `${Math.round(t.autoSource.seconds / 60)} min` : null, deskLabel(t), ch && ch.name, agoText(t.createdAt)].filter(Boolean).join(" · ")}
                 </p>
               </div>
               <select value="" onChange={(e) => e.target.value && onAssign(t.id, e.target.value)} aria-label={`Assign ${t.title}`} style={sel} className="min-h-[38px] rounded-lg border px-2.5 text-[13px] font-semibold">
@@ -917,12 +921,12 @@ function TaskDetail({ task, act, due, rank, profiles, channels, teamMembers, wor
   const descText = task.description && <p style={{ color: "#C9CED8" }} className="text-sm leading-relaxed whitespace-pre-wrap">{task.description}</p>;
   const descEl = srcThumb ? (
     <div className="flex gap-3 items-start flex-wrap" data-testid="task-source-thumb">
-      <a href={srcUrl || undefined} target="_blank" rel="noreferrer" className="shrink-0" title="Open the video on YouTube">
+      <a href={srcUrl || undefined} target="_blank" rel="noreferrer" className="shrink-0" title={task.autoSource && task.autoSource.kind === "article" ? "Open the article" : "Open the video on YouTube"}>
         <img src={srcThumb} alt={`Thumbnail of ${task.title}`} loading="lazy" className="w-56 max-w-full aspect-video object-cover rounded-lg" />
       </a>
       <div className="flex-1 min-w-[180px] flex flex-col gap-1">
         {descText}
-        {task.autoSource && <p style={{ color: COLORS.textMuted }} className="text-xs">{[task.autoSource.channelName, task.autoSource.seconds ? `${Math.floor(task.autoSource.seconds / 60)}:${String(task.autoSource.seconds % 60).padStart(2, "0")} long` : null, task.autoSource.publishedAt ? `uploaded ${new Date(task.autoSource.publishedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : null].filter(Boolean).join(" · ")}</p>}
+        {task.autoSource && <p style={{ color: COLORS.textMuted }} className="text-xs">{[task.autoSource.channelName, task.autoSource.seconds ? `${Math.floor(task.autoSource.seconds / 60)}:${String(task.autoSource.seconds % 60).padStart(2, "0")} long` : null, task.autoSource.publishedAt ? `${task.autoSource.kind === "article" ? "published" : "uploaded"} ${new Date(task.autoSource.publishedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : null].filter(Boolean).join(" · ")}</p>}
       </div>
     </div>
   ) : descText;
