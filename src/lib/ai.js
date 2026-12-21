@@ -1745,7 +1745,11 @@ export const NEWS_SEGMENT_FORMAT = `FORMAT: NEWS SEGMENT (the News Desk). The so
   LENGTH: the segment runs two to five minutes. The narration carries at least half; soundbites are short (six to twenty seconds each).`;
 
 // EXPLAINER DESK with an article as the source: no footage to cut from.
-export const ARTICLE_FORMAT = `FORMAT: ARTICLE (the Explainer Desk). The source is a news article (text), not a broadcast. There is NO source footage: no cold open from the source and no source clips. Every block is narration ("type": "vo"); the video opens on a narrated hook instead of a clip. Where the article quotes someone, the narration quotes them directly and attributes the quote ("Smith told Reuters, quote, ..."), and the pictures layer shows that person. Credit the article's outlet the first time its reporting is used. The usual rules about clips (how long, how many, the share of the running time) do not apply.`;
+export const ARTICLE_FORMAT = `FORMAT: ARTICLE (the Explainer Desk). The source is a news article (text), not a broadcast. The article already is the story: the job is to turn it into a voice-over script, not to report or research it again.
+  - PARAPHRASE THE ARTICLE: follow its facts and, mostly, its order, retold in our own words for the ear: short spoken sentences, one idea each, numbers and names said the way an anchor says them. Keep every important fact, cut what doesn't matter on screen. Add nothing that isn't in the article: no outside facts, no speculation.
+  - NEVER READ THE ARTICLE ITSELF: no sentence copied from it, and no quoting it or the people in it word for word ("quote, ..." is never used). What someone said is reported in our words and attributed ("Smith told Reuters the deal was dead"). Credit the outlet once, the first time its reporting is used.
+  - There is NO source footage: no cold open from the source and no source clips. Every block is narration ("type": "vo"); the video opens on a narrated hook: the news itself, in one strong sentence. The usual rules about clips, opening questions and analysis depth do not apply.
+  - LENGTH follows the article: about as long as reading its substance aloud, usually two to five minutes.`;
 
 // a source that is another outlet's broadcast (it has an anchor intro to open on)
 const broadcastSource = (task) => !!task && task.sourceKind !== "article" && task.voFormat !== "clipAnalysis" && (task.outputType === "segment" || !!task.sourceChannel);
@@ -1907,6 +1911,13 @@ function checkVisuals(parsed, targets, blocks = [], fmt = "explainer") {
   // every animation is custom, with a brief
   const scenes = all.filter((g) => g.kind === "custom" && g.brief).length;
   const needScenes = all.filter((g) => g.kind !== "pkg").length;
+  if (fmt === "article" || fmt === "explainer") {
+    const customs = all.filter((g) => g.kind === "custom");
+    if (customs.length > 5) short.push(`${customs.length} custom animations: an Explainer Desk video has at most five, only where a picture can't make the point understood. Keep the strongest and give the rest of those lines photos or footage instead`);
+    const stripped = new Set(Object.entries(byId).filter(([, b]) => (b.graphics || []).some((g) => g && g.kind === "pkg" && g.type === "strip")).map(([id]) => id));
+    const bare = blocks.filter((b) => b.type === "vo" && !stripped.has(b.id)).map((b) => b.id);
+    if (bare.length) short.push(`no headline strip on ${bare.join(", ")}: every voice-over block gets a "strip" package graphic with its own headline`);
+  }
   if (fmt === "segment") {
     const customs = all.filter((g) => g.kind === "custom");
     if (customs.length > 2) short.push(`${customs.length} custom animations: a news segment has at most two, only where a picture can't show the point. Keep the strongest and remove the rest`);
@@ -1951,9 +1962,9 @@ export function houseMap(g, fmt, strip) {
     designNote: "House map template: the country whole, the places as pins." };
 }
 
-function pkgGraphic(g, headlines) {
+function pkgGraphic(g, headlines, desk = "NEWS") {
   if (g.type === "strip" && headlines && headlines.length) g = { ...g, ticker: headlines.filter((h) => !sameStory(h, g.headline)).slice(0, 5) };
-  const code = pressTemplate(g.type, { ...g, desk: "NEWS" });
+  const code = pressTemplate(g.type, { ...g, desk });
   if (!code) return null;
   const name = { strip: "Headline strip", lowerThird: "Lower third", twoGuests: "Lower thirds · two guests", locator: "Locator", quoteCard: "Quote card", articleCard: "Article card", socialCard: "Post card" }[g.type] || "Package graphic";
   const label = g.headline || g.name || g.place || g.outlet || "";
@@ -2009,7 +2020,8 @@ export async function generateVisuals({ voiceover, transcript = "", title = "", 
   // lean: no searching here; the script step already searched, and every search is a cent
   if (lean) noSearch = true;
   const blocks = (voiceover.blocks || []);
-  const targets = animationTargets(blocks).map((t) => (fmt === "segment" ? { ...t, need: 0 } : t));
+  const deskFmt = fmt === "segment" || fmt === "article" || fmt === "explainer";
+  const targets = animationTargets(blocks).map((t) => (deskFmt ? { ...t, need: 0 } : t));
   const tById = Object.fromEntries(targets.map((t) => [t.id, t]));
   const script = blocks.map((b) => b.type === "vo"
     ? `[${b.id}] VOICE-OVER — ${b.label || ""} (about ${tById[b.id].seconds}s; at least ${tById[b.id].need} animation${tById[b.id].need > 1 ? "s" : ""}, and shots for every sentence)${Array.isArray(b.pictures) && b.pictures.length ? `\nTHE PICTURES THE WRITER BUILT THESE WORDS FOR (start from these; storyboard each on the words that carry it): ${b.pictures.join(" | ")}` : ""}\n${b.text}`
@@ -2023,7 +2035,7 @@ THE SCRIPT, IN ORDER (voice-over blocks carry the ids you answer for):
 
 ${script}
 
-${fmt === "segment" ? `HOW MANY: the package graphics where they belong (a strip, a lower third for each person in a soundbite, a locator, cards for statements, reports and posts that matter), custom animations only where something must be explained (usually none, at most two), AND footage or photos for every sentence.\n\n${SEGMENT_GRAPHICS}` : `HOW MANY: ${total} animations in all — at least the number given for each block — each one explaining something visually. AND footage or photos for every sentence, as its own layer. Every animation is a custom animation with a brief. A place goes on a map (a custom animation with "map") the first time where it is matters to the story; a place that is only a name (a company's home country, where someone works) doesn't need one.`}
+${fmt === "article" || fmt === "explainer" ? `HOW MANY: this is an EXPLAINER DESK video. Most of what the viewer sees is FOOTAGE AND PHOTOS: give every sentence a shot with strong, specific search terms (exact names in quotes, the place, the month and year, the outlet or agency). ANIMATIONS ARE RARE: a custom animation only where a picture truly can't make the point understood (where places are relative to each other, the scale or change of a number, how a process or a chain of events works). Usually two to four in the whole video, never more than five, and none at all is fine. Never an animation that just restates a sentence, a name or a quote.\nTHE HEADLINE STRIP runs under the whole video: put a package graphic "strip" (see below) on EVERY voice-over block, its headline in at most 7 words saying what that part of the story is about, so the headline moves on as the story does. Other package graphics (locator, quoteCard, articleCard, socialCard) only where they belong. (The package spec below is shared with the News Desk; for this video the numbers above decide how many custom animations.)\n\n${SEGMENT_GRAPHICS.replace(/^THIS IS A NEWS SEGMENT[^\n]*\n/, "").replace(/\nCUSTOM ANIMATIONS:[^\n]*/, "")}` : fmt === "segment" ? `HOW MANY: the package graphics where they belong (a strip, a lower third for each person in a soundbite, a locator, cards for statements, reports and posts that matter), custom animations only where something must be explained (usually none, at most two), AND footage or photos for every sentence.\n\n${SEGMENT_GRAPHICS}` : `HOW MANY: ${total} animations in all — at least the number given for each block — each one explaining something visually. AND footage or photos for every sentence, as its own layer. Every animation is a custom animation with a brief. A place goes on a map (a custom animation with "map") the first time where it is matters to the story; a place that is only a name (a company's home country, where someone works) doesn't need one.`}
 
 THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
 ${String(transcript || "").slice(0, 60000)}`;
@@ -2221,7 +2233,7 @@ export function narrationFlaws(vo, fmt = "explainer") {
       || /\b(nobody|no one|no-one)\b[^.]*\b(knew|knows|could|can|has|had|was able)\b/i.test(x)
       || /\b(the question|the mystery|a mystery|unanswered|unclear|unknown|still (don'?t|do not) know|not yet (known|clear|confirmed)|yet to be (determined|confirmed|explained)|remains to be seen|no explanation)\b/i.test(x)
       || /\b(nobody|no one)\b/i.test(x) && /\b(where|why|how|what|who|when)\b/i.test(x);
-    if (fmt !== "segment" && b === firstVo && ss.length && !ss.some(opensQuestion))
+    if (fmt !== "segment" && fmt !== "article" && b === firstVo && ss.length && !ss.some(opensQuestion))
       out.push({ id: b.id, line: ss[ss.length - 1], why: "the first narration never opens the video's question" });
     ss.forEach((x) => {
       if (/\b(anchors?|hosts?|panel(ists)?|commentators?|pundits?)\b[^.?!]{0,40}\b(on air|on the air|on set)\b|\bon air\b|\bthe panel (noted|said|called|agreed)\b/i.test(x))
@@ -2399,6 +2411,8 @@ const formatNote = (fmt) => (FORMAT_TEXT[fmt] ? `\n\nTHIS VIDEO'S FORMAT (it ove
 async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSearch = false, transcript = "", title = "", task = null }) {
   const model = plan.think;
   const fmt = voFormatOf(task);
+  // an article is paraphrased, not researched: no searches, no research steps
+  if (fmt === "article") { noSearch = true; plan = { ...plan, steps: false }; }
   // the stages of the run, for the live progress view
   const stage = (key, state) => onStatus && onStatus({ phase: "stage", key, state });
   stage("script", "active");
@@ -2495,7 +2509,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         // News Desk: the headline strip runs on its own track under the whole segment (the app lays the strips
         // end to end, each headline from where its words start to where the next one's do). If the planner
         // wrote none, the segment still gets one, made from the video's title, from the first narration.
-        if (fmt === "segment") {
+        if (fmt === "segment" || fmt === "article" || fmt === "explainer") {
           const any = Object.values(vis.byId).some((b) => Array.isArray(b.graphics) && b.graphics.some((g) => g && g.kind === "pkg" && g.type === "strip"));
           const firstVo = vo.blocks.find((b) => b.type === "vo");
           const headline = String(title || vo.angle || "").replace(/\s*[:|–—-].*$/, "").trim().slice(0, 60);
@@ -2507,7 +2521,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         }
         const hasStrip = Object.values(vis.byId).some((b) => Array.isArray(b.graphics) && b.graphics.some((g) => g && g.kind === "pkg" && g.type === "strip"));
         const headlines = hasStrip ? await latestHeadlines() : null;
-        Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.map((g) => (g && g.kind === "pkg" ? pkgGraphic(g, headlines) : g)).filter(Boolean); });
+        Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.map((g) => (g && g.kind === "pkg" ? pkgGraphic(g, headlines, fmt === "segment" ? "NEWS" : fmt === "clipAnalysis" ? "HILL" : "EXPLAINER") : g)).filter(Boolean); });
         Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.map((g) => (g && g.kind !== "custom" ? toCustom(g) : g)).filter(Boolean); });
         const clipIds = new Set(vo.blocks.filter((b) => b.type === "clip").map((b) => b.id));
         Object.entries(vis.byId).forEach(([id, b]) => { if (clipIds.has(id)) (b.graphics || []).forEach((g) => { if (g && !g.pkg) g.half = true; }); });
