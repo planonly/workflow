@@ -5,6 +5,7 @@
 import { cleanTranscript } from "./ai";
 import { gapsIn, searchFor } from "./coverage";
 import { pressTemplate } from "./pressTemplates";
+import { dropHandoff } from "./clipSnap";
 
 const WORDS_PER_SEC = 2.5;
 const MARK = /\[(\d{2}:\d{2}:\d{2})-(\d{2}:\d{2}:\d{2})\]/g;
@@ -118,6 +119,24 @@ function index(text) {
 }
 const normPhrase = (p) => index(p || "").norm.trim();
 
+// When the word at idx is spoken: inside its timestamped line, by its share of the line's words.
+// A line's stamp is whole seconds for the whole line, so a clip that starts or ends mid-line gets its time
+// from where in the line its words fall, not the line's start or end.
+function timeAt(text, idx, edge) {
+  let last = null, next = null, m;
+  MARK.lastIndex = 0;
+  while ((m = MARK.exec(text))) { if (m.index <= idx) last = m; else { next = m; break; } }
+  if (!last) return null;
+  const a = toSec(last[1]), b = toSec(last[2]);
+  const from = last.index + last[0].length, to = next ? next.index : text.length;
+  const count = (s) => (s.match(/[A-Za-z0-9][^\s]*/g) || []).length;
+  const all = count(text.slice(from, to)), before = count(text.slice(from, idx));
+  if (!all) return edge === "end" ? b : a;
+  // the start of a word is when it begins; the end of the clip's last word is when it ends
+  const share = Math.min(1, (before + (edge === "end" ? 1 : 0)) / all);
+  return a + (b - a) * share;
+}
+
 function blockAt(text, idx) {
   let last = null;
   MARK.lastIndex = 0;
@@ -137,9 +156,14 @@ export function locateClip(transcript, clip) {
   if (ai !== -1 && bi !== -1) {
     const spoken = ix.norm.slice(ai, bi + b.length);
     const startAt = ix.pos[ai], endAt = ix.pos[Math.min(bi + b.length - 1, ix.pos.length - 1)];
-    const s = blockAt(text, startAt), e = blockAt(text, endAt);
+    const s = timeAt(text, startAt, "start"), e = timeAt(text, endAt, "end");
+    // with timestamps, the clip lasts as long as the source says (what the editor cuts); without, from its words
+    if (s != null && e != null && e > s) {
+      const sourceIn = Math.floor(s), sourceOut = Math.ceil(e);
+      return { found: true, seconds: Math.max(1, Math.round(e - s)), sourceIn, sourceOut };
+    }
     const seconds = Math.max(1, Math.round(words(spoken) / WORDS_PER_SEC));
-    return { found: true, seconds, sourceIn: s ? s.start : model ? model[0] : null, sourceOut: e ? e.end : model ? model[1] : null };
+    return { found: true, seconds, sourceIn: model ? model[0] : null, sourceOut: model ? model[1] : null };
   }
   return {
     found: false,
@@ -154,7 +178,8 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   if (!voiceover) return null;
   const clean = cleanTranscript(transcript || "");
   const items = [];
-  const co = voiceover.coldOpen;
+  // a cold open never ends on the anchor's handoff to someone the video doesn't play (packages made before this rule too)
+  const co = dropHandoff(voiceover.coldOpen);
   if (co && (co.startsWith || co.quote)) items.push({ id: "open", type: "open", label: "Cold open", ...co, ...locateClip(clean, co) });
   let n = { vo: 0, clip: 0 };
   (voiceover.blocks || []).forEach((b) => {

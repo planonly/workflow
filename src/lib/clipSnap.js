@@ -65,3 +65,18 @@ export function snapClip(clip, transcript, { withQuestion = true, maxWords = 45 
   if (tc && words[j].start && words[j].start < tc[1]) out.timecode = `${words[j].start} - ${tc[2]}`;
   return out;
 }
+
+// A cold open never ends on the anchor's handoff ("Here is the FBI's director, Kash Patel, on Saturday…",
+// "Take a listen", "Joining us now…"): the viewer would be promised someone the video never plays. The handoff
+// sentence (and anything after it) is dropped, as long as at least one sentence of the intro is left.
+const HANDOFF = /^(?:here(?:'s| is| are| was)\b|take a listen|listen to\b|let's (?:listen|hear|go|take a listen)|we (?:go|turn) (?:now )?to\b|joining (?:us|me)\b|.{0,60}\bjoins us\b|more (?:now )?from\b|(?:he|she|they) (?:spoke|sat down|talked) (?:with|to)\b|watch\b)/i;
+export function dropHandoff(clip) {
+  if (!clip || !clip.quote) return clip;
+  const sentences = String(clip.quote).match(/[^.!?]+(?:[.!?]+["”’)]*|$)/g) || [];
+  let k = sentences.length;
+  while (k > 1 && HANDOFF.test(sentences[k - 1].trim().replace(/^["“‘(]+/, ""))) k--;
+  if (k === sentences.length) return clip;
+  const quote = sentences.slice(0, k).join("").trim();
+  const tail = quote.split(/\s+/).slice(-8).join(" ");
+  return { ...clip, quote, endsWith: tail, droppedHandoff: sentences.slice(k).join("").trim() };
+}

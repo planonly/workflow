@@ -1,7 +1,7 @@
 import { VO_SYSTEM } from "./voPrompt";
 import ICONS from "./icons.json";
 import { gapsIn, sentencesOf } from "./coverage";
-import { snapClip } from "./clipSnap";
+import { snapClip, dropHandoff } from "./clipSnap";
 import { sourceOf, parseSources, sourceLabel } from "./sources";
 import { providerOf, streamGemini } from "./providers";
 import { STYLES, styleById, styleMenu } from "./bespoke/styles";
@@ -1737,7 +1737,7 @@ export const CLIP_ANALYSIS_FORMAT = `FORMAT: CLIP ANALYSIS. This source is ONE n
 // NEWS DESK: our own anchored news segment, built on another outlet's segment.
 export const NEWS_SEGMENT_FORMAT = `FORMAT: NEWS SEGMENT (the News Desk). The source is a segment from another news channel. Make The Founding Press's OWN segment on the story, the way a network newscast runs it, with the channel's point of view.
   SHAPE, in order:
-  1. COLD OPEN: the source anchor's own introduction of this story (their opening lines that set it up, from the first sentence where they introduce it, usually ten to twenty-five seconds). The segment starts the way the news did.
+  1. COLD OPEN: the source anchor's own introduction of this story (their opening lines that set it up, from the first sentence where they introduce it, usually ten to twenty-five seconds), ending before they hand off to a soundbite, reporter or guest. The segment starts the way the news did.
   2. OUR ANCHOR, then THE PACKAGE: our first narration picks up from that intro without repeating it: the newest fact, then why it matters tonight. Then narration reported like a correspondent's package, carrying the facts in order of importance, with soundbites cut in where they prove a point: the newsmakers (officials, witnesses, the people in the story) first; the other outlet's anchor or reporter whenever their reporting is the point or they are the only voice in the source, named once with their outlet ("Euronews's correspondent in Paris reported..."). Every claim is attributed: "the senator said", "according to the Justice Department", "Reuters reported".
   3. OUR TAKE: The Founding Press has a point of view, the way every network does. State it plainly as the channel's view, built on the facts just reported: who is right, what is being missed, what should happen, who should be held to account. Make it clearly opinion ("Our view:", "Here is what we think is being missed:", "Make no mistake:") and never present an opinion as a reported fact. Fair to the facts, firm in the judgment.
   4. THE CLOSE (one or two sentences): what happens next and when, said like an anchor signing off the story.
@@ -2404,7 +2404,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
       .map((b, i) => ({ ...b, type: b.type === "clip" ? "clip" : "vo", id: `b${i + 1}` }));
     // a clip starts where a thought starts, with the question it answers
     vo.blocks = vo.blocks.map((b) => (b.type === "clip" ? snapClip(b, transcript) : b));
-    if (vo.coldOpen) vo.coldOpen = snapClip(vo.coldOpen, transcript, { withQuestion: false, maxWords: 60 });
+    if (vo.coldOpen) vo.coldOpen = dropHandoff(snapClip(vo.coldOpen, transcript, { withQuestion: false, maxWords: 60 }));
     // which source video each clip is really from: found by its words, whatever the model said
     const tagSource = (c) => { const src = sourceOf(transcript, c.startsWith || c.quote); return src && parseSources(transcript).length > 1 ? { ...c, source: src.id, sourceName: sourceLabel(src), sourceLink: src.link || "" } : c; };
     vo.blocks = vo.blocks.map((b) => (b.type === "clip" ? tagSource(b) : b));
