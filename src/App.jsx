@@ -30,6 +30,35 @@ import RunMode from "./components/RunMode";
 import CompleteScreen from "./components/CompleteScreen";
 import EditMode from "./components/EditMode";
 
+// ---- saving big Clip Studio runs ----
+const bytesOf = (o) => new Blob([JSON.stringify(o)]).size;
+// The document version of a run too big for Firestore: long animation code and
+// the raw reply are left out (the full run is in the file at bodyPath).
+function slimPackage(doc, bodyPath) {
+  const out = JSON.parse(JSON.stringify(doc));
+  const walk = (x) => {
+    if (Array.isArray(x)) { x.forEach(walk); return; }
+    if (!x || typeof x !== "object") return;
+    Object.keys(x).forEach((k) => { if (k === "code" && typeof x[k] === "string" && x[k].length > 2000) delete x[k]; else walk(x[k]); });
+  };
+  walk(out);
+  delete out.raw;
+  return { ...out, slim: true, ...(bodyPath ? { bodyPath } : { codeLost: true }) };
+}
+// The document (which has later edits, like voice-over audio) with what the slim version left out
+function fillFromBody(pkg, body) {
+  const fill = (a, b) => {
+    if (Array.isArray(a) && Array.isArray(b)) { a.forEach((x, i) => fill(x, b[i])); return; }
+    if (!a || !b || typeof a !== "object" || typeof b !== "object") return;
+    if (a.code == null && typeof b.code === "string") a.code = b.code;
+    Object.keys(a).forEach((k) => { if (k !== "code") fill(a[k], b[k]); });
+  };
+  const out = JSON.parse(JSON.stringify(pkg));
+  fill(out, body);
+  if (out.raw == null && body && body.raw != null) out.raw = body.raw;
+  return out;
+}
+
 function WorkflowController({ user }) {
   const [workflows, setWorkflows] = useState(null);
   const [activeId, setActiveId] = useState(null);
@@ -1590,22 +1619,47 @@ function WorkflowController({ user }) {
   const saveClipPackage = async (taskId, result) => {
     // Spread first, same fix as createTask earlier — this used to list
     // every field out by hand, which is exactly the pattern that silently
-    // drops data the moment the shape changes. It just would have: result
-    // is now { videos: [...], caution } instead of flat fields, and the old
-    // version here would have saved every clip package as blank from now on.
-    const doc = {
-      ...result,
-      taskId: taskId || null,
-      createdBy: user.uid,
-      createdAt: new Date().toISOString(),
-    };
+    // drops data the moment the shape changes. The JSON round trip drops
+    // undefined values, which would otherwise make Firestore refuse the
+    // whole document.
+    let doc;
     try {
-      const ref = await clipPackagesCol().add(doc);
+      doc = JSON.parse(JSON.stringify({ ...result, taskId: taskId || null, createdBy: user.uid, createdAt: new Date().toISOString() }));
+    } catch (e) { console.warn("Package couldn't be prepared for saving:", e && e.message); return null; }
+    const ref = clipPackagesCol().doc();
+    // Firestore keeps at most 1 MB in one document, and a run with many custom
+    // animations can be bigger. Then the whole run goes to storage as a file,
+    // and the document keeps everything except the animations' code and the
+    // model's raw reply; opening the run puts them back (fetchPackageBody).
+    let toSave = doc;
+    if (bytesOf(doc) > 900000) {
+      let bodyPath = "";
+      try {
+        const blob = new Blob([JSON.stringify(doc)], { type: "application/json" });
+        const snap = await firebase.storage().ref(`motion/${ref.id}/package-${Date.now()}.json`).put(blob, { contentType: "application/json" });
+        bodyPath = snap.ref.fullPath;
+      } catch (e) { console.warn("Package file upload refused:", e && (e.code || e.message)); }
+      toSave = slimPackage(doc, bodyPath);
+    }
+    try {
+      await ref.set(toSave);
       return ref.id;
     } catch (e) {
+      console.warn("Package save refused:", e && (e.code || e.message));
       return null;
     }
   };
+  // A run saved as a file (too big for one document): its animations' code and raw reply, put back
+  const fetchPackageBody = async (pkg) => {
+    if (!pkg || !pkg.bodyPath) return pkg;
+    try {
+      const url = await firebase.storage().ref(pkg.bodyPath).getDownloadURL();
+      const body = await (await fetch(url)).json();
+      return fillFromBody(pkg, body);
+    } catch (e) { console.warn("Package file couldn't be read:", e && (e.code || e.message)); return pkg; }
+  };
+  // Article text pasted or loaded in Clip Studio: kept with the task, so it's there next time
+  const saveTaskSources = (taskId, list) => { if (taskId && Array.isArray(list)) updateTask(taskId, { _transcripts: list }); };
 
   // Small changes to a saved package — a voice-over block's audio record or an
   // edited script. Dotted paths ("voAudio.b3") touch only that one entry.
@@ -2222,7 +2276,7 @@ function WorkflowController({ user }) {
           loading={!synced.tasks} packagesLoading={!synced.clipPackages}
           tasks={isSupervisor ? tasks : tasks.filter((t) => t.assignedToUid === user.uid)}
           channels={scopedChannels} workflows={scopedWorkflows} aiConfig={aiConfig} aiConfigReady={aiConfigSynced}
-          clipPackages={clipPackages} onSavePackage={saveClipPackage} onSaveTranscript={saveTranscript}
+          clipPackages={clipPackages} onSavePackage={saveClipPackage} onSaveTranscript={saveTranscript} onFetchPackageBody={fetchPackageBody} onSaveTaskSources={saveTaskSources}
           onFetchTranscript={fetchTranscript} onFetchTaskTranscript={fetchTaskTranscript} onFetchTaskPackages={fetchPackagesForTask} isSupervisor={isSupervisor} onBack={goHome}
           profiles={profiles} onCreateShortsTask={createShortsTask} onCreateScriptTask={createScriptTask} onCreateAnalysisTask={createAnalysisTask}
           layoutPref={(profiles[user.uid] && profiles[user.uid].studioLayout) || "classic"} onSetLayoutPref={setStudioLayout}

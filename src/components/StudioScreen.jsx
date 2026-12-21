@@ -318,7 +318,7 @@ const errorText = (e, isSupervisor) => {
   return isSupervisor && e && e.detail ? `${base}\n\nAdmin detail: ${e.detail}` : base;
 };
 
-export default function StudioScreen({ loading = false, packagesLoading = false, tasks, channels, workflows, aiConfig, aiConfigReady = true, clipPackages, onSavePackage, onSaveTranscript, onFetchTranscript, onFetchTaskTranscript, onFetchTaskPackages, isSupervisor, onBack, profiles, onCreateShortsTask, onCreateScriptTask, onCreateAnalysisTask, layoutPref, onSetLayoutPref, onSetVideoDone, onStudioBeat, onUpdatePackage, onUploadVoAudio, onUploadAsset }) {
+export default function StudioScreen({ loading = false, packagesLoading = false, tasks, channels, workflows, aiConfig, aiConfigReady = true, clipPackages, onSavePackage, onSaveTranscript, onFetchTranscript, onFetchTaskTranscript, onFetchTaskPackages, isSupervisor, onBack, profiles, onCreateShortsTask, onCreateScriptTask, onCreateAnalysisTask, layoutPref, onSetLayoutPref, onSetVideoDone, onStudioBeat, onUpdatePackage, onUploadVoAudio, onUploadAsset, onFetchPackageBody, onSaveTaskSources }) {
   // Two layouts over the same logic: "classic" is the original two-column
   // screen; "workspace" puts the videos in a list down the left. Everything
   // underneath — generating, saving, history, regenerating — is shared, so a
@@ -525,6 +525,43 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const isArticle = !!(selectedTask && selectedTask.outputType === "voiceover" && selectedTask.sourceKind === "article");
   const [pasteText, setPasteText] = useState("");
   useEffect(() => { setPasteText(""); }, [taskId]);
+  // A finished run is also kept in this browser until it's saved, so closing
+  // the tab before the save lands (or a save that fails) doesn't lose it.
+  const runBackupRef = useRef("");
+  const keepBackup = (id, out, text) => {
+    const key = `cs-unsaved:${id || "none"}:${Date.now()}`;
+    try { localStorage.setItem(key, JSON.stringify({ key, at: new Date().toISOString(), taskId: id || null, out, transcript: text })); runBackupRef.current = key; } catch (e) { runBackupRef.current = ""; /* storage full or private mode */ }
+  };
+  const dropBackup = (key) => { try { if (key) localStorage.removeItem(key); } catch (e) { /* private mode */ } };
+  const [unsaved, setUnsaved] = useState(null);
+  // the newest run on this task that was kept here but never saved
+  useEffect(() => {
+    try {
+      const keys = Object.keys(localStorage).filter((k) => k.startsWith(`cs-unsaved:${taskId || "none"}:`)).sort();
+      const b = keys.length ? JSON.parse(localStorage.getItem(keys[keys.length - 1]) || "null") : null;
+      setUnsaved(b && b.out ? { ...b, key: b.key || keys[keys.length - 1], more: keys.length - 1 } : null);
+    } catch (e) { setUnsaved(null); }
+  }, [taskId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // closing the tab while a run is being made or saved asks first
+  useEffect(() => {
+    if (!busy && saveStatus !== "saving") return undefined;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ""; return ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy, saveStatus]);
+  const saveUnsaved = async () => {
+    const b = unsaved; if (!b || !onSavePackage) return;
+    setUnsaved({ ...b, saving: true });
+    const id = await Promise.resolve(onSavePackage(b.taskId || null, b.out)).catch(() => null);
+    if (id) { if (onSaveTranscript && b.transcript) onSaveTranscript(id, b.transcript); dropBackup(b.key); setUnsaved(null); }
+    else setUnsaved({ ...b, saving: false, failed: true });
+  };
+  // the article's text, kept with the task so it's there next time
+  const keepArticle = (text, name) => {
+    if (!isArticle || !onSaveTaskSources || !taskId) return;
+    const outlet = (selectedTask && selectedTask.autoSource && selectedTask.autoSource.channelName) || taskOutlet || "Source A";
+    onSaveTaskSources(taskId, [{ outlet, name: name || (selectedTask && selectedTask.title) || "Article", link: taskLink, text }]);
+  };
   useEffect(() => {
     if (!taskId || !selectedDone || !onFetchTaskPackages || olderPackages[taskId]) return;
     let cancelled = false;
@@ -587,6 +624,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     // the first transcript (or a replacement) just loads, as always
     if (mode === "replace" || !transcript.trim()) {
       setTranscript(text); setFileName(file.name); setTranscriptTaskId(taskId || "");
+      if (isArticle) keepArticle(text);
       return;
     }
     // another source for the same video: say where it's from (pre-filled from the task's links)
@@ -843,6 +881,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
       // app load for data that's only ever needed for whichever single
       // package someone actually tries to regenerate.
       if (onSavePackage && !out.parseFailed) {
+        keepBackup(taskId, out, transcript);
         setSaveStatus("saving");
         // A Firestore issue (quota exhaustion, backoff, connectivity) can
         // leave its own promise pending far longer than anyone should have
@@ -855,7 +894,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
           .then((savedId) => {
             if (savedId === timedOut) { setSaveStatus("failed"); return; }
             setSaveStatus(savedId ? "saved" : "failed");
-            if (savedId) setSavedPkgId(savedId);
+            if (savedId) { setSavedPkgId(savedId); dropBackup(runBackupRef.current); }
             if (savedId && onSaveTranscript) onSaveTranscript(savedId, transcript);
           })
           .catch(() => setSaveStatus("failed"));
@@ -1101,6 +1140,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const loadHistoryItem = async (pkg) => {
     setViewedPkg(pkg); setError(""); setShowHome(false); setFileName("");
     setTranscriptTaskId(pkg.taskId || "");
+    // a run too big for one document keeps its animations in a file: put them back
+    if (pkg.bodyPath && onFetchPackageBody) onFetchPackageBody(pkg).then((full) => setViewedPkg((cur) => (cur && cur.id === pkg.id ? full : cur))).catch(() => {});
     if (!onFetchTranscript) return;
     setTranscriptLoading(true);
     const t = await onFetchTranscript(pkg.id);
@@ -1470,7 +1511,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 onSavePackage(taskId || null, liveResult)
                   .then((savedId) => {
                     setSaveStatus(savedId ? "saved" : "failed");
-                    if (savedId) setSavedPkgId(savedId);
+                    if (savedId) { setSavedPkgId(savedId); dropBackup(runBackupRef.current); }
                     if (savedId && onSaveTranscript) onSaveTranscript(savedId, transcript);
                   })
                   .catch(() => setSaveStatus("failed"));
@@ -2639,8 +2680,10 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                     <button type="button" disabled={pasteText.trim().split(/\s+/).length < 40} data-testid="ws-article-use"
                       onClick={() => {
                         const outlet = (selectedTask && selectedTask.autoSource && selectedTask.autoSource.channelName) || taskOutlet || "Source A";
-                        setTranscript(composeSources([{ outlet, name: (taskContext && taskContext.title) || "Article", link: taskLink, text: cleanTranscript(pasteText) }]));
+                        const text = cleanTranscript(pasteText);
+                        setTranscript(composeSources([{ outlet, name: (taskContext && taskContext.title) || "Article", link: taskLink, text }]));
                         setFileName("Pasted article"); setTranscriptTaskId(taskId || ""); setPasteText("");
+                        keepArticle(text);
                       }}
                       style={{ ...wsBtn, minHeight: 34, fontSize: 12, background: COLORS.teal, color: "#04211D", borderColor: COLORS.teal, fontWeight: 700 }} className="disabled:opacity-40">Use this text</button>
                     <label style={{ ...wsBtn, minHeight: 34, fontSize: 12 }} className="flex items-center cursor-pointer">
@@ -2694,6 +2737,17 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   {!transcript.trim() && <p style={{ color: WS.muted }} className="text-xs">{isArticle ? "Add the article's text first." : "Add a transcript first."}</p>}
                 </div>
               </div>
+
+              {unsaved && (
+                <div style={{ ...wsCard, borderColor: COLORS.orange }} className="flex flex-wrap items-center gap-3 p-4" data-testid="ws-unsaved-run">
+                  <p className="text-sm flex-1 min-w-[220px]">
+                    A run made {new Date(unsaved.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} on this task wasn't saved yet.{unsaved.failed ? " Saving it failed again." : ""}
+                  </p>
+                  <button onClick={saveUnsaved} disabled={!!unsaved.saving} style={{ ...wsBtn, background: COLORS.teal, color: "#04211D", borderColor: COLORS.teal, fontWeight: 700 }} className="disabled:opacity-40" data-testid="ws-unsaved-save">{unsaved.saving ? "Saving…" : "Save it now"}</button>
+                  <button onClick={() => { setLiveResult(unsaved.out); if (unsaved.transcript) setTranscript(unsaved.transcript); setViewedPkg(null); setShowHome(false); }} style={wsBtn}>Open it</button>
+                  <button onClick={() => { if (window.confirm("Discard this unsaved run? It can't be brought back.")) { dropBackup(unsaved.key); setUnsaved(null); } }} style={{ ...wsBtn, color: WS.muted }}>Discard</button>
+                </div>
+              )}
 
               {taskSupplies.length > 0 && (
                 <div data-testid="ws-task-supplies">
