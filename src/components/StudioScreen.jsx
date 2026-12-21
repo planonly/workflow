@@ -318,7 +318,7 @@ const errorText = (e, isSupervisor) => {
   return isSupervisor && e && e.detail ? `${base}\n\nAdmin detail: ${e.detail}` : base;
 };
 
-export default function StudioScreen({ loading = false, packagesLoading = false, tasks, channels, workflows, aiConfig, aiConfigReady = true, clipPackages, onSavePackage, onSaveTranscript, onFetchTranscript, onFetchTaskTranscript, onFetchTaskPackages, isSupervisor, onBack, profiles, onCreateShortsTask, onCreateScriptTask, onCreateAnalysisTask, layoutPref, onSetLayoutPref, onSetVideoDone, onStudioBeat, onUpdatePackage, onUploadVoAudio, onUploadAsset, onFetchPackageBody, onSaveTaskSources }) {
+export default function StudioScreen({ loading = false, packagesLoading = false, tasks, channels, workflows, aiConfig, aiConfigReady = true, clipPackages, onSavePackage, onSaveTranscript, onFetchTranscript, onFetchTaskTranscript, onFetchTaskPackages, isSupervisor, onBack, profiles, onCreateShortsTask, onCreateScriptTask, onCreateAnalysisTask, layoutPref, onSetLayoutPref, onSetVideoDone, onStudioBeat, onUpdatePackage, onUploadVoAudio, onUploadAsset, onFetchPackageBody, onSaveTaskSources, getSaveError }) {
   // Two layouts over the same logic: "classic" is the original two-column
   // screen; "workspace" puts the videos in a list down the left. Everything
   // underneath — generating, saving, history, regenerating — is shared, so a
@@ -1503,7 +1503,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
           {saveStatus === "failed" && (
             <div className="cs-glass rounded-xl px-3 py-2.5 flex items-center justify-between gap-3 flex-wrap" style={{ borderColor: "rgba(242,120,75,0.4)" }}>
               <p style={{ color: COLORS.orange }} className="text-xs">
-                Couldn't save this to your workspace yet — your generated package is still shown below, but copy anything you need before leaving this page.
+                Couldn't save this to your workspace yet{getSaveError && getSaveError() ? ` (${getSaveError()})` : ""}. Your generated package is still shown below and kept in this browser, so Retry save, or come back to this task later to save it.
               </p>
               <button onClick={() => {
                 if (!onSavePackage || !liveResult) return;
@@ -2395,7 +2395,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 )}
                 {!viewingHistory && saveStatus && (
                   <span className="ml-auto" style={{ color: saveStatus === "failed" ? COLORS.orange : saveStatus === "saved" ? "#6EE7B7" : WS.muted, fontWeight: 600 }}>
-                    {saveStatus === "saved" ? "Saved" : saveStatus === "saving" ? "Saving…" : "Not saved"}
+                    {saveStatus === "saved" ? "Saved" : saveStatus === "saving" ? "Saving…" : `Not saved${getSaveError && getSaveError() ? `: ${getSaveError()}` : ""}`}
                   </span>
                 )}
               </>

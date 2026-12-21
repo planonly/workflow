@@ -1616,7 +1616,10 @@ function WorkflowController({ user }) {
   // Record of a generated package, for history and yield-per-task. Not
   // gated by role beyond having studio access at all — anyone who can
   // generate can see what's already been generated for a task.
+  // why the last run couldn't be saved, for Clip Studio to show
+  const pkgSaveErrRef = useRef("");
   const saveClipPackage = async (taskId, result) => {
+    pkgSaveErrRef.current = "";
     // Spread first, same fix as createTask earlier — this used to list
     // every field out by hand, which is exactly the pattern that silently
     // drops data the moment the shape changes. The JSON round trip drops
@@ -1625,7 +1628,7 @@ function WorkflowController({ user }) {
     let doc;
     try {
       doc = JSON.parse(JSON.stringify({ ...result, taskId: taskId || null, createdBy: user.uid, createdAt: new Date().toISOString() }));
-    } catch (e) { console.warn("Package couldn't be prepared for saving:", e && e.message); return null; }
+    } catch (e) { pkgSaveErrRef.current = `couldn't be prepared: ${(e && e.message) || e}`; console.warn("Package couldn't be prepared for saving:", e && e.message); return null; }
     const ref = clipPackagesCol().doc();
     // Firestore keeps at most 1 MB in one document, and a run with many custom
     // animations can be bigger. Then the whole run goes to storage as a file,
@@ -1645,6 +1648,7 @@ function WorkflowController({ user }) {
       await ref.set(toSave);
       return ref.id;
     } catch (e) {
+      pkgSaveErrRef.current = `${(e && e.message) || (e && e.code) || "refused"} (${Math.round(bytesOf(toSave) / 1024)} KB)`;
       console.warn("Package save refused:", e && (e.code || e.message));
       return null;
     }
@@ -2276,7 +2280,7 @@ function WorkflowController({ user }) {
           loading={!synced.tasks} packagesLoading={!synced.clipPackages}
           tasks={isSupervisor ? tasks : tasks.filter((t) => t.assignedToUid === user.uid)}
           channels={scopedChannels} workflows={scopedWorkflows} aiConfig={aiConfig} aiConfigReady={aiConfigSynced}
-          clipPackages={clipPackages} onSavePackage={saveClipPackage} onSaveTranscript={saveTranscript} onFetchPackageBody={fetchPackageBody} onSaveTaskSources={saveTaskSources}
+          clipPackages={clipPackages} onSavePackage={saveClipPackage} onSaveTranscript={saveTranscript} onFetchPackageBody={fetchPackageBody} onSaveTaskSources={saveTaskSources} getSaveError={() => pkgSaveErrRef.current}
           onFetchTranscript={fetchTranscript} onFetchTaskTranscript={fetchTaskTranscript} onFetchTaskPackages={fetchPackagesForTask} isSupervisor={isSupervisor} onBack={goHome}
           profiles={profiles} onCreateShortsTask={createShortsTask} onCreateScriptTask={createScriptTask} onCreateAnalysisTask={createAnalysisTask}
           layoutPref={(profiles[user.uid] && profiles[user.uid].studioLayout) || "classic"} onSetLayoutPref={setStudioLayout}
