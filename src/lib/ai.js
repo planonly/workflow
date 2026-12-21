@@ -1,7 +1,7 @@
 import { VO_SYSTEM } from "./voPrompt";
 import ICONS from "./icons.json";
 import { gapsIn } from "./coverage";
-import { snapClip } from "./clipSnap";
+import { snapClip, anchorOpen, wordIndexOf } from "./clipSnap";
 import { sourceOf, parseSources, sourceLabel } from "./sources";
 import { providerOf, streamGemini } from "./providers";
 import { STYLES, styleById, styleMenu } from "./bespoke/styles";
@@ -2405,6 +2405,13 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     // a clip starts where a thought starts, with the question it answers
     vo.blocks = vo.blocks.map((b) => (b.type === "clip" ? snapClip(b, transcript) : b));
     if (vo.coldOpen) vo.coldOpen = snapClip(vo.coldOpen, transcript, { withQuestion: false, maxWords: 60 });
+    // A broadcast source opens on its anchor's intro. If the script picked a
+    // moment from later on (or nothing), the intro at the top is used instead.
+    if (fmt === "segment" || (fmt === "explainer" && task && (task.channelName || task.sourceKind === "youtube"))) {
+      const at = vo.coldOpen ? wordIndexOf(transcript, vo.coldOpen.startsWith || vo.coldOpen.quote) : -1;
+      const intro = !vo.coldOpen || at < 0 || at > 120 ? anchorOpen(transcript) : null;
+      if (intro) vo.coldOpen = intro;
+    }
     // which source video each clip is really from: found by its words, whatever the model said
     const tagSource = (c) => { const src = sourceOf(transcript, c.startsWith || c.quote); return src && parseSources(transcript).length > 1 ? { ...c, source: src.id, sourceName: sourceLabel(src), sourceLink: src.link || "" } : c; };
     vo.blocks = vo.blocks.map((b) => (b.type === "clip" ? tagSource(b) : b));
