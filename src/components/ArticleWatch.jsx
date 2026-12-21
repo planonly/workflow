@@ -80,7 +80,7 @@ export default function ArticleWatch({ profiles, channels, Card, Field, StatusLi
             </span>
             {lastTest.items.map((i, k) => (
               <span key={k} style={{ color: i.result === "error" ? COLORS.danger : i.result === "task" ? COLORS.textPrimary : COLORS.textMuted }} className="text-xs leading-relaxed">
-                <b>{i.provider}</b>: {i.result === "task" ? `made a task${i.hasText ? " with the article's text" : ", link only"}: ${i.title}` : i.result === "already a task" ? `its newest article is already a task (${i.title})` : i.result === "error" ? i.error : i.result}
+                <b>{i.provider}</b>: {i.result === "task" ? `made a task${i.hasText ? " with the article's text" : `, link only${i.why ? ` (${i.why})` : ""}`}: ${i.title}` : i.result === "already a task" ? `its newest article is already a task (${i.title})` : i.result === "error" ? i.error : i.result}
                 {i.problems ? <span style={{ color: COLORS.orange }}> · {i.problems}</span> : null}
               </span>
             ))}

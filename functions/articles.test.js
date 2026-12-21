@@ -47,6 +47,11 @@ const x = A.extractArticle(page);
 assert.ok(x.text.startsWith("This is a sentence") && x.image === "https://cdn/p.jpg");
 const paras = `<article><p>${long}</p><p>Subscribe to our newsletter for more on this and other things.</p><p>${long}</p></article>`;
 assert.ok(A.extractArticle(paras).text.split("\n\n").length === 2);
+// a small teaser <article> first on the page doesn't hide the story
+const teaser = `<article><p>A related story teaser that is long enough to pass the paragraph filter here.</p></article><div class="body"><p>${long}</p><p>${long}</p></div>`;
+assert.ok(A.extractArticle(teaser).text.length > 800, "teaser first");
+const two = `<article><p>Teaser paragraph text that is long enough to count as a paragraph here ok.</p></article><article><p>${long}</p></article>`;
+assert.ok(A.extractArticle(two).text.startsWith("This is a sentence"), "longest article block wins");
 assert.strictEqual(A.extractArticle("<article><p>Subscribe to keep reading this story about the Senate vote today.</p></article>").text, "");
 
 // the task: Explainer Desk, article source, text attached when there is some
@@ -62,6 +67,8 @@ assert.strictEqual(t.event.date, "2026-12-21");
 assert.deepStrictEqual(t.sources, [{ outlet: "Fox News", name: "Senate passes the defense bill & heads home", link: items[0].link }]);
 assert.ok(t.autoSource.kind === "article" && t.autoSource.hasText && !t.autoSource.opinion);
 const op = A.taskFor({ item: items[0], prov: { id: "wsj", name: "Wall Street Journal", paywalled: true }, feed: { label: "Opinion", opinion: true }, cfg: { overrideUid: "joe" }, order: 1, now: "n", newId: "t2", text: "" });
+const nt = A.taskFor({ item: items[0], prov, feed: {}, cfg: {}, order: 1, now: "n", newId: "t3", text: "", why: "the page answered 403" });
+assert.ok(/\(the page answered 403\)/.test(nt.description) && nt.autoSource.textError === "the page answered 403" && !nt.autoSource.hasText);
 assert.ok(op.description.startsWith("Opinion piece from Wall Street Journal") && /paywall/.test(op.description));
 assert.ok(!op.sources && op.assignedToUid === "joe" && op.autoSource.opinion && op.links[0].label === "Wall Street Journal (opinion)");
 

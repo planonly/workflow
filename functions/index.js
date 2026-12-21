@@ -286,9 +286,12 @@ async function readFeed(feed) {
 async function articleBody(prov, item) {
   if (prov.text === "feed" && item.contentText && item.contentText.length >= 400) return { text: item.contentText.slice(0, 40000), image: item.image };
   if (prov.text === "page" || prov.text === "feed") {
-    try { const x = A.extractArticle(await getText(item.link)); return { text: x.text, image: item.image || x.image }; } catch (e) { return { text: "", image: item.image }; }
+    let html;
+    try { html = await getText(item.link); } catch (e) { return { text: "", image: item.image, why: `the page ${e.message}` }; }
+    const x = A.extractArticle(html);
+    return { text: x.text, image: item.image || x.image, why: x.text ? "" : "no article text found on its page" };
   }
-  return { text: "", image: item.image };
+  return { text: "", image: item.image, why: prov.paywalled ? "" : "this site's pages aren't read" };
 }
 
 const activeFeeds = (p) => (p.on === false ? [] : (p.feeds || []).filter((f) => f.on));
@@ -318,7 +321,7 @@ async function makeArticleTask({ c, cfg, now, stories, test }) {
   const body = await articleBody(prov, item);
   const assignee = cfg.overrideUid || prov.assignToUid || null;
   const taskRef = db.collection("tasks").doc();
-  const task = A.taskFor({ item, prov, feed, cfg, order: await nextOrder(assignee), now, newId: taskRef.id, text: body.text, image: body.image });
+  const task = A.taskFor({ item, prov, feed, cfg, order: await nextOrder(assignee), now, newId: taskRef.id, text: body.text, image: body.image, why: body.why });
   if (test) { task.autoSource.test = true; task.autoSource.testRunId = test; task.description = `Test run: ${task.description}`; }
   const made = await db.runTransaction(async (tx) => {
     const s = await tx.get(seenRef);
@@ -335,7 +338,7 @@ async function makeArticleTask({ c, cfg, now, stories, test }) {
     });
   }
   stories.push({ title: item.title, taskId: taskRef.id });
-  return { result: "task", taskId: taskRef.id, title: task.title, hasText: !!body.text };
+  return { result: "task", taskId: taskRef.id, title: task.title, hasText: !!body.text, why: body.why || "" };
 }
 
 // Providers' changes merged into whatever Settings holds now
@@ -391,7 +394,7 @@ async function articleTestRun(ref, cfg) {
     if (!picked) { items.push({ provider: prov.name, result: "error", error: problems.join("; ") || "no articles in its feeds" }); continue; }
     try {
       const r = await makeArticleTask({ c: picked, cfg, now, stories: [], test: req.id });
-      items.push({ provider: prov.name, title: picked.item.title, result: r.result, taskId: r.taskId, hasText: r.hasText, problems: problems.join("; ") });
+      items.push({ provider: prov.name, title: picked.item.title, result: r.result, taskId: r.taskId, hasText: r.hasText, why: r.why || "", problems: problems.join("; ") });
     } catch (e) { items.push({ provider: prov.name, result: "error", error: String(e.message || e).slice(0, 200) }); }
   }
   await saveProviders(ref, patch, { testResult: { id: req.id, at: now, items } });

@@ -109,10 +109,15 @@ function extractArticle(html) {
     if (m) { try { text = JSON.parse(`"${m[1]}"`); } catch (e) { text = ""; } if (text.length > 400) break; }
   }
   if (text.length < 400) {
-    const art = (h.match(/<article[\s\S]*?<\/article>/i) || [h])[0];
-    const paras = (art.match(/<p[\s>][\s\S]*?<\/p>/gi) || []).map(htmlToText).filter((p) => p.length > 60 && !/^(sign up|subscribe|advertisement|read more|click here|copyright)/i.test(p));
-    const t = paras.join("\n\n");
-    if (t.length > text.length) text = t;
+    // the page's own article blocks (the longest one wins: the first can be a
+    // small teaser), then <main>, then every paragraph on the page
+    const parasOf = (html) => (html.match(/<p[\s>][\s\S]*?<\/p>/gi) || []).map(htmlToText)
+      .filter((p) => p.length > 60 && !/^(sign up|subscribe|advertisement|read more|click here|copyright|©|all rights reserved)/i.test(p)).join("\n\n");
+    const blocks = [...(h.match(/<article[\s>][\s\S]*?<\/article>/gi) || []), ...(h.match(/<main[\s>][\s\S]*?<\/main>/gi) || [])];
+    let best = "";
+    for (const b of blocks) { const t = parasOf(b); if (t.length > best.length) best = t; }
+    if (best.length < 400) { const t = parasOf(h); if (t.length > best.length) best = t; }
+    if (best.length > text.length) text = best;
   }
   text = String(text).replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();
   return { text: text.length >= 400 ? text.slice(0, 40000) : "", image: meta("og:image") || meta("twitter:image"), title: meta("og:title") };
@@ -125,13 +130,14 @@ const composeSource = ({ outlet, name, link, text }) => `=== SOURCE A · ${CLEAN
 
 const isoDate = (d, now) => { const t = Date.parse(d); return Number.isFinite(t) ? new Date(t).toISOString() : now; };
 
-function taskFor({ item, prov, feed, cfg, order, now, newId, text, image }) {
+function taskFor({ item, prov, feed, cfg, order, now, newId, text, image, why }) {
   const name = prov.name;
   const published = isoDate(item.published, now);
   const opinion = !!(feed && feed.opinion);
   const headline = item.title || "New article";
   const assignedToUid = cfg.overrideUid || prov.assignToUid || null;
-  const how = text ? "The article's text is attached." : prov.paywalled ? "It's behind a paywall, so paste the article's text before making the video." : "Its text couldn't be read, so add it from the link before making the video.";
+  const how = text ? "The article's text is attached." : prov.paywalled ? "It's behind a paywall, so paste the article's text in Clip Studio before making the video."
+    : `Its text couldn't be read${why ? ` (${why})` : ""}, so paste it in Clip Studio from the link before making the video.`;
   const thumb = image || item.image || "";
   return {
     id: newId,
@@ -161,7 +167,7 @@ function taskFor({ item, prov, feed, cfg, order, now, newId, text, image }) {
     autoSource: {
       kind: "article", providerId: prov.id, channelName: name, feed: (feed && feed.label) || "",
       url: item.link, publishedAt: published, author: item.author || "", summary: item.summary || "",
-      opinion, paywalled: !!prov.paywalled, hasText: !!text, thumbnail: thumb, seconds: 0,
+      opinion, paywalled: !!prov.paywalled, hasText: !!text, ...(text ? {} : { textError: why || (prov.paywalled ? "paywalled" : "") }), thumbnail: thumb, seconds: 0,
     },
     sourceThumbnail: thumb,
   };

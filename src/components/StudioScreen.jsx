@@ -520,6 +520,11 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const selectedDone = !!(selectedTask && selectedTask.status === "done");
   const isVoTask = !!(selectedTask && (selectedTask.outputType === "voiceover" || selectedTask.outputType === "segment"));
   const isSegment = !!(selectedTask && selectedTask.outputType === "segment");
+  // an Explainer Desk task whose source is an article (the article watcher's, or one made by hand):
+  // its source text is the article, so the screen asks for that, not a transcript
+  const isArticle = !!(selectedTask && selectedTask.outputType === "voiceover" && selectedTask.sourceKind === "article");
+  const [pasteText, setPasteText] = useState("");
+  useEffect(() => { setPasteText(""); }, [taskId]);
   useEffect(() => {
     if (!taskId || !selectedDone || !onFetchTaskPackages || olderPackages[taskId]) return;
     let cancelled = false;
@@ -2263,7 +2268,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
           className="flex items-center cursor-pointer" title={fileName || undefined}>
           <input type="file" accept=".txt,.srt,.vtt,text/plain" className="hidden" disabled={busy} data-testid="ws-file"
             onChange={(e) => loadFile(e.target.files && e.target.files[0])} />
-          {transcript ? `Transcript · ${wordCount.toLocaleString("en-US")} words` : "Upload transcript"}
+          {transcript ? `${isArticle ? "Article" : "Transcript"} · ${wordCount.toLocaleString("en-US")} words` : isArticle ? "Upload article" : "Upload transcript"}
         </label>
         <button onClick={() => setOptionsOpen((o) => !o)} aria-expanded={optionsOpen} data-testid="ws-options"
           style={{ ...wsBtn, ...(optionsOpen ? { color: COLORS.teal, borderColor: COLORS.teal, background: COLORS.tealSoft } : {}) }}>
@@ -2300,7 +2305,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         ) : atHome ? (
           <>
             <span style={{ color: WS.text, fontWeight: 600 }}>Studio home</span>
-            <span>{taskId ? "Add the transcript, then generate." : "Pick a task, add its transcript, generate."}</span>
+            <span>{taskId ? (isArticle ? "Add the article, then generate." : "Add the transcript, then generate.") : "Pick a task, add its transcript, generate."}</span>
             {result && (
               <button onClick={() => setShowHome(false)} data-testid="ws-back-to-run"
                 style={{ minHeight: 32, padding: "0 12px", marginLeft: "auto", background: COLORS.violetSoft, color: WS.text, border: `1px solid ${COLORS.violet}`, borderRadius: 8, fontSize: 12, fontWeight: 600 }}>
@@ -2612,6 +2617,38 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       </label>
                     </div>
                   </div>
+                ) : isArticle && !transcript.trim() ? (
+                <div style={{ ...wsCard, borderStyle: "dashed", borderColor: dragOver ? COLORS.teal : "#3A4250", background: dragOver ? COLORS.tealSoft : WS.bar }}
+                  className="flex flex-col gap-2.5 p-4" data-testid="ws-step-article"
+                  onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
+                  onDrop={(e) => { e.preventDefault(); setDragOver(false); loadFile(e.dataTransfer.files && e.dataTransfer.files[0]); }}>
+                  <div className="flex items-center gap-2.5">{stepNum(2, false)}<span style={wsLabel}>Article</span></div>
+                  {(() => {
+                    const a = (selectedTask && selectedTask.autoSource) || {};
+                    const why = a.kind === "article" ? (a.paywalled ? "It's behind a paywall, so its text couldn't be read." : a.textError ? `Its text couldn't be read (${a.textError}).` : "Its text couldn't be read.") : "";
+                    return (
+                      <p style={{ color: WS.muted }} className="text-xs leading-relaxed" data-testid="ws-article-why">
+                        {why ? `${why} ` : ""}Open the article, copy its text and paste it here.{" "}
+                        {taskLink && <a href={taskLink} target="_blank" rel="noreferrer" style={{ color: COLORS.teal }} className="font-semibold underline underline-offset-2">Open the article ↗</a>}
+                      </p>
+                    );
+                  })()}
+                  <textarea value={pasteText} onChange={(e) => setPasteText(e.target.value)} rows={5} placeholder="Paste the article's text here" data-testid="ws-article-paste"
+                    style={{ background: WS.bg || "#0B0A0D", color: WS.text, border: `1px solid ${WS.line}`, borderRadius: 8 }} className="w-full text-[13px] leading-relaxed p-2.5 outline-none resize-y" />
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <button type="button" disabled={pasteText.trim().split(/\s+/).length < 40} data-testid="ws-article-use"
+                      onClick={() => {
+                        const outlet = (selectedTask && selectedTask.autoSource && selectedTask.autoSource.channelName) || taskOutlet || "Source A";
+                        setTranscript(composeSources([{ outlet, name: (taskContext && taskContext.title) || "Article", link: taskLink, text: cleanTranscript(pasteText) }]));
+                        setFileName("Pasted article"); setTranscriptTaskId(taskId || ""); setPasteText("");
+                      }}
+                      style={{ ...wsBtn, minHeight: 34, fontSize: 12, background: COLORS.teal, color: "#04211D", borderColor: COLORS.teal, fontWeight: 700 }} className="disabled:opacity-40">Use this text</button>
+                    <label style={{ ...wsBtn, minHeight: 34, fontSize: 12 }} className="flex items-center cursor-pointer">
+                      <input type="file" accept=".txt,text/plain" className="hidden" onChange={(e) => { loadFile(e.target.files && e.target.files[0]); e.target.value = ""; }} />
+                      or choose a .txt file
+                    </label>
+                  </div>
+                </div>
                 ) : (
                 <label style={{ ...wsCard, borderStyle: "dashed", borderColor: dragOver ? COLORS.teal : transcript ? WS.line : "#3A4250", background: dragOver ? COLORS.tealSoft : WS.bar, cursor: "pointer" }}
                   className="flex flex-col gap-2.5 p-4" data-testid="ws-step-transcript"
@@ -2619,10 +2656,10 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   onDrop={(e) => { e.preventDefault(); setDragOver(false); loadFile(e.dataTransfer.files && e.dataTransfer.files[0]); }}>
                   <input type="file" accept=".txt,.srt,.vtt,text/plain" className="hidden" data-testid="ws-home-file"
                     onChange={(e) => loadFile(e.target.files && e.target.files[0])} />
-                  <div className="flex items-center gap-2.5">{stepNum(2, !!transcript.trim())}<span style={wsLabel}>Transcript</span></div>
+                  <div className="flex items-center gap-2.5">{stepNum(2, !!transcript.trim())}<span style={wsLabel}>{isArticle ? "Article" : "Transcript"}</span></div>
                   {transcript.trim() ? (
                     <>
-                      <p className="text-[15px] font-semibold leading-snug">{wordCount.toLocaleString("en-US")} words{hasTimecodes(transcript) ? " · timecodes found" : " · no timecodes"}</p>
+                      <p className="text-[15px] font-semibold leading-snug">{wordCount.toLocaleString("en-US")} words{isArticle ? "" : hasTimecodes(transcript) ? " · timecodes found" : " · no timecodes"}</p>
                       <p style={{ color: WS.muted }} className="text-xs leading-relaxed">{fileName ? `${fileName} · ` : ""}Click or drop a file to replace it.</p>
                       {isVoTask && (
                         <span role="button" tabIndex={0} data-testid="ws-add-source" style={{ color: COLORS.teal }} className="self-start text-xs font-semibold underline underline-offset-2"
@@ -2654,7 +2691,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       className="disabled:cursor-not-allowed">{isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : "Generate package"}</button>
                     <button onClick={() => setOptionsOpen(true)} style={wsBtn}>Change options</button>
                   </div>
-                  {!transcript.trim() && <p style={{ color: WS.muted }} className="text-xs">Add a transcript first.</p>}
+                  {!transcript.trim() && <p style={{ color: WS.muted }} className="text-xs">{isArticle ? "Add the article's text first." : "Add a transcript first."}</p>}
                 </div>
               </div>
 
@@ -2838,7 +2875,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
 
           <div className="cs-glass rounded-2xl p-5">
             {sourceDialogEl}
-            <Label>Transcript</Label>
+            <Label>{isArticle ? "Article" : "Transcript"}</Label>
             <label
               style={{ background: "rgba(255,255,255,0.08)", borderColor: transcript ? COLORS.teal : "rgba(255,255,255,0.22)" }}
               className="cs-dropzone flex flex-col items-center justify-center rounded-xl border-2 border-dashed py-10 px-4 cursor-pointer text-center">
@@ -2855,7 +2892,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 </>
               ) : (
                 <>
-                  <p style={{ color: "rgba(255,255,255,0.6)" }} className="text-sm font-semibold">Upload transcript</p>
+                  <p style={{ color: "rgba(255,255,255,0.6)" }} className="text-sm font-semibold">{isArticle ? "Upload the article (.txt)" : "Upload transcript"}</p>
                   <p style={{ color: "rgba(255,255,255,0.4)" }} className="text-[11px] mt-1">.txt, .srt or .vtt</p>
                 </>
               )}

@@ -75,7 +75,7 @@ const tasks = () => Object.entries(store).filter(([p]) => p.startsWith("tasks/")
   assert(store[`transcripts/task-${senate.id}`] && /^=== SOURCE A · Fox News · /.test(store[`transcripts/task-${senate.id}`].transcript), "Fox's full text stored for Clip Studio");
   assert(senate.sources && senate.sources[0].outlet === "Fox News", "task lists its source");
   const storm = ts.find((t) => /Storm/.test(t.title));
-  assert(storm && !storm.autoSource.hasText && !store[`transcripts/task-${storm.id}`] && /couldn't be read/.test(storm.description), "unreadable page: link only, editor told");
+  assert(storm && !storm.autoSource.hasText && !store[`transcripts/task-${storm.id}`] && /couldn't be read \(the page answered 403\)/.test(storm.description) && storm.autoSource.textError === "the page answered 403", "unreadable page: link only, editor told");
   const op = ts.find((t) => /earmarks/.test(t.title));
   assert(op && op.autoSource.opinion && /paywall/.test(op.description), "paywalled opinion: headline and link, marked opinion");
   assert(store[`artSeen/${require("./articles").seenId("https://ap.test/ancient")}`].result === "too old", "old article skipped");
