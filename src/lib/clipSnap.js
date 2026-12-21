@@ -73,10 +73,6 @@ export function anchorOpen(transcript) {
   const words = wordsOf(transcript);
   if (words.length < 25) return null;
   const who = words[0].speaker;
-  // Only a real broadcast intro: a named first speaker who hands off to
-  // someone else. A single-speaker source (a speech) or an unlabelled one
-  // has no intro to lift, and the script makes its own opening.
-  if (!who || !words.some((w) => w.speaker && w.speaker !== who)) return null;
   let end = -1;
   for (let k = 0; k < Math.min(words.length, 75); k++) {
     if (who && words[k].speaker !== who) break;
