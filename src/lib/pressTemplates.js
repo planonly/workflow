@@ -50,9 +50,21 @@ export function pressTemplate(type, g = {}) {
     case "strip": {
       const ticker = (Array.isArray(g.ticker) ? g.ticker : []).map((x) => clean(x, 90)).filter(Boolean).slice(0, 5);
       const place = clean(g.place, 28);
-      return `${F({ headline: clean(g.headline, 90), second: clean(g.second, 110), topic: clean(g.topic, 20) || "Politics", breaking: !!g.breaking, ticker, loop: g.noLoop ? "" : "cycle", words: cycleWords(g, g.breaking ? "Just In" : ""), flip: [place, g.date ? clean(g.date, 20) : today()].filter(Boolean) })}return { seconds: ${secondsFor(g, 8, 20)}, draw(ctx, t, dur) {
+      return `${F({ headline: clean(g.headline, 90), second: clean(g.second, 110), topic: clean(g.topic, 20) || "Politics", breaking: !!g.breaking, ticker, loop: g.noLoop ? "" : "cycle", words: cycleWords(g, g.breaking ? "Just In" : ""), flip: [place, g.date ? clean(g.date, 20) : today()].filter(Boolean) })}// On the News Desk's strip track (data.strip): each headline is its own clip, drawn on the segment's clock
+// (off = seconds since the first strip started), so clips butted end to end meet on identical frames. A clip after
+// the first starts fully built and only its headline changes (from = the headline before it); the last one wipes
+// out at "out" seconds, in the tail the editor trims.
+const SC = data.strip || null, OFF = SC ? +SC.off || 0 : 0;
+return { seconds: ${secondsFor(g, 8, 20)}, draw(ctx, t, dur) {
   pr.overlay(ctx);
-  pr.strip(ctx, t, { headline: F.headline, second: F.second || undefined, topic: F.topic, breaking: F.breaking, ticker: F.ticker, loop: F.loop, words: F.words, flip: F.flip, at: 0.1 });
+  const T = t + OFF, ch = SC && SC.from ? { from: SC.from, fromSecond: SC.fromSecond || "", at: OFF + 0.15 } : undefined;
+  const o = SC && SC.last ? kit.ease.inOut((t - (SC.out == null ? dur : SC.out)) / 0.55) : 0, edge = 96 + 1728 * o;
+  if (o >= 1) return;
+  ctx.save();
+  if (o > 0) { ctx.beginPath(); ctx.rect(edge, 0, 1920 - edge, 1080); ctx.clip(); }
+  pr.strip(ctx, T, { headline: F.headline, second: F.second || undefined, topic: F.topic, breaking: F.breaking, ticker: F.ticker, loop: F.loop, words: F.words, flip: F.flip, at: 0.1, change: ch });
+  ctx.restore();
+  if (o > 0) { ctx.fillStyle = F.breaking ? C.ink : C.signal; ctx.fillRect(edge, F.second ? 786 : 830, 90 * (1 - o), F.second ? 240 : 196); }
 } };`;
     }
     case "source":
@@ -71,17 +83,18 @@ export function pressTemplate(type, g = {}) {
       return `${F({ kicker: clean(g.kicker, 40), number: clean(n, 16), count, headline: String(g.headline == null ? "" : g.headline).trim().slice(0, 120), line: clean(g.line, 160), source: clean(g.source, 60) })}return { seconds: ${secondsFor(g, 7, 14)}, draw(ctx, t) {
   pr.frame(ctx, t, { slug: "DATA", code: F.desk });
   if (F.kicker) pr.kicker(ctx, F.kicker, 96, 250, { t, at: 0.05 });
-  const sz = F.number.length > 7 ? 240 : 320;
+  const U = !!data.__under, sz = F.number.length > 7 ? (U ? 200 : 240) : (U ? 260 : 320);
   pr.hero(ctx, t, F.number, 96, 250 + sz * 0.95, { size: sz, at: 0.2, count: F.count || undefined });
-  const h = F.headline ? pr.headline(ctx, t, F.headline, { x: 96, y: 250 + sz * 0.95 + 175, size: 64, maxWidth: 1500, at: 0.8, maxLines: 2 }) : null;
-  if (F.line) pr.line(ctx, t, F.line, 96, (h ? h.bottom : 250 + sz) + 70, { at: 1.1, maxWidth: 1400, size: 32 });
+  const h = F.headline ? pr.headline(ctx, t, F.headline, { x: 96, y: 250 + sz * 0.95 + (U ? 140 : 175), size: U ? 56 : 64, maxWidth: 1500, at: 0.8, maxLines: 2 }) : null;
+  if (F.line && (!U || (h ? h.bottom : 250 + sz) + 60 < 790)) pr.line(ctx, t, F.line, 96, (h ? h.bottom : 250 + sz) + (U ? 60 : 70), { at: 1.1, maxWidth: 1400, size: 32 });
   kit.finish(ctx, t, { source: F.source || undefined });
 } };`;
     }
     case "photo":
       return `${F({ name: clean(g.name, 60), role: clean(g.role, 90), kicker: clean(g.kicker, 40), accent: !!g.accent, full: !!g.full, step: Math.max(6, Math.min(20, +g.step || 10)) })}let SRC = null;
 return { seconds: ${g.seconds || 6}, draw(ctx, t) {
-  if (!SRC) SRC = pr.photo(data.photo, F.full ? 1728 : 900, F.full ? 900 : 860, {});
+  const U = !!data.__under;
+  if (!SRC) SRC = pr.photo(data.photo, F.full ? 1728 : 900, F.full ? (U ? 650 : 900) : (U ? 650 : 860), {});
   pr.frame(ctx, t, { slug: "PROFILE", code: F.desk });
   const x = F.full ? 96 : 96, y = F.full ? 140 : 140;
   pr.dots(ctx, t, SRC, x, y, { step: F.step, at: 0.05, dur: 1.1, accent: F.accent ? { color: C.signal, x0: 0.72, x1: 1 } : undefined });
@@ -129,7 +142,7 @@ return { seconds: ${g.seconds || 6}, draw(ctx, t) {
     const big = F.line || F.second || F.place || F.topic;
     pr.headline(ctx, t, big, { x: 96, y: 460, size: big.length > 60 ? 64 : 96, maxWidth: 1100, maxLines: 3, at: 0.5 });
   }
-  pr.strip(ctx, t, { headline: F.headline, second: F.second || undefined, topic: F.topic, breaking: F.breaking, loop: F.loop, words: F.words, flip: F.flip, right: 1270, at: 0.3 });
+  if (!data.__under) pr.strip(ctx, t, { headline: F.headline, second: F.second || undefined, topic: F.topic, breaking: F.breaking, loop: F.loop, words: F.words, flip: F.flip, right: 1270, at: 0.3 });
   kit.finish(ctx, t, {});
 } };`;
     }
@@ -152,8 +165,10 @@ return { seconds: ${secondsFor(g, 7, 20)}, draw(ctx, t) {
     gr.addColorStop(0, "rgba(0,0,0,1)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g3.fillStyle = gr; g3.fillRect(0, 0, M.w, M.h);
   }
   // the column rule between the story and the map
-  ctx.fillStyle = "rgba(245,243,238,0.14)"; ctx.fillRect(PX - 40, PY, 2, M.h * pr.p(t, 0, 0.6));
-  ctx.save(); ctx.beginPath(); ctx.rect(PX, PY, M.w, M.h); ctx.clip();
+  ctx.fillStyle = "rgba(245,243,238,0.14)"; ctx.fillRect(PX - 40, PY, 2, (data.__under ? Math.min(M.h, 650) : M.h) * pr.p(t, 0, 0.6));
+  ctx.save();
+  if (data.__under) { const k = Math.min(1, 650 / M.h); ctx.translate(PX + M.w * (1 - k) / 2, PY); ctx.scale(k, k); ctx.translate(-PX, -PY); }
+  ctx.beginPath(); ctx.rect(PX, PY, M.w, M.h); ctx.clip();
   pr.dots(ctx, t, NEAR, PX, PY, { step: 11, at: 0.05, dur: 0.9, color: "rgba(245,243,238,0.22)", bite: false });
   pr.dots(ctx, t, FOCUS, PX, PY, { step: 11, at: 0.15, dur: 0.9, color: C.signal, bite: false });
   // cities: an ink pin with a paper ring, a mono label on an ink tag; zones: a dashed paper ring
@@ -182,11 +197,12 @@ return { seconds: ${secondsFor(g, 7, 20)}, draw(ctx, t) {
     case "quoteCard":
       return `${F({ quote: marked(g.quote, g.highlights), name: clean(g.name, 60), role: clean(g.role, 80), source: clean(g.source || g.said, 80) })}return { seconds: ${secondsFor(g, 7, 16)}, draw(ctx, t) {
   pr.frame(ctx, t, { slug: "QUOTE", code: F.desk });
-  pr.window(ctx, t, 96, 150, 560, 760, { at: 0 });
+  const U = !!data.__under; // under the News Desk strip: everything ends above y 800
+  pr.window(ctx, t, 96, 150, 560, U ? 640 : 760, { at: 0 });
   ctx.save(); ctx.font = pr.sans(800, 300); ctx.fillStyle = C.signal; ctx.textBaseline = "alphabetic";
   ctx.beginPath(); ctx.rect(720, 150, 300 * pr.p(t, 0.15, 0.3), 220); ctx.clip(); ctx.fillText("\\u201C", 728, 390); ctx.restore();
-  const q = pr.rich(ctx, t, F.quote, { x: 736, y: 420, size: F.quote.length > 140 ? 58 : 72, maxWidth: 1060, color: C.paper, hiText: C.ink, mark: "block", at: 0.35, lineHeight: 1.1 });
-  const y0 = Math.max(q.bottom + 50, 760), p = pr.p(t, 0.9);
+  const q = pr.rich(ctx, t, F.quote, { x: 736, y: 420, size: F.quote.length > 140 ? (U ? 48 : 58) : (U ? 62 : 72), maxWidth: 1060, color: C.paper, hiText: C.ink, mark: "block", at: 0.35, lineHeight: 1.1 });
+  const y0 = U ? Math.min(Math.max(q.bottom + 40, 600), 666) : Math.max(q.bottom + 50, 760), p = pr.p(t, 0.9);
   ctx.save(); ctx.beginPath(); ctx.rect(736, y0, 1090 * p, 124); ctx.clip();
   ctx.font = pr.sans(800, 44); const nw = ctx.measureText(F.name).width + 70;
   ctx.fillStyle = C.paper; ctx.fillRect(746, y0, nw, 76); ctx.fillStyle = C.signal; ctx.fillRect(736, y0, 10, 76);
@@ -201,7 +217,8 @@ return { seconds: ${secondsFor(g, 7, 20)}, draw(ctx, t) {
   pr.frame(ctx, t, { slug: "PRESS", code: F.desk });
   const tg = pr.tag(ctx, "In the press", 96, 150, { t, at: 0.05, size: 20 });
   if (F.note) kit.text(ctx, F.note, { x: 96 + tg.w + 22, y: 154, size: 30, weight: 500, color: "#A8A398", maxWidth: 1180, maxLines: 1 });
-  pr.card(ctx, t, 96, 230, 1240, 640, { at: 0.15 });
+  const U = !!data.__under;
+  pr.card(ctx, t, 96, 230, 1240, U ? 560 : 640, { at: 0.15 });
   if (t > 0.45) {
     ctx.save(); ctx.font = pr.sans(800, 30); if ("letterSpacing" in ctx) ctx.letterSpacing = "3px"; ctx.fillStyle = C.ink; ctx.textBaseline = "alphabetic"; ctx.fillText(F.outlet.toUpperCase(), 160, 312);
     ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; ctx.textAlign = "right"; ctx.fillStyle = C.stamp; ctx.fillText(F.section.toUpperCase(), 1272, 310);
@@ -209,7 +226,7 @@ return { seconds: ${secondsFor(g, 7, 20)}, draw(ctx, t) {
   }
   const h = pr.rich(ctx, t, F.headline, { x: 160, y: 412, size: F.headline.length > 70 ? 50 : 58, maxWidth: 1112, color: C.ink, at: 0.55, lineHeight: 1.04 });
   if (t > 0.8) { ctx.save(); ctx.font = pr.mono(500, 20); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; ctx.fillStyle = C.stamp; ctx.textBaseline = "alphabetic"; ctx.fillText([F.byline && "BY " + F.byline.toUpperCase(), F.date.toUpperCase()].filter(Boolean).join(" · "), 160, h.bottom + 34); ctx.restore(); }
-  pr.rich(ctx, t, F.body, { x: 160, y: h.bottom + 108, size: 36, weight: 500, hiWeight: 800, maxWidth: 1112, color: C.onPaper, hiText: C.ink, mark: "under", at: 0.95, lineHeight: 1.32 });
+  pr.rich(ctx, t, F.body, { x: 160, y: h.bottom + 108, size: U ? 32 : 36, weight: 500, hiWeight: 800, maxWidth: 1112, color: C.onPaper, hiText: C.ink, mark: "under", at: 0.95, lineHeight: 1.32 });
   pr.kicker(ctx, "Source", 1400, 330, { t, at: 0.5, size: 22 });
   kit.text(ctx, F.outlet, { x: 1400, y: 350, size: 46, weight: 800, color: C.paper, maxWidth: 420, maxLines: 2 });
   kit.text(ctx, [F.date, "link in the description"].filter(Boolean).join(" · "), { x: 1400, y: 470, size: 26, weight: 500, color: "#A8A398", maxWidth: 420, maxLines: 2 });

@@ -4,6 +4,7 @@
 
 import { cleanTranscript } from "./ai";
 import { gapsIn, searchFor } from "./coverage";
+import { pressTemplate } from "./pressTemplates";
 
 const WORDS_PER_SEC = 2.5;
 const MARK = /\[(\d{2}:\d{2}:\d{2})-(\d{2}:\d{2}:\d{2})\]/g;
@@ -180,8 +181,15 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   let at = 0;
   items.forEach((it) => { it.at = at; at += it.seconds; });
   // Animations: each one placed over the line of narration it covers.
-  const graphics = [], shots = [];
+  const graphics = [], shots = [], strips = [];
+  const isStrip = (g) => g && g.kind === "custom" && g.pkg === "strip";
   items.forEach((it) => {
+    // News Desk headline strips go on their own track (V5): taken out here, laid end to end below
+    if (Array.isArray(it.graphics) && it.graphics.some(isStrip)) {
+      const text = it.type === "vo" ? it.text : it.quote || "";
+      it.graphics.filter(isStrip).forEach((g) => { const sp = coverSpan(text, g.covers); strips.push({ g, at: it.at + (sp ? sp.from : 0) * it.seconds, blockId: it.id }); });
+      it.graphics = it.graphics.filter((g) => !isStrip(g));
+    }
     if (it.type === "clip" && Array.isArray(it.graphics) && it.graphics.length) {
       // half-screen scenes that play beside a long clip, over the stretch of the quote they cover
       it.graphics = it.graphics.filter((g) => g && ((g.kind === "scene" && Array.isArray(g.elements) && g.elements.length) || (g.kind === "custom" && (g.brief || g.code)))).map((g, i, arr) => {
@@ -239,12 +247,37 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   });
   const vo = items.filter((i) => i.type === "vo");
   const voSeconds = vo.reduce((s, i) => s + i.seconds, 0);
+  // THE STRIP TRACK: one clip per headline, each from where its words start to where the next headline's do,
+  // so they butt together and the strip never leaves the screen. It starts with the first narration and runs
+  // to the end. Every clip carries the first strip's topic, ticker and place, so only the headline changes.
+  const track = [];
+  strips.sort((a, b) => a.at - b.at).forEach((x) => {
+    const f = x.g.fields || {}, last = track[track.length - 1];
+    if (last && String((last.g.fields || {}).headline || "").trim().toLowerCase() === String(f.headline || "").trim().toLowerCase()) return;
+    if (last && x.at - last.at < 3) { last.g = x.g; return; } // too close to the one before: it takes that place
+    track.push({ ...x });
+  });
+  if (track.length && vo.length) track[0].at = Math.min(track[0].at, vo[0].at);
+  const head = track.length ? track[0].g.fields || {} : {};
+  const stripTrack = track.map((x, i) => {
+    const end = i + 1 < track.length ? track[i + 1].at : at;
+    const f = { ...(x.g.fields || {}), second: "", topic: head.topic || (x.g.fields || {}).topic, ticker: head.ticker || [], place: head.place || "", breaking: !!head.breaking, desk: "NEWS" };
+    const prev = i ? track[i - 1].g.fields || {} : null;
+    const seconds = Math.max(1, end - x.at);
+    return {
+      ...x.g, fields: f, code: pressTemplate("strip", f) || x.g.code, id: `strip-${i + 1}`, blockId: x.blockId, at: x.at, seconds, found: true,
+      title: `Strip ${i + 1} of ${track.length} · ${f.headline || ""}`,
+      stripClock: { off: Math.round((x.at - track[0].at) * 1000) / 1000, from: prev ? prev.headline || "" : "", fromSecond: "", last: i === track.length - 1, out: seconds },
+    };
+  });
+  // the graphics under it leave the bottom band to the strip
+  if (stripTrack.length) graphics.forEach((g) => { g.under = true; });
   return {
     items, total: at, voSeconds, clipSeconds: at - voSeconds,
     voShare: at ? Math.round((voSeconds / at) * 100) : 0,
     voCount: vo.length, withAudio: vo.filter((i) => i.audio && !i.stale).length,
     hasTimecodes: /\[\d{2}:\d{2}:\d{2}-\d{2}:\d{2}:\d{2}\]/.test(clean),
-    graphics, shots,
+    graphics, shots, strips: stripTrack,
     otherClips: (voiceover.otherClips || []).filter((o) => o && o.what),
   };
 }

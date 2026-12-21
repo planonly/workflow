@@ -73,7 +73,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
       : { headline: st.headline || title || "", second: st.second || "", topic: st.topic || "", place: st.place || loc.place || "", breaking: !!st.breaking, kicker: st.topic || "", line: covers.length > 120 ? "" : covers, desk };
     const seconds = Math.max(4, Math.min(30, Math.round(x.seconds || 6)));
     const code = (pressTemplate(kind === "pillar" ? "pillar" : "verticalStrip", g) || "").replace(/return \{ seconds: \d+/, `return { seconds: ${seconds}`);
-    return { id: `vert-${x.id}-${kind}`, kind: "custom", pkg: kind === "pillar" ? "pillar" : "verticalStrip", styleLocked: true, code, covers, at: x.at, seconds, title: kind === "pillar" ? "Vertical clip · pillar" : "Vertical clip · with strip" };
+    return { id: `vert-${x.id}-${kind}`, under: !!(plan && plan.strips && plan.strips.length), kind: "custom", pkg: kind === "pillar" ? "pillar" : "verticalStrip", styleLocked: true, code, covers, at: x.at, seconds, title: kind === "pillar" ? "Vertical clip · pillar" : "Vertical clip · with strip" };
   };
   // A package overlay (strip, lower third, locator...) whose footage turns out to be vertical: the same facts
   // in a vertical layout, for that graphic only
@@ -85,10 +85,10 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
       : { headline: f.headline || st.headline || title || "", second: f.headline ? f.second || "" : st.second || "", topic: f.topic || st.topic || "", place: f.place || st.place || loc.place || "", breaking: !!(f.breaking || st.breaking), kicker: f.name ? f.role || "" : f.topic || st.topic || "", line: f.name || f.place || st.place || loc.place || "", desk };
     const seconds = Math.max(4, Math.min(30, Math.round(g.seconds || 6)));
     const code = (pressTemplate(kind === "pillar" ? "pillar" : "verticalStrip", fields) || "").replace(/return \{ seconds: \d+/, `return { seconds: ${seconds}`);
-    return { id: `vert-${g.id}-${kind}`, kind: "custom", pkg: kind === "pillar" ? "pillar" : "verticalStrip", styleLocked: true, code, covers: g.covers, at: g.at, seconds, cues: g.cues, title: kind === "pillar" ? "Vertical footage · pillar" : "Vertical footage · with strip" };
+    return { id: `vert-${g.id}-${kind}`, under: !!g.under, kind: "custom", pkg: kind === "pillar" ? "pillar" : "verticalStrip", styleLocked: true, code, covers: g.covers, at: g.at, seconds, cues: g.cues, title: kind === "pillar" ? "Vertical footage · pillar" : "Vertical footage · with strip" };
   };
   const gfxWithVertical = (g, key) => {
-    if (!g || !PRESS_OVERLAYS.has(g.pkg)) return <MotionCard key={key} {...cardProps(g)} />;
+    if (!g || !PRESS_OVERLAYS.has(g.pkg) || g.stripClock) return <MotionCard key={key} {...cardProps(g)} />;
     const v = verticalFor(g.id);
     return (
       <div key={key} className="flex flex-col gap-2">
@@ -167,11 +167,11 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
   const items = plan.items;
   // this video's own strip and locator, for the vertical layouts
   const story = (() => {
-    const gs = items.flatMap((it) => it.graphics || []);
+    const gs = [...(plan.strips || []), ...items.flatMap((it) => it.graphics || [])];
     const f = (type) => ((gs.find((g) => g && g.pkg === type) || {}).fields || null);
     return { strip: f("strip"), loc: f("locator") };
   })();
-  const selGfx = plan.graphics.find((g) => g.id === selected) || null;
+  const selGfx = plan.graphics.find((g) => g.id === selected) || (plan.strips || []).find((g) => g.id === selected) || null;
   const selShot = selGfx ? null : plan.shots.find((sh) => sh.id === selected) || null;
   const sel = (selGfx && items.find((i) => i.id === selGfx.blockId)) || (selShot && items.find((i) => i.id === selShot.blockId)) || items.find((i) => i.id === selected) || items.find((i) => i.type === "clip") || items[0];
   const pending = items.filter((i) => i.type === "vo" && (!i.audio || i.stale));
@@ -442,8 +442,22 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
     );
   };
 
+  const stripSection = (plan.strips || []).length > 0 && (
+    <section style={{ ...box, borderColor: GFX.border }} className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-3" data-testid="vo-strips">
+      <Label color={GFX.text}>Headline strip · V5, its own track</Label>
+      <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">One clip per headline. Put them on V5 end to end, each at its start time, and the strip never leaves the screen: the first builds in, the rest change only the headline, the last wipes out. Each clip runs 2 seconds past its end, so you can drag a cut either way and trim the rest. Everything else plays under it.</span>
+      {plan.strips.map((g) => (
+        <div key={g.id} className="flex flex-col gap-1.5">
+          <span className="text-xs" style={{ fontVariantNumeric: "tabular-nums", color: COLORS.textMuted }}>{clock(g.at)} to {clock(g.at + g.seconds)}</span>
+          {gfxWithVertical(g, g.id)}
+        </div>
+      ))}
+    </section>
+  );
+
   const packageView = (
     <div className="flex flex-col gap-3" data-testid="vo-package">
+      {stripSection}
       {items.map((it) => {
         const kind = it.type;
         return (
@@ -599,7 +613,7 @@ function Tracks({ plan, selectedId, onSelect }) {
   for (let s = 0; s <= total; s += minor) ticks.push({ s, major: s % major === 0 });
 
   const selItem = items.find((i) => i.id === selectedId);
-  const selG = plan.graphics.find((g) => g.id === selectedId) || plan.shots.find((sh) => sh.id === selectedId);
+  const selG = plan.graphics.find((g) => g.id === selectedId) || (plan.strips || []).find((g) => g.id === selectedId) || plan.shots.find((sh) => sh.id === selectedId);
   const band = selG ? { at: selG.at, seconds: selG.seconds } : selItem ? { at: selItem.at, seconds: selItem.seconds } : null;
 
   const block = ({ key, at, seconds, id, title, short, sub, style, testid }) => {
@@ -624,6 +638,9 @@ function Tracks({ plan, selectedId, onSelect }) {
     ? { backgroundColor: "rgba(45,212,196,0.08)", color: TONE.vo.text, border: `1px dashed ${TONE.vo.solid}` }
     : { backgroundColor: TONE.vo.solid, color: TONE.vo.ink };
   const tracks = [
+    ...((plan.strips || []).length ? [["V5", "Headline strip", plan.strips.map((g, i) => block({ key: g.id, id: g.id, at: g.at, seconds: g.seconds,
+      title: (g.fields && g.fields.headline) || g.title, short: `Strip ${i + 1}`, sub: `${i === 0 ? "Builds in" : "Headline changes"}${g.stripClock && g.stripClock.last ? " · wipes out" : ""} · ${len(g.seconds)}`,
+      style: { backgroundColor: "#FF5A26", color: "#0B0B0C" }, testid: `tl-strip-${g.id}` }))]] : []),
     ...(plan.graphics.length ? [["V3", "Animations", plan.graphics.map((g) => block({ key: g.id, id: g.id, at: g.at, seconds: g.seconds,
       title: gfxName(g), short: ({ map: "Map", number: "Number", bars: "Chart", timeline: "Timeline", card: "Fact", scene: "Anim.", custom: "Custom" })[g.kind] || "Anim.", sub: len(g.seconds),
       style: { backgroundColor: GFX.solid, color: GFX.ink }, testid: `tl-gfx-${g.id}` }))]] : []),

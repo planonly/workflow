@@ -354,6 +354,8 @@ function makePress(kit) {
     // THE LOWER THIRD (from the package): label row (logo + wordmark, or a tag), paper name bar with a signal edge, ink role bar.
     // Motion: the F stamps in, panels are uncovered behind a sweeping orange slab, the name rises word by word, the role bar drops out from under it.
     lowerThird(ctx, t, o = {}) {
+      // under the News Desk strip: the name sits just above the strip's label row, without a row of its own
+      if (FORCE.under && !o.above) { ctx.save(); ctx.translate(0, -204); try { return pr.lowerThird(ctx, t, { ...o, noRow: true, above: true }); } finally { ctx.restore(); } }
       const x = o.x == null ? 96 : o.x, at = o.at || 0, noRow = !!o.noRow;
       const nameF = pr.sans(800, 54), roleF = pr.sans(500, 28);
       ctx.save(); ctx.font = nameF; const nw = ctx.measureText(String(o.name || "")).width; ctx.font = roleF;
@@ -526,11 +528,10 @@ function makePress(kit) {
         const tx0 = L + 10, tx1 = R - 300, p = smooth(step(t, ch.at, 0.5)), edge = tx0 + (tx1 - tx0) * p;
         const osz = kit.fit(ctx, ch.from, R - L - 380, 62, 800, 40), oldSecond = ch.fromSecond || "";
         if (p < 1) {
-          ctx.save(); ctx.beginPath(); ctx.rect(edge, barY, tx1 - edge, barH); ctx.clip();
-          ctx.textBaseline = "alphabetic"; ctx.fillStyle = br ? P.paper : P.ink; ctx.font = pr.sans(800, osz); if ("letterSpacing" in ctx) ctx.letterSpacing = `${-0.02 * osz}px`;
-          ctx.fillText(String(ch.from), L + 46, barY + (oldSecond ? 78 : 76));
-          if (oldSecond) { ctx.fillStyle = br ? P.paper : P.onPaper; ctx.font = pr.sans(500, 32); if ("letterSpacing" in ctx) ctx.letterSpacing = "-0.3px"; ctx.fillText(String(oldSecond), L + 46, barY + 128); }
-          ctx.restore();
+          // set word by word exactly as the clip before drew it (the cut frames must match to the pixel)
+          const clip = [edge, barY, tx1 - edge, barH];
+          pr.rise(ctx, t, String(ch.from), L + 46, barY + (oldSecond ? 78 : 76), pr.sans(800, osz), br ? P.paper : P.ink, -100, { clip, tracking: `${-0.02 * osz}px`, stagger: 0.05 });
+          if (oldSecond) pr.rise(ctx, t, String(oldSecond), L + 46, barY + 128, pr.sans(500, 32), br ? P.paper : P.onPaper, -100, { clip, tracking: "-0.3px", stagger: 0.03 });
         }
         const band = 90 * (1 - p);
         if (p > 0 && band > 0.5) { ctx.save(); ctx.fillStyle = br ? P.ink : P.signal; ctx.fillRect(edge, barY, Math.min(band, tx1 - edge + band), barH); ctx.restore(); }
@@ -589,8 +590,9 @@ function makePress(kit) {
       // source and sample marker
       ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.font = pr.mono(500, 19); ctx.letterSpacing = "1.5px";
       const source = FORCE.source || o.source;
-      if (source && !S.strip) { ctx.fillStyle = P.label; ctx.fillText(`SOURCE: ${String(source).toUpperCase()}`, 96, 1000); }
-      if (source && S.strip) { o = { ...o, source }; ctx.fillStyle = P.label; ctx.textAlign = "right"; ctx.fillText(`SOURCE: ${String(o.source).toUpperCase()}`, 1824, 840); ctx.textAlign = "left"; }
+      const stripBelow = S.strip || FORCE.under;
+      if (source && !stripBelow) { ctx.fillStyle = P.label; ctx.fillText(`SOURCE: ${String(source).toUpperCase()}`, 96, 1000); }
+      if (source && stripBelow) { o = { ...o, source }; ctx.fillStyle = P.label; ctx.textAlign = "right"; ctx.fillText(`SOURCE: ${String(o.source).toUpperCase()}`, 1824, 840); ctx.textAlign = "left"; }
       if (S.sample || o.sample) { const s = "SAMPLE DATA", w = ctx.measureText(s).width + 28; ctx.strokeStyle = "rgba(245,243,238,0.28)"; ctx.lineWidth = 1.5; ctx.strokeRect(1824 - w, 968, w, 44); ctx.fillStyle = P.onInk; ctx.fillText(s, 1824 - w + 14, 997); }
       ctx.restore();
     },
@@ -1053,7 +1055,8 @@ self.onmessage = async (e) => {
       const kit = makeKit();
       ALPHA = !!(m.data && m.data.__alpha);
       // a source and date the editor typed for the download (the footage they'll key into the window)
-      FORCE = { source: (m.data && m.data.__source) || "", date: (m.data && m.data.__date) || "" };
+      // under: a News Desk graphic that plays under the headline strip on its own track (the strip owns the bottom band)
+      FORCE = { source: (m.data && m.data.__source) || "", date: (m.data && m.data.__date) || "", under: !!(m.data && m.data.__under) };
       kit.geo = makeGeo(m.data && m.data.geo);
       kit.cue = makeCue(m.data && m.data.cues);
       // eslint-disable-next-line no-new-func

@@ -2476,41 +2476,18 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         // and can be designed again from its card.
         // no templates: anything the planner still wrote as a ready-made kind becomes a custom brief
         // news segment: package graphics are drawn by the house templates, not designed
-        // News Desk: the animations layer is never left bare. Any narration
-        // with no graphic over it gets a headline strip: the latest one the
-        // planner wrote before that point in the story, so the headlines keep
-        // moving on with the story (before the first one, the opening strip;
-        // with none at all, one made from the video's title).
+        // News Desk: the headline strip runs on its own track under the whole segment (the app lays the strips
+        // end to end, each headline from where its words start to where the next one's do). If the planner
+        // wrote none, the segment still gets one, made from the video's title, from the first narration.
         if (fmt === "segment") {
-          const isStrip = (g) => g && g.kind === "pkg" && g.type === "strip" && !g.filled;
-          const stripsOf = (id) => ((vis.byId[id] && Array.isArray(vis.byId[id].graphics)) ? vis.byId[id].graphics : []).filter(isStrip);
-          const first = vo.blocks.flatMap((b) => stripsOf(b.id))[0] || Object.values(vis.byId).flatMap((b) => (Array.isArray(b.graphics) ? b.graphics : [])).find(isStrip);
-          const fallback = first ? null : { kind: "pkg", type: "strip", headline: String(title || vo.angle || "").replace(/\s*[:|–—-].*$/, "").trim().slice(0, 60), second: "", topic: "Politics", place: "" };
-          let latest = null;
-          vo.blocks.forEach((b) => {
-            const own = stripsOf(b.id);
-            if (b.type !== "vo") { if (own.length) latest = own[own.length - 1]; return; }
-            const entry = vis.byId[b.id] || (vis.byId[b.id] = { id: b.id, graphics: [], shots: [] });
+          const any = Object.values(vis.byId).some((b) => Array.isArray(b.graphics) && b.graphics.some((g) => g && g.kind === "pkg" && g.type === "strip"));
+          const firstVo = vo.blocks.find((b) => b.type === "vo");
+          const headline = String(title || vo.angle || "").replace(/\s*[:|–—-].*$/, "").trim().slice(0, 60);
+          if (!any && firstVo && headline) {
+            const entry = vis.byId[firstVo.id] || (vis.byId[firstVo.id] = { id: firstVo.id, graphics: [], shots: [] });
             if (!Array.isArray(entry.graphics)) entry.graphics = [];
-            const sentences = sentencesOf(b.text);
-            // which of this block's own strips sit over each sentence
-            const over = own.map((g) => { const out = new Set(gapsIn(b.text, [g])); return { g, at: sentences.filter((x) => !out.has(x)) }; });
-            over.filter((o) => !o.at.length).forEach((o) => { latest = o.g; }); // a strip whose words don't match: counts from the block's start
-            const left = new Set(gapsIn(b.text, entry.graphics));
-            let run = [];
-            const flush = () => {
-              const src = latest || first || fallback;
-              if (run.length && src && src.headline) entry.graphics.push({ ...src, covers: run.join(" "), filled: true });
-              run = [];
-            };
-            sentences.forEach((x) => {
-              if (left.has(x)) { run.push(x); return; }
-              flush();
-              const here = over.filter((o) => o.at.includes(x));
-              if (here.length) latest = here[here.length - 1].g;
-            });
-            flush();
-          });
+            entry.graphics.unshift({ kind: "pkg", type: "strip", headline, second: "", topic: "Politics", place: "", covers: sentencesOf(firstVo.text)[0] || "", filled: true });
+          }
         }
         const hasStrip = Object.values(vis.byId).some((b) => Array.isArray(b.graphics) && b.graphics.some((g) => g && g.kind === "pkg" && g.type === "strip"));
         const headlines = hasStrip ? await latestHeadlines() : null;

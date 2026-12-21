@@ -6,12 +6,16 @@ import { GFX, gfxName } from "./MotionCard";
 
 // A custom animation Clip Studio designed from scratch: it runs in the sandbox,
 // previews here, downloads as an MP4, and can be designed again with a note.
-const fileName = (g) => `custom-${(g.title || "animation").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").slice(0, 40).toLowerCase()}`;
+const fileName = (g) => `${g.stripClock ? "v5" : "custom"}-${(g.title || "animation").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").slice(0, 40).toLowerCase()}`;
 
 
 // the real map a custom animation is built on (looked up once, then cached)
 // and when each narrated word lands (from the voice audio once it exists)
-const mapData = (g) => {
+const mapData = (g) => withPlace(g, baseData(g));
+// where the graphic sits: a headline-strip clip carries the segment's clock; graphics on a News Desk package
+// play under that strip, so they leave the bottom band to it
+const withPlace = (g, p) => p.then((d) => ({ ...d, ...(g && g.stripClock ? { strip: g.stripClock } : {}), ...(g && g.under ? { __under: true } : {}) }));
+const baseData = (g) => {
   const cues = Array.isArray(g && g.cues) ? g.cues : [];
   // the house map template gets its own panel of geography
   if (g && g.mapPanel) return import("../lib/bespoke/geo").then(({ prepareMapPanel }) => prepareMapPanel(g.mapPanel)).then((mapPanel) => (mapPanel ? { mapPanel, cues } : { cues })).catch(() => ({ cues }));
@@ -32,8 +36,9 @@ export default function CustomCard({ g, saved, onDesign, onSave, lockStyle = fal
   const [designing, setDesigning] = useState("");
   const [ask, setAsk] = useState("");
   const [ready, setReady] = useState(false);
-  const dur = Math.max(4, Math.min(20, Math.round(g.seconds || 8)));
-  const cueKey = JSON.stringify(g.cues || []);
+  // a headline-strip clip runs its whole stretch (its tail is the editor's handle); everything else 4 to 20 seconds
+  const dur = g.stripClock ? Math.max(1, Math.round((g.seconds || 8) * 30) / 30) : Math.max(4, Math.min(20, Math.round(g.seconds || 8)));
+  const cueKey = JSON.stringify([g.cues || [], g.stripClock || null, !!g.under]);
   const HOLD = 2; // the finished picture stays up this long after the last move, still gently moving
 
   useEffect(() => { const c = (saved && saved.code) || g.code || ""; if (c && c !== code) { setCode(c); setNote((saved && saved.note) || g.designNote || ""); } }, [saved, g]); // eslint-disable-line react-hooks/exhaustive-deps
