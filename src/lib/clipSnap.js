@@ -65,29 +65,3 @@ export function snapClip(clip, transcript, { withQuestion = true, maxWords = 45 
   if (tc && words[j].start && words[j].start < tc[1]) out.timecode = `${words[j].start} - ${tc[2]}`;
   return out;
 }
-
-// A news broadcast opens on its anchor introducing the story. This takes that
-// intro from the top of the transcript: the first speaker's words, to the end
-// of a sentence, about ten to twenty-five seconds (roughly 25 to 70 words).
-export function anchorOpen(transcript) {
-  const words = wordsOf(transcript);
-  if (words.length < 25) return null;
-  const who = words[0].speaker;
-  let end = -1;
-  for (let k = 0; k < Math.min(words.length, 75); k++) {
-    if (who && words[k].speaker !== who) break;
-    if (ends(words[k].raw) && k >= 24) end = k;
-  }
-  if (end < 0) return null;
-  const last = words.slice(end + 1).find((w) => w.start);
-  const tc = words[0].start ? `${words[0].start} - ${(last && last.start) || words[end].start || words[0].start}` : "";
-  return {
-    speaker: who || "Anchor", startsWith: words.slice(0, 8).map((w) => w.raw).join(" "),
-    endsWith: words.slice(Math.max(0, end - 7), end + 1).map((w) => w.raw).join(" "),
-    timecode: tc, quote: words.slice(0, end + 1).map((w) => w.raw).join(" "),
-    why: "The anchor's own introduction: the video starts the way the news did.", anchorIntro: true,
-  };
-}
-
-// Where a phrase sits in the transcript, as a word position (-1 if not found).
-export function wordIndexOf(transcript, phrase) { return find(wordsOf(transcript), phrase); }
