@@ -12,13 +12,13 @@ function wordsOf(transcript) {
   String(transcript || "").split(/\r?\n/).forEach((line) => {
     let rest = line.trim();
     if (!rest) return;
-    let start = null;
-    const st = rest.match(/^\[(\d{1,2}:\d{2}:\d{2})(?:-\d{1,2}:\d{2}:\d{2})?\]\s*/);
-    if (st) { start = st[1]; rest = rest.slice(st[0].length); }
+    let start = null, end = null;
+    const st = rest.match(/^\[(\d{1,2}:\d{2}:\d{2})(?:-(\d{1,2}:\d{2}:\d{2}))?\]\s*/);
+    if (st) { start = st[1]; end = st[2] || null; rest = rest.slice(st[0].length); }
     let speaker = "";
     const sp = rest.match(/^([A-Z][\w.'’ -]{0,40}):\s+/);
     if (sp) { speaker = sp[1].trim(); rest = rest.slice(sp[0].length); }
-    rest.split(/\s+/).filter(Boolean).forEach((raw) => words.push({ raw, n: norm(raw), start, speaker }));
+    rest.split(/\s+/).filter(Boolean).forEach((raw) => words.push({ raw, n: norm(raw), start, end, speaker }));
   });
   return words;
 }
@@ -79,4 +79,46 @@ export function dropHandoff(clip) {
   const quote = sentences.slice(0, k).join("").trim();
   const tail = quote.split(/\s+/).slice(-8).join(" ");
   return { ...clip, quote, endsWith: tail, droppedHandoff: sentences.slice(k).join("").trim() };
+}
+
+// THE ANCHOR'S INTRO, picked from the transcript before the script is written, so the first narration can be
+// written to pick up exactly where it stops. It is the first speaker's opening lines about the story (a greeting
+// or sign-on before them is skipped), up to where they hand off: to another speaker, or with a handoff line
+// ("Here is the FBI's director…"), which is left out. Null when the source has no such intro (a speech, a
+// hearing, raw footage): the script then chooses its own opening.
+const GREETING = /^(?:good (?:morning|afternoon|evening)|welcome (?:back|to)|hello|hi\b|thanks? (?:you )?for (?:joining|watching|being)|i'?m [A-Z]|this is [A-Z])/i;
+export function anchorIntro(transcript, { maxWords = 90 } = {}) {
+  const words = wordsOf(transcript);
+  if (words.length < 20) return null;
+  const who = words[0].speaker;
+  // sentences of the opening speaker, in order, as word ranges
+  const sentences = [];
+  let from = 0, handedOff = false;
+  for (let k = 0; k < words.length && k < maxWords + 60; k++) {
+    if (who && words[k].speaker && words[k].speaker !== who) { handedOff = true; break; }
+    if (ends(words[k].raw)) { sentences.push([from, k]); from = k + 1; }
+  }
+  const text = ([a, b]) => words.slice(a, b + 1).map((w) => w.raw).join(" ");
+  // the first handoff line ends the intro
+  let end = sentences.findIndex((r) => HANDOFF.test(text(r).replace(/^["“‘(]+/, "")));
+  if (end >= 0) handedOff = true; else end = sentences.length;
+  // with no labels and no handoff line, there's no telling where an intro ends: leave it to the script
+  if (!handedOff) return null;
+  let start = 0;
+  while (start < end && GREETING.test(text(sentences[start]))) start++;
+  let last = end - 1;
+  while (last >= start && sentences[last][1] - sentences[start][0] + 1 > maxWords) last--;
+  if (last < start) return null;
+  const a = sentences[start][0], b = sentences[last][1];
+  if (b - a + 1 < 15) return null;
+  // proceedings (a hearing, a floor session, a briefing opening) are not a news anchor's intro
+  if (/\b(come to order|the committee will|i (?:now )?recognize|the gentle(?:man|woman|lady)|without objection|pledge of allegiance|the chair (?:recognizes|will))\b/i.test(text([a, b]))) return null;
+  const quote = words.slice(a, b + 1).map((w) => w.raw).join(" ");
+  return {
+    speaker: who || "Anchor", startsWith: words.slice(a, a + 8).map((w) => w.raw).join(" "),
+    endsWith: words.slice(Math.max(a, b - 7), b + 1).map((w) => w.raw).join(" "),
+    timecode: words[a].start ? `${words[a].start} - ${words[b].end || words[b].start}` : "",
+    quote, lastLine: text(sentences[last]),
+    why: "The anchor's own introduction, up to where they hand off: the video starts the way the news did.", anchorIntro: true,
+  };
 }

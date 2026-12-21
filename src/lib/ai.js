@@ -1,7 +1,7 @@
 import { VO_SYSTEM } from "./voPrompt";
 import ICONS from "./icons.json";
 import { gapsIn, sentencesOf } from "./coverage";
-import { snapClip, dropHandoff } from "./clipSnap";
+import { snapClip, dropHandoff, anchorIntro } from "./clipSnap";
 import { sourceOf, parseSources, sourceLabel } from "./sources";
 import { providerOf, streamGemini } from "./providers";
 import { STYLES, styleById, styleMenu } from "./bespoke/styles";
@@ -1747,6 +1747,9 @@ export const NEWS_SEGMENT_FORMAT = `FORMAT: NEWS SEGMENT (the News Desk). The so
 // EXPLAINER DESK with an article as the source: no footage to cut from.
 export const ARTICLE_FORMAT = `FORMAT: ARTICLE (the Explainer Desk). The source is a news article (text), not a broadcast. There is NO source footage: no cold open from the source and no source clips. Every block is narration ("type": "vo"); the video opens on a narrated hook instead of a clip. Where the article quotes someone, the narration quotes them directly and attributes the quote ("Smith told Reuters, quote, ..."), and the pictures layer shows that person. Credit the article's outlet the first time its reporting is used. The usual rules about clips (how long, how many, the share of the running time) do not apply.`;
 
+// a source that is another outlet's broadcast (it has an anchor intro to open on)
+const broadcastSource = (task) => !!task && task.sourceKind !== "article" && task.voFormat !== "clipAnalysis" && (task.outputType === "segment" || !!task.sourceChannel);
+
 export function buildVoiceoverPrompt(transcript, task) {
   const bits = contextBits(task);
   if (task && task.title) bits.push(`Assignment: ${task.title}`);
@@ -1759,6 +1762,9 @@ export function buildVoiceoverPrompt(transcript, task) {
   const angle = task && task.voAngle && task.voAngle.trim();
   if (angle) bits.push(`\nANGLE FROM THE PRODUCER (follow it: it decides the video's question and what gets cut): ${angle}`);
   const cleaned = cleanTranscript(transcript);
+  // a broadcast source: the cold open is the anchor's intro, chosen here, and the first narration is written to follow it
+  const intro = broadcastSource(task) ? anchorIntro(cleaned) : null;
+  if (intro) bits.push(`\nTHE COLD OPEN IS ALREADY CHOSEN: the source anchor's own introduction, up to where they hand off. Return it as "coldOpen" exactly as given (speaker, startsWith, endsWith, timecode, quote).\n  speaker: ${intro.speaker}\n  startsWith: ${intro.startsWith}\n  endsWith: ${intro.endsWith}\n  timecode: ${intro.timecode}\n  quote: "${intro.quote}"\nThe anchor's last line before our narration: "${intro.lastLine}"\nOUR FIRST NARRATION PICKS UP RIGHT THERE: its first sentence carries on from that last line, the way a second anchor takes over from the first: the next fact or the newest development, said as if the viewer has just heard the intro. It never repeats or rephrases anything the anchor said, never re-introduces the story, and never jumps to a different part of it.`);
   const minutes = Math.round(estimateSeconds(cleaned) / 60);
   bits.push(`\nTRANSCRIPT LENGTH: roughly ${minutes < 1 ? "under a minute" : `${minutes} minute${minutes === 1 ? "" : "s"}`} of speech.`);
   return `${bits.join("\n")}\n\nWrite the ${task && task.outputType === "segment" ? "news segment" : "voice-over video"} for this source.\n\n${task && task.sourceKind === "article" && task.outputType !== "segment" ? "Article" : "Transcript"}:\n\n${cleaned}`;
@@ -2221,6 +2227,13 @@ export function narrationFlaws(vo, fmt = "explainer") {
       if (/\b(anchors?|hosts?|panel(ists)?|commentators?|pundits?)\b[^.?!]{0,40}\b(on air|on the air|on set)\b|\bon air\b|\bthe panel (noted|said|called|agreed)\b/i.test(x))
         out.push({ id: b.id, line: x, why: "talks about the broadcast instead of telling the story — make the point itself, or credit one named person" });
     });
+    // the first narration carries on from the cold open: it never says again what the anchor just said
+    if (b === firstVo && vo.coldOpen && vo.coldOpen.quote && ss[0]) {
+      const content = (t) => new Set(String(t).toLowerCase().replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter((w) => w.length > 3));
+      const said = content(vo.coldOpen.quote), first = [...content(ss[0])];
+      if (first.length >= 4 && first.filter((w) => said.has(w)).length / first.length >= 0.5)
+        out.push({ id: b.id, line: ss[0], why: `repeats what the anchor said in the cold open; pick up where they stop ("${String(vo.coldOpen.lastLine || vo.coldOpen.quote).slice(-120)}") with the next fact` });
+    }
     if (b === firstVo && /\b(the answer is|the answer:|it turns out)\b/i.test(b.text))
       out.push({ id: b.id, line: ss.find((x) => /\b(the answer|it turns out)\b/i.test(x)) || "", why: "gives away the video's answer in the first narration" });
   });
@@ -2404,7 +2417,10 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
       .map((b, i) => ({ ...b, type: b.type === "clip" ? "clip" : "vo", id: `b${i + 1}` }));
     // a clip starts where a thought starts, with the question it answers
     vo.blocks = vo.blocks.map((b) => (b.type === "clip" ? snapClip(b, transcript) : b));
-    if (vo.coldOpen) vo.coldOpen = dropHandoff(snapClip(vo.coldOpen, transcript, { withQuestion: false, maxWords: 60 }));
+    // a broadcast source opens on the intro the writer was given (picked from the transcript before writing)
+    const intro = broadcastSource(task) ? anchorIntro(cleanTranscript(transcript)) : null;
+    if (intro) vo.coldOpen = { ...intro, why: (vo.coldOpen && vo.coldOpen.why) || intro.why };
+    else if (vo.coldOpen) vo.coldOpen = dropHandoff(snapClip(vo.coldOpen, transcript, { withQuestion: false, maxWords: 60 }));
     // which source video each clip is really from: found by its words, whatever the model said
     const tagSource = (c) => { const src = sourceOf(transcript, c.startsWith || c.quote); return src && parseSources(transcript).length > 1 ? { ...c, source: src.id, sourceName: sourceLabel(src), sourceLink: src.link || "" } : c; };
     vo.blocks = vo.blocks.map((b) => (b.type === "clip" ? tagSource(b) : b));
