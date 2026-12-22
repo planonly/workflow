@@ -22,7 +22,7 @@ const baseData = (g) => {
   return (g && g.map ? import("../lib/bespoke/geo").then(({ prepareGeo }) => prepareGeo(g)).then((geo) => (geo ? { geo, cues } : { cues })).catch(() => ({ cues })) : Promise.resolve({ cues }));
 };
 
-export default function CustomCard({ g, saved, onDesign, onSave, lockStyle = false }) {
+export default function CustomCard({ g, saved, onDesign, onSave, lockStyle = false, under = null, at = null }) {
   // News Desk and Hill Desk analysis videos: the house style only
   const locked = lockStyle || !!g.styleLocked || !!g.pkg;
   const canvasRef = useRef(null);
@@ -51,18 +51,26 @@ export default function CustomCard({ g, saved, onDesign, onSave, lockStyle = fal
     mapData(g).then((data) => import("../lib/bespoke/sandbox").then(({ createRunner }) => createRunner(code, data))).then(async (r) => {
       if (!live) { r.dispose(); return; }
       runnerRef.current = r; setReady(true); setErr("");
-      await paint(dur - 0.05);
+      await paint(idleT());
     }).catch((e) => live && setErr(`This animation doesn't run: ${String((e && e.message) || e).split("\n")[0]}`));
     return () => { live = false; if (runnerRef.current) { runnerRef.current.dispose(); runnerRef.current = null; } };
   }, [code, cueKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the editor's footage in the green: the V2 files under this graphic's stretch of the timeline
+  const keyedAny = !!g.overlay || !!g.half || ["pillar", "verticalStrip", "quoteCard"].includes(g.pkg) || /pr\.window\(|kit\.press\.window\(|00B140|chroma/i.test(code || "");
+  const withFootage = !!(under && at != null && keyedAny && under.has(at, at + dur));
   const paint = async (t) => {
     const r = runnerRef.current, cv = canvasRef.current;
     if (!r || !cv) return;
     const bmp = await r.frame(t, dur);
     const x = cv.getContext("2d");
-    x.drawImage(bmp, 0, 0, cv.width, cv.height); bmp.close();
+    if (withFootage) { const { composite } = await import("../lib/footage"); await composite(x, cv.width, cv.height, bmp, under, at + Math.min(t, dur)); }
+    else x.drawImage(bmp, 0, 0, cv.width, cv.height);
+    bmp.close();
   };
+  // while idle, show a moment with footage under it (once the graphic has built in), else the last frame
+  const idleT = () => { if (!withFootage) return dur - 0.05; const T = under.firstFilled(at, at + dur); return T == null ? dur - 0.05 : Math.min(dur - 0.05, Math.max(1.6, T - at + 0.3)); };
+  useEffect(() => { if (ready && !playing) paint(idleT()).catch(() => {}); }, [withFootage, under]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // play: ask for frames as fast as the sandbox draws them, in real time
   useEffect(() => {
@@ -75,7 +83,7 @@ export default function CustomCard({ g, saved, onDesign, onSave, lockStyle = fal
         if (t >= dur + HOLD) break;
         try { await paint(t); } catch (e) { break; }
       }
-      if (!stop) { setPlaying(false); paint(dur - 0.05).catch(() => {}); }
+      if (!stop) { setPlaying(false); paint(idleT()).catch(() => {}); }
     })();
     return () => { stop = true; };
   }, [playing, ready]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -102,8 +110,9 @@ export default function CustomCard({ g, saved, onDesign, onSave, lockStyle = fal
         // a frame that fails to draw repeats the last good one, so one bad moment
         // doesn't lose the whole video; the card says so afterwards
         let bad = 0, firstBad = "";
+        const fx = withFootage ? await import("../lib/footage") : null;
         const made = await encodeVideo(dur + HOLD, async (ctx, t) => {
-          try { const b = await r.frame(t, dur); ctx.drawImage(b, 0, 0); b.close(); }
+          try { const b = await r.frame(t, dur); if (fx) await fx.composite(ctx, ctx.canvas.width, ctx.canvas.height, b, under, at + Math.min(t, dur)); else ctx.drawImage(b, 0, 0); b.close(); }
           catch (e) {
             if (/took too long|Stopped|didn't start/.test((e && e.message) || "")) throw e;
             bad += 1; if (!firstBad) firstBad = `${t.toFixed(1)} s`;
@@ -112,7 +121,7 @@ export default function CustomCard({ g, saved, onDesign, onSave, lockStyle = fal
         if (!made) throw new Error("This browser can't make MP4 files. Use Chrome or Edge on a computer.");
         const url = URL.createObjectURL(made.blob);
         const a = document.createElement("a");
-        a.href = url; a.download = `${fileName(g)}.mp4`;
+        a.href = url; a.download = `${fileName(g)}${withFootage ? "-with-footage" : ""}.mp4`;
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 4000);
         if (bad) setErr(`Downloaded, but ${bad} frame${bad === 1 ? "" : "s"} (from ${firstBad}) failed to draw and repeat the frame before. Redesign this one to fix it.`);
@@ -199,6 +208,12 @@ export default function CustomCard({ g, saved, onDesign, onSave, lockStyle = fal
             </button>
           </div>
         )}
+        {under && at != null && keyedAny && (() => {
+          const miss = under.missing(at, at + dur);
+          return withFootage
+            ? <span style={{ color: COLORS.textMuted }} className="text-xs">Showing your files from V2 in the green{miss.length ? `; ${miss.length} shot${miss.length > 1 ? "s" : ""} under it still empty (green there)` : ""}. The download includes them.</span>
+            : <span style={{ color: COLORS.textMuted }} className="text-xs">The green is where footage goes: add files to the V2 block{miss.length > 1 ? "s" : ""} under it ({miss.map((m) => m.show).filter(Boolean).slice(0, 2).join("; ") || "on V2"}) and they show here.</span>;
+        })()}
         {err && <span style={{ color: "#F08A8A" }} className="text-xs" data-testid={`gfx-error-${g.id}`}>{err}</span>}
       </div>
     </div>

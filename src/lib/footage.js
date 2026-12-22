@@ -1,0 +1,92 @@
+// What's under the graphics: the editor's files on the timeline, drawn at any moment of the video.
+// A V2 shot's photo (with a slow push-in) or clip, or the source video where a source clip or cold open
+// plays. Used to put real footage in the green of a graphic, in its preview and its download.
+
+// Pixels close to the house chroma green (#00B140) become see-through, with a soft edge.
+export function keyGreen(img) {
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    const k = g - Math.max(r, b);
+    if (k > 60 && g > 90) {
+      const a = k > 110 ? 0 : Math.round(255 * (1 - (k - 60) / 50));
+      if (a < d[i + 3]) d[i + 3] = a;
+      // take the green spill out of the edge
+      if (a > 0) d[i + 1] = Math.max(r, b);
+    }
+  }
+  return img;
+}
+
+function cover(ctx, src, sw, sh, w, h, zoom = 1) {
+  const s = Math.max(w / sw, h / sh) * zoom, iw = sw * s, ih = sh * s;
+  ctx.drawImage(src, (w - iw) / 2, (h - ih) * 0.4, iw, ih);
+}
+
+export function makeUnder({ plan, items, files }) {
+  const shots = (plan && plan.shots) || [];
+  const clips = (items || []).filter((it) => (it.type === "clip" || it.type === "open") && it.sourceIn != null);
+  const cache = new Map();
+  const urls = [];
+  const media = async (slot) => {
+    if (cache.has(slot)) return cache.get(slot);
+    const f = files[slot];
+    let m = null;
+    if (f && f.blob && !f.unreadable) {
+      const url = URL.createObjectURL(f.blob); urls.push(url);
+      if (f.kind === "photo") { const im = new Image(); im.src = url; try { await im.decode(); m = { kind: "photo", el: im, w: im.naturalWidth, h: im.naturalHeight }; } catch (e) { m = null; } }
+      else if (f.kind === "video") {
+        const v = document.createElement("video"); v.muted = true; v.preload = "auto"; v.playsInline = true; v.src = url;
+        try { await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(res, 8000); }); m = { kind: "video", el: v, w: v.videoWidth, h: v.videoHeight, dur: v.duration || 0 }; } catch (e) { m = null; }
+      }
+    }
+    cache.set(slot, m);
+    return m;
+  };
+  const seek = (v, t) => new Promise((res) => {
+    if (Math.abs(v.currentTime - t) < 0.02) { res(); return; }
+    const done = () => { v.removeEventListener("seeked", done); res(); };
+    v.addEventListener("seeked", done); v.currentTime = t; setTimeout(done, 1500);
+  });
+  // what plays at moment T of the video: { slot, offset, span } or null
+  const at = (T) => {
+    const c = clips.find((it) => T >= it.at && T < it.at + it.seconds);
+    if (c) return { slot: "source", offset: c.sourceIn + (T - c.at), span: null };
+    let s = null; for (const x of shots) if (T >= x.at && T < x.at + x.seconds) s = x;
+    if (s) return { slot: s.id, offset: T - s.at, span: s.seconds };
+    return null;
+  };
+  return {
+    // is any file under this stretch?
+    has(T0, T1) { for (let T = T0; T <= T1; T += 0.5) { const a = at(T); if (a && files[a.slot] && !files[a.slot].unreadable) return true; } return false; },
+    // the first moment in a stretch with a file under it
+    firstFilled(T0, T1) { for (let T = T0; T <= T1; T += 0.25) { const a = at(T); if (a && files[a.slot] && !files[a.slot].unreadable) return T; } return null; },
+    // the shots under a stretch with no file yet (for the card's note)
+    missing(T0, T1) { return shots.filter((s) => s.at < T1 && s.at + s.seconds > T0 && !files[s.id]); },
+    // draw moment T into ctx (w x h); false when there's nothing to draw there
+    async draw(ctx, T, w, h) {
+      const a = at(T); if (!a) return false;
+      const m = await media(a.slot); if (!m) return false;
+      if (m.kind === "photo") { cover(ctx, m.el, m.w, m.h, w, h, 1 + 0.06 * Math.min(1, a.offset / Math.max(1, a.span || 6))); return true; }
+      const t = m.dur ? (a.slot === "source" ? Math.min(m.dur - 0.05, a.offset) : a.offset % Math.max(0.1, m.dur - 0.05)) : 0;
+      await seek(m.el, Math.max(0, t));
+      cover(ctx, m.el, m.w, m.h, w, h, 1);
+      return true;
+    },
+    dispose() { urls.forEach((u) => URL.revokeObjectURL(u)); cache.forEach((m) => { if (m && m.kind === "video") { m.el.removeAttribute("src"); m.el.load(); } }); cache.clear(); },
+  };
+}
+
+// One frame: footage under, the graphic's frame on top with its green keyed out (or as it is when there's
+// nothing under). bmp is the graphic's frame (1920x1080).
+export async function composite(ctx, w, h, bmp, under, T) {
+  let ok = false;
+  if (under) { ctx.save(); ok = await under.draw(ctx, T, w, h); ctx.restore(); }
+  if (!ok) { ctx.drawImage(bmp, 0, 0, w, h); return false; }
+  const c = composite.tmp && composite.tmp.width === w && composite.tmp.height === h ? composite.tmp : (composite.tmp = Object.assign(document.createElement("canvas"), { width: w, height: h }));
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.clearRect(0, 0, w, h); x.drawImage(bmp, 0, 0, w, h);
+  x.putImageData(keyGreen(x.getImageData(0, 0, w, h)), 0, 0);
+  ctx.drawImage(c, 0, 0);
+  return true;
+}

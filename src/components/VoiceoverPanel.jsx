@@ -5,6 +5,7 @@ import { speakTimed, audioSeconds, familyOf, tagsWorkWith } from "../lib/eleven"
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 import ShortStudio from "./ShortStudio";
 import { useAssets, FileSlot, FilesBar, ThumbSection, LookNote } from "./AssemblePanel";
+import { makeUnder } from "../lib/footage";
 import { deskOf } from "../lib/thumbTemplates";
 import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
@@ -62,6 +63,7 @@ export default function VoiceoverPanel({ onUsePackage = null, result, transcript
     setLocalTone((m) => ({ ...m, [id]: v }));
     if (packageId && onUpdatePackage) onUpdatePackage(packageId, { [`voTone.${id}`]: v });
   };
+  const planRef = useRef(null), underRef = useRef(null);
   const assets = useAssets(packageId, (sid) => verticalFor(sid), (sid, v) => setVertical(sid, v));
   const verticalFor = (sid) => (localVertical[sid] !== undefined ? localVertical[sid] : (((serverPkg || {}).verticalShots || {})[sid] || ""));
   const setVertical = (sid, v) => {
@@ -116,7 +118,8 @@ export default function VoiceoverPanel({ onUsePackage = null, result, transcript
       </div>
     );
   };
-  const cardProps = (g) => ({ lockStyle: format === "segment" || clipAnalysis, g, saved: designFor(g.id), onDesign, onSave: saveDesign });
+  const atOf = (g) => { const x = ((planRef.current && planRef.current.graphics) || []).find((y) => y.id === g.id); return x ? x.at : g.at != null ? g.at : null; };
+  const cardProps = (g) => ({ lockStyle: format === "segment" || clipAnalysis, g, saved: designFor(g.id), onDesign, onSave: saveDesign, under: underRef.current, at: atOf(g) });
   const assetsFor = (gid) => ({ ...(((serverPkg || {}).motionAssets || {})[gid] || {}), ...(localAssets[gid] || {}) });
   const saveAsset = async (gid, slot, file) => {
     const local = URL.createObjectURL(file);
@@ -169,6 +172,27 @@ export default function VoiceoverPanel({ onUsePackage = null, result, transcript
   const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed, voice }), [vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), speed, voice.voiceId, voice.model, JSON.stringify(localTone), JSON.stringify(server.voTone || {}), voiceKey]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan) return null;
   const items = plan.items;
+  // the editor's files under the graphics, for footage in their green
+  const under = useMemo(() => makeUnder({ plan, items, files: assets.files }), [plan, assets.files]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => under.dispose(), [under]);
+  planRef.current = plan; underRef.current = under;
+  // what's left before the video can be finished, in the order an editor works through it
+  const finishChecks = (() => {
+    const f = assets.files, out = [];
+    const clipsNeed = items.filter((it) => it.type === "clip" || it.type === "open");
+    if (clipsNeed.length) out.push({ key: "source", ok: !!f.source, label: f.source ? "Source video added" : "Add the source video", detail: `${clipsNeed.length} clip${clipsNeed.length > 1 ? "s" : ""} come from it` });
+    const empty = plan.shots.filter((x) => !f[x.id]);
+    out.push({ key: "shots", ok: !empty.length, label: empty.length ? `${empty.length} of ${plan.shots.length} shots have no photo or clip` : "Every shot has its photo or clip", detail: empty.length ? `first: ${clock(empty[0].at)} ${empty[0].show || ""}` : "", jump: empty[0] && empty[0].id });
+    const noSrc = plan.shots.filter((x) => f[x.id] && !String(f[x.id].source || "").trim());
+    if (plan.shots.some((x) => f[x.id])) out.push({ key: "credit", ok: !noSrc.length, label: noSrc.length ? `${noSrc.length} file${noSrc.length > 1 ? "s" : ""} without a source credit` : "Every file has its source", detail: noSrc.length ? `first at ${clock(noSrc[0].at)}` : "", jump: noSrc[0] && noSrc[0].id });
+    const bad = plan.shots.filter((x) => f[x.id] && f[x.id].unreadable);
+    if (bad.length) out.push({ key: "unreadable", ok: false, label: `${bad.length} file${bad.length > 1 ? "s" : ""} this browser can't read`, detail: "convert to MP4 (H.264)", jump: bad[0].id });
+    const noAudio = items.filter((it) => it.type === "vo" && !(it.audio && !it.stale));
+    out.push({ key: "audio", ok: !noAudio.length, label: noAudio.length ? `${noAudio.length} voice-over block${noAudio.length > 1 ? "s" : ""} without audio` : "All voice-over audio made", detail: noAudio.length ? `first: ${clock(noAudio[0].at)}` : "", jump: noAudio[0] && noAudio[0].id });
+    const broken = plan.graphics.filter((g) => g.kind === "custom" && !g.code && !(designFor(g.id) || {}).code);
+    if (broken.length) out.push({ key: "gfx", ok: false, label: `${broken.length} animation${broken.length > 1 ? "s" : ""} not designed yet`, detail: broken[0].title || "", jump: broken[0].id });
+    return out;
+  })();
   // this video's own strip and locator, for the vertical layouts
   const story = (() => {
     const gs = [...(plan.strips || []), ...items.flatMap((it) => it.graphics || [])];
@@ -512,7 +536,7 @@ export default function VoiceoverPanel({ onUsePackage = null, result, transcript
         ))}
         <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, border: `1px dashed ${TONE.vo.solid}` }} />Voice-over with no audio yet (length estimated)</span>
       </div>
-      <FilesBar assets={assets} plan={plan} items={items} />
+      <FilesBar assets={assets} plan={plan} items={items} checks={finishChecks} onJump={(id) => { setSelected(id); setTimeout(() => { const el = document.querySelector('[data-testid="tl-selected-shot"], [data-testid="tl-selected-gfx"], [data-testid="tl-selected"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 50); }} />
       <Tracks plan={plan} files={assets.files} selectedId={selGfx ? selGfx.id : selShot ? selShot.id : sel && sel.id} onSelect={setSelected} />
       {selGfx && (
         <div style={{ ...box, borderColor: GFX.solid }} className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-3" data-testid="tl-selected-gfx">

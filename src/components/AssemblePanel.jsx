@@ -86,7 +86,7 @@ export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look =
 }
 
 // Above the timeline: how much is filled, the source video and the music.
-export function FilesBar({ assets, plan, items }) {
+export function FilesBar({ assets, plan, items, checks = [], onJump = null }) {
   const { files, update, err } = assets;
   const shots = plan.shots || [];
   const needsSource = items.some((it) => it.type === "clip" || it.type === "open");
@@ -103,6 +103,18 @@ export function FilesBar({ assets, plan, items }) {
         <span style={{ color: COLORS.textMuted }} className="text-xs">{done} of {total} filled{noSource ? ` · ${noSource} without a source` : ""} · click a Footage & photos block to add its file</span>
       </div>
       <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: "rgba(255,255,255,0.08)" }}><div style={{ width: `${total ? Math.round((done / total) * 100) : 0}%`, backgroundColor: OR, height: "100%" }} /></div>
+      {checks.length > 0 && (
+        <div className="flex flex-col gap-1" data-testid="vo-finish">
+          <p style={{ color: COLORS.textPrimary }} className="text-xs font-bold">{checks.every((c) => c.ok) ? "Ready to finish: nothing missing." : `To finish the video: ${checks.filter((c) => !c.ok).length} thing${checks.filter((c) => !c.ok).length > 1 ? "s" : ""} left`}</p>
+          {checks.map((c) => (
+            <div key={c.key} className="flex items-baseline gap-2 text-xs">
+              <span aria-hidden="true" style={{ color: c.ok ? "#4FD1A5" : OR, width: 12, display: "inline-block" }}>{c.ok ? "✓" : "●"}</span>
+              <span style={{ color: c.ok ? COLORS.textMuted : COLORS.textPrimary }} className="min-w-0">{c.label}{c.detail ? <span style={{ color: COLORS.textMuted }}> · {c.detail}</span> : null}</span>
+              {!c.ok && c.jump && onJump && <button type="button" onClick={() => onJump(c.jump)} className="underline shrink-0" style={{ color: OR }}>Show me</button>}
+            </div>
+          ))}
+        </div>
+      )}
       <div className="grid gap-2 md:grid-cols-2">
         {needsSource && <FileSlot assets={assets} slot="source" label="Source video" sub="the clips are cut from it" accept={["video"]} askSource={false} />}
         <FileSlot assets={assets} slot="music" label="Music (optional)" sub="ducks under the voice and clips" accept={["audio"]} askSource={false} />
