@@ -2308,14 +2308,16 @@ const SHORT_RULES = `You write a vertical YouTube Short (9:16) for a news channe
   - 40 to 55 seconds read aloud: about 100 to 140 words in all.
   - THE HOOK, the first line, under two seconds: the most surprising true fact or tension in the story. No greeting, no "did you know", no question you then answer.
   - Then three to five short lines, each one new fact or turn, building one clear point. Present tense, plain words, names in full once.
-  - THE PAYOFF leaves the bigger question open, and THE LAST LINE sends them to the long video by what it answers, not by asking for a click: "Why the Senate let it happen is in the full video, linked below."
-  - Only facts in the script. No opinion the long video doesn't make.
-  - For every line: the on-screen text (at most six words, the key words, not a transcript), and the picture with two or three short searches (three to six words, the exact names, where to run it: "images", "video", "news" or "x").
+  - ONE PIECE, NOT A SUMMARY: pick the single strongest thread (one number, one contradiction, one consequence) and tell only that. Never walk through the long video block by block.
+  - THE LAST LINE sends them to the long video by naming something specific the long video really contains and the Short left out: "How Illinois parents stopped the same bill is in the full video, linked below." Never promise the long video "answers" a question unless its script states that answer plainly. No question in the last line.
+  - Only facts in the script. The long video's view is our view: say it plainly as ours, never "the Journal says" or "critics argue". Never start a line with "Yet" or "But" unless it really contradicts the line before.
+  - A death, a child or a crime is told in plain facts with no dramatic framing, and its pictures never show the victim, a news headline about the death, or a reenactment.
+  - For every line: the on-screen text (at most six words, the key words, not a transcript), and the picture with two or three short searches (three to six words, the exact names, where to run it: "images", "video", "news" or "x"). Search for the real thing in this story (the named person, the building, the event, the document), never a generic scene ("police cruiser at night", "teachers union rally") or a logo or masthead.
 Return ONLY JSON: { "title": "the Short's title, under 60 characters", "lines": [ { "say": "", "onScreen": "", "show": "what the viewer sees", "find": [ { "q": "", "where": "images" } ] } ], "pinnedComment": "one line pointing to the full video" }`;
 
-async function shortScript({ vo, meta, apiKey, model, signal }) {
+async function shortScript({ vo, meta, apiKey, model, signal, fmt = "explainer" }) {
   const { parsed } = await streamAndParse({
-    system: SHORT_RULES,
+    system: SHORT_RULES + (fmt === "article" ? "\n  - The source was an article: never copy its wording, and if it was an opinion piece its argument is our view, said plainly." : ""),
     messages: [{ role: "user", content: `THE LONG VIDEO: ${(meta && (meta.titleDescriptive || meta.titleQuote)) || vo.angle || ""}\nITS QUESTION: ${(vo.story && vo.story.question) || ""}\n\nITS SCRIPT:\n\n${scriptText(vo)}${researchText(vo)}` }],
     model, apiKey, maxTokens: 6000, maxSearches: 0, signal, stage: "Vertical short",
   });
@@ -2604,7 +2606,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     if (delivery) vo.blocks.forEach((b) => { if (delivery[b.id]) { b.tone = delivery[b.id].tone; if (delivery[b.id].spoken) b.spoken = delivery[b.id].spoken; } });
     // the Explainer Desk also makes a vertical short that points to this video
     if (fmt === "article" || fmt === "explainer") {
-      try { onStatus && onStatus({ phase: "writing", field: "Writing the vertical short…", labels: [] }); vo.short = await shortScript({ vo, meta, apiKey, model: plan.writer, signal }); }
+      try { onStatus && onStatus({ phase: "writing", field: "Writing the vertical short…", labels: [] }); vo.short = await shortScript({ vo, meta, apiKey, model: plan.writer, signal, fmt }); }
       catch (e) { if (e && (e.cancelled || e.name === "AbortError")) throw e; }
     }
     if (!meta) metaNote = `The titles, thumbnail and description couldn't be written this time${metaErr ? ` (${metaErr})` : ""}. Press Regenerate on each of those sections below.`;
