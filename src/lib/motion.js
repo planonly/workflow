@@ -2332,15 +2332,41 @@ export function drawFrame(ctx, spec, t, dur, prep) {
 export const HOLD = 2;
 export const graphicSeconds = (g) => Math.max(4, Math.min(20, Math.round((g && g.seconds) || 6)));
 
-async function pickCodec() {
+async function pickCodec(w = W, h = H) {
   if (typeof VideoEncoder === "undefined") return null;
   for (const codec of ["avc1.640028", "avc1.4d0028", "avc1.42003e", "avc1.42002a"]) {
     try {
-      const r = await VideoEncoder.isConfigSupported({ codec, width: W, height: H, bitrate: 18_000_000, framerate: FPS });
+      const r = await VideoEncoder.isConfigSupported({ codec, width: w, height: h, bitrate: 18_000_000, framerate: FPS });
       if (r && r.supported) return codec;
     } catch (e) { /* try the next */ }
   }
   return null;
+}
+
+async function pickAudio(buf) {
+  if (typeof AudioEncoder === "undefined") return null;
+  for (const [codec, mux] of [["mp4a.40.2", "aac"], ["opus", "opus"]]) {
+    try { const r = await AudioEncoder.isConfigSupported({ codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 160000 }); if (r && r.supported) return { codec, mux }; }
+    catch (e) { /* try the next */ }
+  }
+  return null;
+}
+// An AudioBuffer (48 kHz) into the muxer, cut or padded with silence to the video's length.
+async function encodeAudio(buf, aud, muxer, seconds) {
+  let failed = null;
+  const enc = new AudioEncoder({ output: (chunk, meta) => muxer.addAudioChunk(chunk, meta), error: (e) => { failed = e; } });
+  enc.configure({ codec: aud.codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 160000 });
+  const total = Math.round(seconds * 48000), step = 4800;
+  const ch = [buf.getChannelData(0), buf.getChannelData(Math.min(1, buf.numberOfChannels - 1))];
+  for (let i = 0; i < total; i += step) {
+    const n = Math.min(step, total - i), data = new Float32Array(n * 2);
+    for (let c = 0; c < 2; c++) for (let k = 0; k < n; k++) data[c * n + k] = ch[c][i + k] || 0;
+    const ad = new AudioData({ format: "f32-planar", sampleRate: 48000, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((i * 1e6) / 48000), data });
+    enc.encode(ad); ad.close();
+    if (failed) throw failed;
+  }
+  await enc.flush(); enc.close();
+  if (failed) throw failed;
 }
 
 // Render the whole animation and return { blob, ext }. MP4 (H.264) wherever the
@@ -2348,18 +2374,22 @@ async function pickCodec() {
 // Encode frames to an H.264 MP4. drawAt(ctx, t) draws the frame at t; it may
 // be async (custom animations come back from their sandbox). Returns null
 // when this browser can't encode, so the caller can fall back.
-export async function encodeVideo(seconds, drawAt, { onProgress, signal } = {}) {
-  const codec = await pickCodec();
+export async function encodeVideo(seconds, drawAt, { onProgress, signal, width = W, height = H, audio = null } = {}) {
+  const codec = await pickCodec(width, height);
   if (!codec) return null;
   const canvas = document.createElement("canvas");
-  canvas.width = W; canvas.height = H;
+  canvas.width = width; canvas.height = height;
   const ctx = canvas.getContext("2d");
   const frames = Math.round(seconds * FPS);
   const { Muxer, ArrayBufferTarget } = await import("mp4-muxer");
-  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width: W, height: H, frameRate: FPS }, fastStart: "in-memory" });
+  // the voice, when there is one: AAC where the browser can encode it, else Opus (both play on YouTube)
+  const aud = audio ? await pickAudio(audio) : null;
+  if (audio && !aud) throw new Error("This browser can't add the audio to the video. Use Chrome or Edge on a computer.");
+  const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width, height, frameRate: FPS }, ...(aud ? { audio: { codec: aud.mux, numberOfChannels: 2, sampleRate: 48000 } } : {}), fastStart: "in-memory" });
   let failed = null;
   const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { failed = e; } });
-  enc.configure({ codec, width: W, height: H, bitrate: 18_000_000, framerate: FPS, avc: { format: "avc" } });
+  enc.configure({ codec, width, height, bitrate: 18_000_000, framerate: FPS, avc: { format: "avc" } });
+  if (aud) await encodeAudio(audio, aud, muxer, seconds);
   for (let i = 0; i < frames; i++) {
     if (signal && signal.aborted) { enc.close(); const e = new Error("Cancelled"); e.cancelled = true; throw e; }
     if (failed) throw failed;

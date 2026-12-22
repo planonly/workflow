@@ -3,6 +3,7 @@ import { COLORS } from "../lib/core";
 import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL } from "../lib/voPlan";
 import { speakTimed, audioSeconds, familyOf, tagsWorkWith } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
+import ShortStudio from "./ShortStudio";
 import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
 // The voice-over video Clip Studio wrote: a cold open, narration blocks and
@@ -321,18 +322,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
       {format !== "article" && !items.some((i) => i.type === "clip") && <p style={{ color: COLORS.orange }} className="text-xs font-semibold" data-testid="vo-no-clips">No source clips in this video. Ask for clips with the refine box, or generate again.</p>}
       {(clipAnalysis ? plan.voShare < 30 : plan.voShare < 50) && <p style={{ color: COLORS.orange }} className="text-xs">{clipAnalysis ? `The narration is only ${plan.voShare}% of the running time; aim for 30 to 45%. Cut the exchange down or add analysis.` : "Source clips are more than half the running time. Videos that are mostly another outlet's footage risk YouTube's reused-content rules."}</p>}
       {vo.short && Array.isArray(vo.short.lines) && vo.short.lines.length > 0 && (
-        <div className="rounded-2xl border p-4 flex flex-col gap-2" style={{ borderColor: "rgba(255,90,38,0.45)" }} data-testid="vo-short">
-          <p style={{ color: "#FF5A26" }} className="font-mono text-[10px] tracking-[0.15em] uppercase">Vertical short · points to this video</p>
-          {vo.short.title && <p style={{ color: COLORS.textPrimary }} className="text-sm font-bold">{vo.short.title}</p>}
-          {vo.short.lines.map((l, i) => (
-            <div key={i} className="flex flex-col gap-1">
-              <p style={{ color: COLORS.textPrimary }} className="text-sm leading-relaxed">{l.say}</p>
-              <p style={{ color: COLORS.textMuted }} className="text-xs">{l.onScreen ? <><span className="font-bold">On screen:</span> {l.onScreen} · </> : null}{l.show}</p>
-              {l.find.length > 0 && <div className="flex gap-1.5 flex-wrap">{l.find.map((f) => <a key={f.q} href={searchUrl(f)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: "rgba(255,255,255,0.06)", color: COLORS.textMuted }} className="rounded-lg px-2 py-1 text-xs hover:brightness-125"><span className="font-bold">{WHERE_LABEL[f.where] || "Images"}:</span> {f.q}</a>)}</div>}
-            </div>
-          ))}
-          {vo.short.pinnedComment && <p style={{ color: COLORS.textMuted }} className="text-xs"><span className="font-bold">Pinned comment:</span> {vo.short.pinnedComment}</p>}
-        </div>
+        <ShortStudio short={vo.short} longTitle={title} ready={ready} voice={{ key: cfg.elevenKey, voiceId: cfg.elevenVoiceId, modelId: MODEL, opts }} />
       )}
     </div>
   );

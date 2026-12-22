@@ -2304,25 +2304,51 @@ async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal
 
 // The Explainer Desk's short: its own vertical script, written to send
 // viewers to the long video (linked from the short).
-const SHORT_RULES = `You write a vertical YouTube Short (9:16) for a news channel, from a long explainer video's finished script. It is a NEW script, not a cut of the long one: one sharp piece of the story, told fast, that makes the viewer want the full video, which is linked from the Short.
-  - 40 to 55 seconds read aloud: about 100 to 140 words in all.
-  - THE HOOK, the first line, under two seconds: the most surprising true fact or tension in the story. No greeting, no "did you know", no question you then answer.
-  - Then three to five short lines, each one new fact or turn, building one clear point. Present tense, plain words, names in full once.
-  - ONE PIECE, NOT A SUMMARY: pick the single strongest thread (one number, one contradiction, one consequence) and tell only that. Never walk through the long video block by block.
-  - THE LAST LINE sends them to the long video by naming something specific the long video really contains and the Short left out: "How Illinois parents stopped the same bill is in the full video, linked below." Never promise the long video "answers" a question unless its script states that answer plainly. No question in the last line.
+const SHORT_RULES = `You write a vertical YouTube Short (9:16) for a news channel, from a long explainer video's finished script. The app voices it and animates it itself, so you write the words and fill in a small form for each line.
+  - FIFTEEN SECONDS AT MOST: 28 to 38 words in all, in three or four lines. Count them.
+  - ONE PIECE, NOT A SUMMARY: the single strongest thread of the story (one number, one contradiction, one consequence), told fast. Never walk through the long video.
+  - THE HOOK, the first line: the most surprising true fact, said in under three seconds. No greeting, no "did you know", no question.
+  - THE LAST LINE sends them to the long video by naming something specific the long video really contains and the Short left out: "How Illinois parents stopped the same bill is in the full video." Never promise the long video "answers" a question unless its script states that answer plainly. No question in the last line.
   - Only facts in the script. The long video's view is our view: say it plainly as ours, never "the Journal says" or "critics argue". Never start a line with "Yet" or "But" unless it really contradicts the line before.
   - A death, a child or a crime is told in plain facts with no dramatic framing, and its pictures never show the victim, a news headline about the death, or a reenactment.
-  - For every line: the on-screen text (at most six words, the key words, not a transcript), and the picture with two or three short searches (three to six words, the exact names, where to run it: "images", "video", "news" or "x"). Search for the real thing in this story (the named person, the building, the event, the document), never a generic scene ("police cruiser at night", "teachers union rally") or a logo or masthead.
-Return ONLY JSON: { "title": "the Short's title, under 60 characters", "lines": [ { "say": "", "onScreen": "", "show": "what the viewer sees", "find": [ { "q": "", "where": "images" } ] } ], "pinnedComment": "one line pointing to the full video" }`;
+  - FOR EACH LINE, THE SCREEN:
+    "big": the line's key words in capitals for the screen, two or three short rows of at most 14 characters each (["A DOCTOR'S", "NOTE TO", "HOME-SCHOOL"]); "hl": the index of the one row on an orange block.
+    "shape": the dot picture that makes the line's point, with its real numbers from the script:
+      "count" with "n" (how many: 8 calls → 8; for big numbers, n is the number of dots and "label" says what each stands for);
+      "oneOf" with "of" (one out of how many: 1 of 50 states → 50);
+      "window" with "n" and "of" (a part of a whole or a span: 30 of 35 days);
+      "timeline" with "n" (things one after another);
+      "compare" with "a" and "b" (two amounts side by side);
+      "none" when no number or rule fits (the last line is always "none").
+    "label": at most five words under the shape ("EXAM WITHIN 30 DAYS"), or empty.
+    Never invent a number for a shape: use "none" instead.
+  - The picture for each line, for an editor who wants to add a photo: "show" and two or three searches (three to six words, the exact names; where: "images", "video", "news" or "x"). Search for the real thing in this story (the named person, the building, the event, the document), never a generic scene or a logo.
+Return ONLY JSON: { "title": "the Short's title, under 60 characters", "headline": "the strip's headline, at most 6 words", "lines": [ { "say": "", "big": [""], "hl": [0], "shape": "count", "n": 0, "of": 0, "a": 0, "b": 0, "label": "", "show": "", "find": [ { "q": "", "where": "images" } ] } ], "pinnedComment": "one line pointing to the full video" }`;
 
 async function shortScript({ vo, meta, apiKey, model, signal, fmt = "explainer" }) {
-  const { parsed } = await streamAndParse({
-    system: SHORT_RULES + (fmt === "article" ? "\n  - The source was an article: never copy its wording, and if it was an opinion piece its argument is our view, said plainly." : ""),
-    messages: [{ role: "user", content: `THE LONG VIDEO: ${(meta && (meta.titleDescriptive || meta.titleQuote)) || vo.angle || ""}\nITS QUESTION: ${(vo.story && vo.story.question) || ""}\n\nITS SCRIPT:\n\n${scriptText(vo)}${researchText(vo)}` }],
-    model, apiKey, maxTokens: 6000, maxSearches: 0, signal, stage: "Vertical short",
-  });
+  const system = SHORT_RULES + (fmt === "article" ? "\n  - The source was an article: never copy its wording, and if it was an opinion piece its argument is our view, said plainly." : "");
+  const messages = [{ role: "user", content: `THE LONG VIDEO: ${(meta && (meta.titleDescriptive || meta.titleQuote)) || vo.angle || ""}\n\nITS SCRIPT:\n\n${scriptText(vo)}` }];
+  let { parsed, text } = await streamAndParse({ system, messages, model, apiKey, maxTokens: 4000, maxSearches: 0, signal, stage: "Vertical short" });
+  const count = (p) => ((p && p.lines) || []).reduce((a, l) => a + String((l && l.say) || "").split(/\s+/).filter(Boolean).length, 0);
+  // fifteen seconds is about 38 words: one cut if it runs long
+  if (parsed && count(parsed) > 40) {
+    const again = await streamAndParse({ system, messages: [...messages, { role: "assistant", content: text }, { role: "user", content: `That is ${count(parsed)} words; the Short is fifteen seconds, 38 words at most. Cut it to 28 to 38 words, keeping the hook and the last line. Return the complete JSON again.` }], model, apiKey, maxTokens: 4000, maxSearches: 0, signal, stage: "Vertical short: cut to 15 seconds" });
+    if (again.parsed && Array.isArray(again.parsed.lines) && again.parsed.lines.length) parsed = again.parsed;
+  }
   if (!parsed || !Array.isArray(parsed.lines) || !parsed.lines.length) return null;
-  return { title: String(parsed.title || ""), pinnedComment: String(parsed.pinnedComment || ""), lines: parsed.lines.filter((l) => l && l.say).map((l) => ({ say: String(l.say), onScreen: String(l.onScreen || ""), show: String(l.show || ""), find: Array.isArray(l.find) ? l.find.filter((f) => f && f.q).slice(0, 3) : [] })) };
+  const SHAPES = new Set(["count", "oneOf", "window", "timeline", "compare", "none"]);
+  const lines = parsed.lines.filter((l) => l && l.say).map((l, i, all) => ({
+    say: String(l.say),
+    big: (Array.isArray(l.big) ? l.big : []).map((x) => String(x || "").toUpperCase().trim()).filter(Boolean).slice(0, 3),
+    hl: (Array.isArray(l.hl) ? l.hl : []).map((x) => +x).filter((x) => Number.isInteger(x)),
+    shape: i === all.length - 1 ? "none" : SHAPES.has(l.shape) ? l.shape : "none",
+    n: +l.n || 0, of: +l.of || 0, a: +l.a || 0, b: +l.b || 0,
+    label: String(l.label || "").slice(0, 40),
+    onScreen: (Array.isArray(l.big) ? l.big.join(" ") : ""),
+    show: String(l.show || ""),
+    find: Array.isArray(l.find) ? l.find.filter((f) => f && f.q).slice(0, 3) : [],
+  }));
+  return { title: String(parsed.title || ""), headline: String(parsed.headline || parsed.title || ""), pinnedComment: String(parsed.pinnedComment || ""), words: count({ lines }), lines };
 }
 
 export async function generateVoiceover({ mode = "standard", designFree = false, ...opts }) {
