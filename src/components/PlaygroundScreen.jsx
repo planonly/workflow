@@ -25,7 +25,7 @@ export default function PlaygroundScreen({ onClose, onBack }) {
       <ScreenHeader title="Tools · Clip Studio playground" onClose={onClose} />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={onBack} className="rounded-lg px-3 py-1.5 text-xs font-bold border" style={{ borderColor: COLORS.border, color: COLORS.textMuted }}>← Graphics</button>
-        <p style={{ color: COLORS.textMuted }} className="text-xs">Test packages in the real Clip Studio panel. No AI, no ElevenLabs credits (the test voice is a tick on each word), nothing saved to the team. Files you add stay in this browser.</p>
+        <p style={{ color: COLORS.textMuted }} className="text-xs">Test packages in the real Clip Studio panel. No AI, no ElevenLabs credits, nothing saved to the team. The test voice is a free voice that runs in your browser: the first voice-over takes a minute while it downloads (about 90 MB, once). If a voice-over comes out as ticks, the free voice couldn't load in this browser (a blocked network or an old browser); everything still works with the ticks. Files you add stay in this browser.</p>
       </div>
       <div className="grid gap-3 md:grid-cols-3">
         {PLAYGROUNDS.map((p) => (

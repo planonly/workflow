@@ -129,6 +129,29 @@ const context = (modelId, previous, next) => (/v3/.test(modelId || "") ? {} : {
 // The playground's voice: no ElevenLabs call and no credits. A quiet tick on each word, at a
 // news reader's pace, with word timings, so everything timed to the voice can be tested.
 export const PLAYGROUND_KEY = "playground";
+// The playground's real voice: Kokoro, a small open text-to-speech model that runs in this browser
+// (about 90 MB, downloaded once and kept by the browser). Free, no account. Word timings are spread by
+// word length across the audio. If it can't load, the tick track below stands in.
+let kokoro = null;
+async function kokoroVoice(text) {
+  if (!kokoro) kokoro = import("kokoro-js").then(({ KokoroTTS }) => KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", { dtype: "q8", device: "wasm" })).catch((e) => { kokoro = null; throw e; });
+  const tts = await kokoro;
+  const clean = String(text || "").replace(/\[[^\]]{1,30}\]/g, " ").replace(/\s+/g, " ").trim();
+  const out = await tts.generate(clean, { voice: "am_michael", speed: 1 });
+  const pcm = out.audio, sr = out.sampling_rate || 24000, n = pcm.length;
+  const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  // timings: each word gets a share of the spoken time by its length
+  const ws = clean.split(" ").filter(Boolean), total = n / sr, lead = 0.1, span = Math.max(0.5, total - 0.25);
+  const weights = ws.map((x) => x.replace(/[^a-z0-9]/gi, "").length + 2), sum = weights.reduce((a, b) => a + b, 0);
+  const W = [], S = [], E = []; let acc = lead;
+  ws.forEach((x, i) => { const d = (weights[i] / sum) * (span - lead); W.push(normWord(x).split(" ")[0] || x.toLowerCase()); S.push(Math.round(acc * 100) / 100); E.push(Math.round((acc + d * 0.9) * 100) / 100); acc += d; });
+  return { blob: new Blob([buf], { type: "audio/wav" }), timing: { w: W, s: S, e: E } };
+}
+async function playgroundSpeak(text) { try { return await kokoroVoice(text); } catch (e) { return playgroundVoice(text); } }
 export function playgroundVoice(text) {
   const ws = String(text || "").replace(/\[[^\]]{1,30}\]/g, " ").split(/\s+/).filter(Boolean);
   const per = 1 / 2.6, sr = 22050, secs = Math.max(1, ws.length * per + 0.3), n = Math.round(secs * sr);
@@ -146,7 +169,7 @@ export function playgroundVoice(text) {
 }
 
 export async function speak({ key, voiceId, modelId, text, speed = 1, signal, previous = "", next = "", tone = "", spoken = "", opts = null }) {
-  if (key === PLAYGROUND_KEY) return playgroundVoice(text).blob;
+  if (key === PLAYGROUND_KEY) return (await playgroundSpeak(text)).blob;
   if (spoken && tagsWorkWith(modelId)) text = spoken;
   if (!voiceId) { const e = new Error("No voice is chosen for voice-overs yet. Tell an admin."); e.detail = "Pick a voice in settings."; throw e; }
   const res = await call(`/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, key, {
@@ -169,7 +192,7 @@ export async function speak({ key, voiceId, modelId, text, speed = 1, signal, pr
 // can be found in it. If the timed endpoint fails, plain audio with no timing.
 const normWord = (t) => (t || "").toLowerCase().replace(/[^a-z0-9$%.\s]/g, " ").replace(/\s+/g, " ").trim();
 export async function speakTimed({ key, voiceId, modelId, text, speed = 1, signal, previous = "", next = "", tone = "", spoken = "", opts = null }) {
-  if (key === PLAYGROUND_KEY) return playgroundVoice(text);
+  if (key === PLAYGROUND_KEY) return playgroundSpeak(text);
   if (!voiceId) return { blob: await speak({ key, voiceId, modelId, text, speed, signal, previous, next, tone, spoken, opts }), timing: null };
   const plain = text;
   if (spoken && tagsWorkWith(modelId)) text = spoken;
