@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { COLORS } from "../lib/core";
 import { searchUrl, WHERE_LABEL } from "../lib/voPlan";
 import { speakTimed, audioSeconds } from "../lib/eleven";
+import { LookNote } from "./AssemblePanel";
 import { SW, SH, drawShort, lineTimes, shortFontsReady, decodeVoice, loadImage } from "../lib/shortVideo";
 
 const OR = "#FF5A26";
@@ -122,6 +123,7 @@ export default function ShortStudio({ short, longTitle, voice, ready }) {
             <div key={i} className="flex flex-col gap-1">
               <p style={{ color: COLORS.textPrimary }} className="text-sm leading-relaxed">{l.say}</p>
               <p style={{ color: COLORS.textMuted }} className="text-xs"><span className="font-bold">On screen:</span> {l.big.join(" / ")}{SHAPE_NAME[l.shape] ? ` · ${SHAPE_NAME[l.shape]}${l.label ? `: ${l.label}` : ""}` : ""}{l.show ? ` · Photo idea: ${l.show}` : ""}</p>
+              {!photos[i] && <LookNote look={l.look} />}
               <div className="flex gap-1.5 flex-wrap items-center">
                 {(l.find || []).map((f) => <a key={f.q} href={searchUrl(f)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: "rgba(255,255,255,0.06)", color: COLORS.textMuted }} className="rounded-md px-2 py-1 text-xs"><span className="font-bold">{WHERE_LABEL[f.where] || "Search"}:</span> {f.q}</a>)}
                 <label className="rounded-md px-2 py-1 text-xs cursor-pointer border" style={{ borderColor: COLORS.border, color: photos[i] ? OR : COLORS.textMuted }}>

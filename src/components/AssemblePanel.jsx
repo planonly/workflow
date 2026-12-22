@@ -9,6 +9,19 @@ import { loadPeople, searchPeople } from "../lib/congressId";
 const OR = "#FF5A26";
 const card = { backgroundColor: COLORS.bg, borderColor: COLORS.border };
 
+// How to recognise the right picture: framing, the details that make it right, when it's from, what would be
+// wrong, and the next best thing. For editors who haven't read the story.
+export function LookNote({ look }) {
+  if (!look || typeof look !== "object") return null;
+  const rows = [["Frame", look.frame], ["Look for", look.detail], ["From", look.when], ["Not", look.avoid], ["If not found", look.else]].filter(([, v]) => v && String(v).trim());
+  if (!rows.length) return null;
+  return (
+    <div className="flex flex-col gap-0.5 rounded-lg px-2.5 py-1.5" style={{ backgroundColor: "rgba(255,255,255,0.04)" }} data-testid="look-note">
+      {rows.map(([k, v]) => <p key={k} className="text-[12px] leading-snug" style={{ color: COLORS.textMuted }}><span className="font-bold" style={{ color: k === "Not" ? OR : COLORS.textPrimary }}>{k}:</span> {v}</p>)}
+    </div>
+  );
+}
+
 // The editor's files for a package (footage, photos, source video, music), kept in this browser.
 export function useAssets(packageId, verticalFor, setVertical) {
   const pkg = packageId || "unsaved";
@@ -32,7 +45,7 @@ export function useAssets(packageId, verticalFor, setVertical) {
 }
 
 // One file slot: the file, its source (printed on screen as the credit), and for shots the vertical choice.
-export function FileSlot({ assets, slot, label, sub, accept, shot, finds, verticalFor, setVertical, askSource = true }) {
+export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look = null, verticalFor, setVertical, askSource = true }) {
   const { files, add, update, drop } = assets;
   const f = files[slot];
   const inputRef = useRef(null);
@@ -66,6 +79,7 @@ export function FileSlot({ assets, slot, label, sub, accept, shot, finds, vertic
         </label>
       )}
       {f && askSource && !src.trim() && <p style={{ color: OR }} className="text-[11px]">Add where this came from: it prints on screen as the credit.</p>}
+      {!f && <LookNote look={look} />}
       {!f && finds && finds.length > 0 && <div className="flex gap-1.5 flex-wrap">{finds.slice(0, 3).map((x) => <a key={x.q} href={searchUrl(x)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: "rgba(255,255,255,0.06)", color: COLORS.textMuted }} className="rounded-md px-2 py-0.5 text-[11px]"><span className="font-bold">{WHERE_LABEL[x.where] || "Search"}:</span> {x.q}</a>)}</div>}
     </div>
   );
@@ -198,6 +212,7 @@ function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null,
                     <input type="file" accept="image/*" className="hidden" onChange={(e) => { add(slot, e.target.files && e.target.files[0], { accept: ["photo"] }); e.target.value = ""; }} />
                     {files[slot] && <button type="button" onClick={(e) => { e.preventDefault(); drop(slot); }} className="text-xs underline" style={{ color: COLORS.textMuted }}>remove</button>}
                   </label>
+                  {!files[slot] && !portrait && <LookNote look={ask.look} />}
                   {!files[slot] && !portrait && Array.isArray(ask.find) && ask.find.length > 0 && <div className="flex gap-1.5 flex-wrap">{ask.find.slice(0, 3).map((x) => <a key={x.q} href={searchUrl(x)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: "rgba(255,255,255,0.06)", color: COLORS.textMuted }} className="rounded-md px-2 py-0.5 text-[11px]"><span className="font-bold">{WHERE_LABEL[x.where] || "Search"}:</span> {x.q}</a>)}</div>}
                 </div>
               );

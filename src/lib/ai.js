@@ -1666,7 +1666,8 @@ You make the graphics; the editor only fetches footage. Split the narration betw
   - NOT AN ANIMATION: the narration's own words set in boxes or cards; a quote or a claim in a frame; a list of labels; a question in large type with boxes beside it. These add nothing the voice doesn't already say. For a line like that, find the idea behind it that can be drawn (the timeline it sits on, the connection it implies, the process it's part of) and animate that; the footage layer already has the person and the place.
 
 SHOTS — footage and photos only:
-  { "covers": "", "show": "", "from": "", "find": [ { "q": "", "where": "video" } ], "links": [ { "label": "", "url": "" } ] }
+  { "covers": "", "show": "", "look": {}, "from": "", "find": [ { "q": "", "where": "video" } ], "links": [ { "label": "", "url": "" } ] }
+  - "look": the picture described closely enough that an editor who has never heard of the story can recognise the right one when they see it: "look": { "frame": "how close: a close-up of the face, head and shoulders, waist up, a wide shot of the place, an aerial", "detail": "what makes it the right picture: who exactly, their expression or action, which way they face, what is behind them, the light (night, rally lights, a hearing-room desk with the nameplate)", "when": "the event and the date or period it must come from, so an old or unrelated picture isn't used", "avoid": "what would be wrong: another person with the same name, an old official portrait, a stock or staged image, a different event", "else": "the next best picture if that exact one can't be found" }. For footage from the source ("from"), only "detail" is needed.
   - "show" is what the viewer sees, concretely, in a few words: "Haren Prison's main gate from the road", "Jessica Lancini, the police wanted photo". Not a direction to the editor ("establishing shot of…", "use B-roll of…").
   - "from": if it is in the source video, "source HH:MM:SS" (or the first words spoken over it when there are no timestamps); otherwise empty, and then "find" and "links" say where the exact picture is.
   - "find": two or three searches, each with where to run it: "video" (YouTube), "images" (Google Images), "news" (Google News) or "x" (posts on X). Write them the way a picture editor actually types into a search box: SHORT (three to six words), the way people and outlets title their pictures, so the first page of results is usable:
@@ -1825,7 +1826,7 @@ const PACKAGING_ASK = (fmt) => `PACKAGING, IN THE ORDER THE VIEWER MEETS IT. Add
   - "document": the story is in a document, ruling, report or post. { "layout": "document", "outlet": "whose document (court, agency, outlet)", "excerpt": "its key words, exact, at most 6" }
   - "custom": only if none of these can carry the idea. { "layout": "custom", "elements": [ { "type": "photo", "slot": "a", "x": 0, "y": 0, "w": 640, "h": 720, "bite": false, "dots": "left|right|none" }, { "type": "words", "lines": ["at most 3 words", "at most 3 words"], "x": 56, "y": 548, "size": 100, "align": "left|c" }, { "type": "number", "text": "", "x": 600, "y": 300, "size": 160 }, { "type": "dots", "n": 1, "of": 50, "x": 620, "y": 360 }, { "type": "place", "text": "", "x": 56, "y": 445 }, { "type": "rule", "x": 640, "y": 0, "h": 430 } ] } on a 1280x720 frame: the logo row takes the top 100 pixels, YouTube covers the bottom-right corner (x over 1060, y over 610), so nothing goes there.
   This desk usually uses "${DESK_LAYOUT_HINT[fmt] || "photo"}"; use another only when the story is better told that way.
-  "photos": the pictures it needs, one per slot ("a", and "b" for a face-off or a custom layout with two): [ { "slot": "a", "what": "exactly who or what, and the moment (expression, place)", "find": [ { "q": "a search, exact names in quotes", "where": "images" } ] } ].
+  "photos": the pictures it needs, one per slot ("a", and "b" for a face-off or a custom layout with two), each described so closely an editor who doesn't know the story recognises the right picture: [ { "slot": "a", "what": "exactly who or what, and the moment", "look": { "frame": "how close (face close-up, head and shoulders, wide)", "detail": "who exactly, their expression or action, which way they face, the background", "when": "the event and date it must come from", "avoid": "what would be the wrong picture (an old portrait, someone else, stock)", "else": "the next best picture" }, "find": [ { "q": "a search, exact names in quotes", "where": "images" } ] } ].
 2. THE TITLE is read second, beside the thumbnail. titleDescriptive is the title that goes with this thumbnail: together they tell one story, and the title never repeats the thumbnail's words; it gives the context the picture can't (who, what, the stakes).
 3. THE FIRST SECONDS must confirm the click. "confirm": copy, exactly, the words from the cold open or the first narration below (the first 30 seconds) that deliver what the thumbnail promised. If nothing there delivers it, the thumbnail is promising something else: change the thumbnail to what the first 30 seconds really say.`;
 // the thumbnail layouts, as the packaging asks describe them
@@ -1842,7 +1843,7 @@ Write TWO or THREE candidate packages: genuinely different ways into the same so
   "ending": how it pays that off;
   "thumb": the thumbnail, at most four words of text that add what the picture can't say, in one of these layouts:
 ${layoutSpec(fmt)}
-    with "photos": [ { "slot": "a", "what": "exactly who or what, and the moment", "find": [ { "q": "a search, exact names in quotes", "where": "images" } ] } ];
+    with "photos" (each described so closely an editor who doesn't know the story recognises the right picture; for a thumbnail the face and its expression matter most: tense, mid-sentence, looking at the other person, never a flat official portrait unless that is all there is): [ { "slot": "a", "what": "exactly who or what, and the moment", "look": { "frame": "how close (face close-up, head and shoulders, wide)", "detail": "who exactly, their expression or action, which way they face, the background", "when": "the event and date it must come from", "avoid": "what would be the wrong picture (an old portrait, someone else, stock)", "else": "the next best picture" }, "find": [ { "q": "a search, exact names in quotes", "where": "images" } ] } ];
   "title": the title beside it, under 70 characters, telling one story with the thumbnail without repeating its words (it gives who, what and the stakes);
   "opening": what the first ten seconds must say to confirm the click.
 Every candidate must be fully supported by the source${fmt === "segment" ? " and your searches" : ""}: no promise the facts can't keep, no framing the facts don't support. Then choose the strongest: the clearest story, the one the facts carry best, the one a viewer would most want explained.
@@ -2164,14 +2165,14 @@ ${String(transcript || "").slice(0, 60000)}`;
       const fill = await streamAndParse({
         system: `You plan footage and photos for a news video's voice-over. For each sentence below, give one shot: what the viewer sees, and Google searches that find that real picture or footage. Use only what the sentence and the transcript say; never invent a specific. If the moment is in the source video, give its "from" time instead of searches.
 Searches are written the way an experienced news editor searches: exact names in quotes, the place as it is officially called, the month and year, the outlet or agency that filmed or released it; never generic words ("subway platform", "police car") and never "footage of" or "image of". Each says where to run it: "video" (YouTube), "images" (Google Images), "news" (Google News) or "x" (posts on X).
-Return ONLY JSON: { "shots": [ { "id": "the block id in brackets", "covers": "the sentence, copied exactly", "show": "what the viewer sees, a few words", "from": "source HH:MM:SS or empty", "find": [ { "q": "a search", "where": "video" } ], "links": [] } ] }`,
+Return ONLY JSON: { "shots": [ { "id": "the block id in brackets", "covers": "the sentence, copied exactly", "show": "what the viewer sees, a few words", "look": { "frame": "how close", "detail": "who exactly, expression or action, background, light", "when": "the event and date it must come from", "avoid": "what would be the wrong picture", "else": "the next best picture" }, "from": "source HH:MM:SS or empty", "find": [ { "q": "a search", "where": "video" } ], "links": [] } ] }`,
         messages: [{ role: "user", content: `SENTENCES WITH NO FOOTAGE OR PHOTOS YET (some also have an animation; they still need a real picture):\n${list}\n\nTHE SOURCE TRANSCRIPT:\n${String(transcript || "").slice(0, 30000)}` }],
         model, apiKey, maxTokens: 16000, maxSearches: 0, signal, stage: "Planning: shots for uncovered lines",
       });
       ((fill.parsed && fill.parsed.shots) || []).forEach((sh) => {
         const b = sh && check.byId[sh.id];
         if (!b || !(sh.show || (sh.find && sh.find.length))) return;
-        b.shots = [...(Array.isArray(b.shots) ? b.shots : []), { covers: sh.covers || "", show: sh.show || "", from: sh.from || "", find: sh.find || [], links: Array.isArray(sh.links) ? sh.links : [] }];
+        b.shots = [...(Array.isArray(b.shots) ? b.shots : []), { covers: sh.covers || "", show: sh.show || "", look: sh.look && typeof sh.look === "object" ? sh.look : null, from: sh.from || "", find: sh.find || [], links: Array.isArray(sh.links) ? sh.links : [] }];
       });
       check = checkVisuals(parsed, targets, blocks);
     } catch (e) { if (signal && signal.aborted) throw e; }
@@ -2417,7 +2418,7 @@ const SHORT_RULES = `You write a vertical YouTube Short (9:16) for a news channe
     "label": at most five words under the shape ("EXAM WITHIN 30 DAYS"), or empty.
     Never invent a number for a shape: use "none" instead.
   - The picture for each line, for an editor who wants to add a photo: "show" and two or three searches (three to six words, the exact names; where: "images", "video", "news" or "x"). Search for the real thing in this story (the named person, the building, the event, the document), never a generic scene or a logo.
-Return ONLY JSON: { "title": "the Short's title, under 60 characters", "headline": "the strip's headline, at most 6 words", "lines": [ { "say": "", "big": [""], "hl": [0], "shape": "count", "n": 0, "of": 0, "a": 0, "b": 0, "label": "", "show": "", "find": [ { "q": "", "where": "images" } ] } ], "pinnedComment": "one line pointing to the full video" }`;
+Return ONLY JSON: { "title": "the Short's title, under 60 characters", "headline": "the strip's headline, at most 6 words", "lines": [ { "say": "", "big": [""], "hl": [0], "shape": "count", "n": 0, "of": 0, "a": 0, "b": 0, "label": "", "show": "", "look": { "frame": "how close (face close-up, head and shoulders, wide)", "detail": "who exactly, their expression or action, which way they face, the background", "when": "the event and date it must come from", "avoid": "what would be the wrong picture (an old portrait, someone else, stock)", "else": "the next best picture" }, "find": [ { "q": "", "where": "images" } ] } ], "pinnedComment": "one line pointing to the full video" }`;
 
 async function shortScript({ vo, meta, apiKey, model, signal, fmt = "explainer" }) {
   const system = SHORT_RULES + (fmt === "article" ? "\n  - The source was an article: never copy its wording, and if it was an opinion piece its argument is our view, said plainly." : "");
@@ -2440,6 +2441,7 @@ async function shortScript({ vo, meta, apiKey, model, signal, fmt = "explainer" 
     label: String(l.label || "").slice(0, 40),
     onScreen: (Array.isArray(l.big) ? l.big.join(" ") : ""),
     show: String(l.show || ""),
+    look: l.look && typeof l.look === "object" ? l.look : null,
     find: Array.isArray(l.find) ? l.find.filter((f) => f && f.q).slice(0, 3) : [],
   }));
   return { title: String(parsed.title || ""), headline: String(parsed.headline || parsed.title || ""), pinnedComment: String(parsed.pinnedComment || ""), words: count({ lines }), lines };

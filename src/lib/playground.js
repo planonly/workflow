@@ -11,7 +11,7 @@ const EXPLAINER = () => {
     format: "article",
     transcript: "New Jersey Gov. Mikie Sherrill is the latest Democrat to opt her state into the federal school choice program. (Playground article: made-up test copy.)",
     result: {
-      videos: [{ titleDescriptive: "New Jersey Wants Doctor-Signed Forms From Home-Schoolers", packaging: { thumb: { layout: "number", n: 1, of: 50, claim: "ONLY NEW JERSEY", photos: [{ slot: "a", what: "A family home-schooling at a kitchen table", find: [{ q: "home school family kitchen table", where: "images" }] }] }, confirm: "paperwork no other state asks for" } }],
+      videos: [{ titleDescriptive: "New Jersey Wants Doctor-Signed Forms From Home-Schoolers", packaging: { thumb: { layout: "number", n: 1, of: 50, claim: "ONLY NEW JERSEY", photos: [{ slot: "a", what: "A family home-schooling at a kitchen table", look: { frame: "Medium shot, parent and child side by side", detail: "A parent helping a child with a workbook at a kitchen table, both looking at the page, warm daylight", when: "Any recent photo; New Jersey if a news photo is available", avoid: "A classroom, a stock image with a watermark, children facing the camera", else: "A close-up of hands on a workbook at a kitchen table" }, find: [{ q: "home school family kitchen table", where: "images" }] }] }, confirm: "paperwork no other state asks for" } }],
       voiceover: {
         angle: "New Jersey opens school choice and tightens home-schooling at once",
         packageChosen: 0, packageWhy: "The clearest story, and its claim is the most surprising fact in the article.",
@@ -22,7 +22,7 @@ const EXPLAINER = () => {
         ],
         blocks: [
           { id: "v1", type: "vo", label: "The news", text: "New Jersey just opened its doors to school choice. About one and a half million students can now apply for federal scholarships. In the same month, the state Senate passed a bill that puts new paperwork on families who teach at home, paperwork no other state asks for.",
-            shots: [{ covers: "New Jersey just opened its doors to school choice.", show: "Gov. Mikie Sherrill at a press event", find: [{ q: "Mikie Sherrill school choice", where: "news" }] },
+            shots: [{ covers: "New Jersey just opened its doors to school choice.", show: "Gov. Mikie Sherrill at a press event", look: { frame: "Waist up, at a podium", detail: "Sherrill speaking, mid-sentence, the New Jersey state seal or flags behind her", when: "Her school choice announcement, December 2026", avoid: "Her congressional portrait or campaign photos from 2025", else: "Any recent photo of her at a Trenton press conference" }, find: [{ q: "Mikie Sherrill school choice", where: "news" }] },
               { covers: "In the same month, the state Senate passed a bill that puts new paperwork on families who teach at home, paperwork no other state asks for.", show: "New Jersey State Senate floor", find: [{ q: "New Jersey Senate session December 2026", where: "video" }] }],
             graphics: [pkg("strip", { type: "strip", headline: "New Jersey joins school choice", topic: "Education", place: "Trenton", covers: "New Jersey just opened its doors to school choice." }, d)] },
           { id: "v2", type: "vo", label: "The forms", text: "Today, a family that home-schools doesn't have to tell the state anything. Under the bill, they would file a withdrawal form with their school district every year. They would also need a wellness form, signed by a medical professional who examined the child within thirty days.",

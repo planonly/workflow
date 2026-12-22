@@ -4,7 +4,7 @@ import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABE
 import { speakTimed, audioSeconds, familyOf, tagsWorkWith } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 import ShortStudio from "./ShortStudio";
-import { useAssets, FileSlot, FilesBar, ThumbSection } from "./AssemblePanel";
+import { useAssets, FileSlot, FilesBar, ThumbSection, LookNote } from "./AssemblePanel";
 import { deskOf } from "../lib/thumbTemplates";
 import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
@@ -338,6 +338,7 @@ export default function VoiceoverPanel({ onUsePackage = null, result, transcript
                   <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">{x.show}</span>
                 </div>
                 {x.covers && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed">Over: "{x.covers}"</span>}
+                <LookNote look={x.look} />
                 <div className="flex flex-wrap items-center gap-1.5" data-testid={`shot-vertical-${x.id}`}>
                   {!verticalFor(x.id) ? (
                     <button type="button" onClick={() => setVertical(x.id, "pillar")} style={{ borderColor: TONE.vis.text, color: TONE.vis.text }}
