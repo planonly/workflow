@@ -268,6 +268,14 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
       const from = spanOf ? spanOf.from : 0, to = spanOf ? spanOf.to : 1;
       return { ...sh, searches: searchesOf(sh), links: linksOf(sh), id: `${it.id}-s${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds: Math.max(1, (to - from) * it.seconds), found: !!spanOf || !!sh.whole };
     }).sort((a, b) => a.at - b.at);
+    // V2 never has a hole inside a voice-over: the first picture starts with the block, each one stays up
+    // until the next begins, and the last holds to the end of the block
+    it.shots.forEach((sh, i, arr) => {
+      const start = i === 0 ? it.at : sh.at;
+      const end = i + 1 < arr.length ? arr[i + 1].at : it.at + it.seconds;
+      if (start < sh.at - 0.05 || end > sh.at + sh.seconds + 0.05) sh.held = true;
+      sh.wordsAt = sh.at; sh.at = start; sh.seconds = Math.max(1, end - start);
+    });
     shots.push(...it.shots);
   });
   const vo = items.filter((i) => i.type === "vo");
