@@ -1747,8 +1747,11 @@ export const NEWS_SEGMENT_FORMAT = `FORMAT: NEWS SEGMENT (the News Desk). The so
 // EXPLAINER DESK with an article as the source: no footage to cut from.
 export const ARTICLE_FORMAT = `FORMAT: ARTICLE (the Explainer Desk). The source is a news article (text), not a broadcast. The article already is the story: the job is to turn it into a voice-over script, not to report or research it again.
   - PARAPHRASE THE ARTICLE: follow its facts and, mostly, its order, retold in our own words for the ear: short spoken sentences, one idea each, numbers and names said the way an anchor says them. Keep every important fact, cut what doesn't matter on screen. Add nothing that isn't in the article: no outside facts, no speculation.
-  - NEVER READ THE ARTICLE ITSELF: no sentence copied from it, and no quoting it or the people in it word for word ("quote, ..." is never used). What someone said is reported in our words and attributed ("Smith told Reuters the deal was dead"). Credit the outlet once, the first time its reporting is used.
-  - There is NO source footage: no cold open from the source and no source clips. Every block is narration ("type": "vo"); the video opens on a narrated hook: the news itself, in one strong sentence. The usual rules about clips, opening questions and analysis depth do not apply.
+  - NEVER READ THE ARTICLE ITSELF: no sentence copied from it, not even most of one, and no quoting it or the people in it word for word ("quote, ..." is never used). Reword every line. What someone said is reported in our words and attributed ("Smith told Reuters the deal was dead").
+  - AN OPINION PIECE (an editorial, a column, an op-ed) IS OUR VIEW: its argument is told as The Founding Press's own position, said plainly and with conviction. Never "the Journal argues", "the editorial says", "this is their reading, not a settled fact", or any hedge that hands the argument back to the outlet. Facts still carry their source once, briefly, where the article names one (a survey, a report, a newspaper's reporting): "a federal survey found...", "the Philadelphia Inquirer reported...".
+  - NO QUESTIONS OR TEASERS: blocks don't end on a question to the viewer or a line that sets up the next block ("...and it goes back to one case."). Each block ends on its strongest fact or point. The video opens on the news itself, in one strong sentence.
+  - NO RECAP: the last block never restates what was already said. It ends on what happens next (the next vote, the deadline, who decides) or on the sharpest point of the argument.
+  - There is NO source footage: no cold open from the source and no source clips. Every block is narration ("type": "vo"). The usual rules about clips, opening questions and analysis depth do not apply.
   - LENGTH follows the article: about as long as reading its substance aloud, usually two to five minutes.`;
 
 // a source that is another outlet's broadcast (it has an anchor intro to open on)
@@ -2209,8 +2212,9 @@ function researchText(vo) {
 // Mechanical checks for the narration failures that keep coming back. Each
 // finding names the block and the sentence, and goes to the review as a must-fix.
 const sentencesIn = (t) => String(t || "").match(/[^.!?]+[.!?]+["”’]?|[^.!?]+$/g)?.map((x) => x.trim()).filter(Boolean) || [];
-export function narrationFlaws(vo, fmt = "explainer") {
+export function narrationFlaws(vo, fmt = "explainer", source = "") {
   const out = [];
+  if (fmt === "article") out.push(...articleFlaws(vo, source));
   const blocks = (vo && vo.blocks) || [];
   const firstVo = blocks.find((b) => b.type === "vo");
   blocks.forEach((b, i) => {
@@ -2255,6 +2259,29 @@ export function narrationFlaws(vo, fmt = "explainer") {
   if (qs.length > 3) qs.slice(3).forEach((q) => out.push({ ...q, why: `the ${qs.length} questions to the viewer turn into a rhythm; keep the main one and at most two more, and carry the rest as statements` }));
   const enders = vos.filter((b) => { const ss = sentencesIn(b.text); return ss.length && /\?\s*["”’]?$/.test(ss[ss.length - 1]); });
   if (enders.length >= 3) enders.slice(1).forEach((b) => { const ss = sentencesIn(b.text); if (!out.some((o) => o.line === ss[ss.length - 1])) out.push({ id: b.id, line: ss[ss.length - 1], why: "another block ending on a question — end on a fact or a step of reasoning that leans forward" }); });
+  return out;
+}
+// An article video: lines lifted from the article, questions and teasers at block ends, and an opinion
+// handed back to the outlet. Free checks, run before and after the rewrite.
+function articleFlaws(vo, source) {
+  const out = [];
+  const words = (t) => String(t || "").toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9'$% ]+/g, " ").split(/\s+/).filter(Boolean);
+  const src = words(source), grams = new Set();
+  for (let i = 0; i + 8 <= src.length; i++) grams.add(src.slice(i, i + 8).join(" "));
+  const vos = ((vo && vo.blocks) || []).filter((b) => b.type === "vo");
+  vos.forEach((b, bi) => {
+    const ss = sentencesIn(b.text);
+    ss.forEach((x) => {
+      const w = words(x);
+      for (let i = 0; i + 8 <= w.length; i++) if (grams.has(w.slice(i, i + 8).join(" "))) { out.push({ id: b.id, line: x, why: "copied from the article almost word for word: say it in our own words" }); break; }
+      if (/\b(argues?|argued|contends?|editorial (board )?(says|argues|notes)|(the )?(journal|times|post|editorial)'?s? (reading|view|argument)|not a settled fact|in (its|their) view)\b/i.test(x))
+        out.push({ id: b.id, line: x, why: "hands the argument back to the outlet: say it as our own view, plainly" });
+    });
+    const lastS = ss[ss.length - 1] || "";
+    if (/\?\s*["”’]?$/.test(lastS)) out.push({ id: b.id, line: lastS, why: "ends on a question: end on the block's strongest fact or point" });
+    else if (bi < vos.length - 1 && /\b(goes back to|comes down to|the real question|here'?s why|that'?s where|which brings us|more on that|but there'?s more)\b/i.test(lastS))
+      out.push({ id: b.id, line: lastS, why: "a teaser for the next block: end on this block's own point" });
+  });
   return out;
 }
 const flawText = (flaws) => flaws.map((f) => `[${f.id}] "${f.line}" — ${f.why}`).join("\n");
@@ -2463,22 +2490,23 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
       };
       // the review rewrites narration, analysis included: the script's model, not the cheap one
       stage("writer", "done"); stage("review", "active");
-      const first = narrationFlaws(vo, fmt);
+      const first = narrationFlaws(vo, fmt, transcript);
       // step by step: the free checks decide; one targeted rewrite only where they find problems
-      const rev = plan.steps && !first.length ? null : await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, mustFix: first, extra: formatNote(fmt) });
+      const noTease = fmt === "article" ? "\n\nTHIS IS AN ARTICLE VIDEO: fix only the listed lines. Never add a question, a teaser or a cliffhanger, and never hand an argument back to the outlet." : "";
+      const rev = (plan.steps || fmt === "article") && !first.length ? null : await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, mustFix: first, extra: formatNote(fmt) + noTease });
       if (rev) {
         apply(rev);
         vo.retention = { verdict: String(rev.verdict || ""), map: (rev.map || []).filter((m) => m && m.id).map((m) => ({ id: String(m.id), hold: ["strong", "ok", "weak"].includes(m.hold) ? m.hold : "ok", note: String(m.note || "") })), rewrote: [] };
       }
-      const left = narrationFlaws(vo, fmt);
+      const left = narrationFlaws(vo, fmt, transcript);
       // step by step keeps to one targeted rewrite; anything left is shown to the editor
       if (left.length && !plan.steps) {
         onStatus && onStatus({ phase: "writing", field: "Tightening the lines that still drag…", labels: [] });
-        const again = await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus: null, signal, mustFix: left, extra: formatNote(fmt) });
+        const again = await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus: null, signal, mustFix: left, extra: formatNote(fmt) + noTease });
         if (again) apply(again);
       }
       if (vo.retention) vo.retention.rewrote = [...rewrote];
-      const still = narrationFlaws(vo, fmt);
+      const still = narrationFlaws(vo, fmt, transcript);
       if (still.length) vo.flaws = still;
     } catch (e) { if (e && (e.cancelled || e.name === "AbortError")) throw e; }
 
