@@ -2306,29 +2306,8 @@ function researchText(vo) {
 // Mechanical checks for the narration failures that keep coming back. Each
 // finding names the block and the sentence, and goes to the review as a must-fix.
 const sentencesIn = (t) => String(t || "").match(/[^.!?]+[.!?]+["”’]?|[^.!?]+$/g)?.map((x) => x.trim()).filter(Boolean) || [];
-// Staying on the package: a block that shares nothing with the story the viewer clicked for, and a last
-// block that doesn't answer the package's question. Free checks; the rewrite pass fixes what they find.
-const STOP = new Set("about after again against also because been before being between could does doing during each from have having here into just like more most much only other over same should some such than that their them then there these they this those through under until very were what when where which while will with would your said says".split(" "));
-function packageFlaws(vo) {
-  const p = vo && vo.package; if (!p) return [];
-  const key = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length > 3 && !STOP.has(w)).map((w) => w.replace(/(ing|ed|es|s)$/, ""));
-  const story = new Set(key(`${p.story} ${p.question} ${p.promise} ${p.ending} ${p.title}`));
-  const vos = (vo.blocks || []).filter((b) => b.type === "vo"), out = [];
-  vos.forEach((b, i) => {
-    if (i === 0 || i === vos.length - 1 || vos.length < 3) return;
-    const hits = key(b.text).filter((w) => story.has(w));
-    if (!hits.length) out.push({ id: b.id, line: sentencesIn(b.text)[0] || "", why: `nothing here is about the story the viewer clicked for ("${p.story}"): bring this block back to it, or cut it to the point it adds` });
-  });
-  const last = vos[vos.length - 1];
-  if (last) {
-    const ans = new Set(key(`${p.question} ${p.promise} ${p.ending}`)), hits = key(last.text).filter((w) => ans.has(w));
-    if (hits.length < 2) { const ss = sentencesIn(last.text); out.push({ id: last.id, line: ss[ss.length - 1] || "", why: `the ending doesn't pay off the package: it should answer "${p.question}"` }); }
-  }
-  return out;
-}
-
 export function narrationFlaws(vo, fmt = "explainer", source = "") {
-  const out = [...packageFlaws(vo)];
+  const out = [];
   if (fmt === "article") out.push(...articleFlaws(vo, source));
   const blocks = (vo && vo.blocks) || [];
   const firstVo = blocks.find((b) => b.type === "vo");
@@ -2407,8 +2386,7 @@ async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal
   vo.blocks.forEach((b) => parts.push(b.type === "vo"
     ? `[${b.id}] VOICE-OVER (${b.label || ""}; about ${Math.round(wordsIn(b.text) / 2.5)}s)\n${b.text}`
     : `[${b.id}] SOURCE CLIP — ${b.speaker || ""} (about ${Math.round(wordsIn(b.quote || "") / 2.5)}s): "${b.quote || b.startsWith || ""}"`));
-  const pk = vo.package ? `THE PACKAGE THE VIEWER CLICKED (keep every block on this story; a block about a different story is rewritten onto it or cut to its point; the last block answers its question)\nStory: ${vo.package.story}\nQuestion: ${vo.package.question}\nPromise: ${vo.package.promise}\nEnding: ${vo.package.ending}\nThumbnail title: ${vo.package.title}\n\n` : "";
-  const story = (pk ? pk : "") + (vo.story ? `THE STORY IT MEANS TO TELL\nInsight: ${vo.story.insight || ""}\nQuestion: ${vo.story.question || ""}\nPromise: ${vo.story.promise || ""}\nArc: ${(vo.story.arc || []).join(" → ")}${researchText(vo)}\n\n` : "");
+  const story = vo.story ? `THE STORY IT MEANS TO TELL\nInsight: ${vo.story.insight || ""}\nQuestion: ${vo.story.question || ""}\nPromise: ${vo.story.promise || ""}\nArc: ${(vo.story.arc || []).join(" → ")}${researchText(vo)}\n\n` : "";
   onStatus && onStatus({ phase: "writing", field: "Reading it as a viewer would…", labels: [] });
   const { parsed } = await streamAndParse({
     system: RETENTION_RULES,
