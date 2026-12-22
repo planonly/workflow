@@ -521,6 +521,18 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const selectedDone = !!(selectedTask && selectedTask.status === "done");
   const isVoTask = !!(selectedTask && (selectedTask.outputType === "voiceover" || selectedTask.outputType === "segment"));
   const isSegment = !!(selectedTask && selectedTask.outputType === "segment");
+  // Explainer Desk only: the morphing animation, switched on before generating (remembered per task)
+  const isExplainer = !!(selectedTask && selectedTask.outputType === "voiceover");
+  const [morphOn, setMorphOnState] = useState(false);
+  useEffect(() => { try { setMorphOnState(!!(selectedTask && localStorage.getItem(`wfc-morph-${selectedTask.id}`) === "1")); } catch (e) { setMorphOnState(false); } }, [selectedTask && selectedTask.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setMorphOn = (v) => { setMorphOnState(v); try { if (selectedTask) localStorage.setItem(`wfc-morph-${selectedTask.id}`, v ? "1" : "0"); } catch (e) { /* private mode */ } };
+  const morphToggle = isExplainer ? (
+    <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer select-none" style={{ color: morphOn ? "#FF5A26" : "rgba(255,255,255,0.7)" }} data-testid="ws-morph-toggle"
+      title="One continuous animation under the voice-over: your photos in its window, the numbers drawn in dots. Fewer separate custom animations.">
+      <input type="checkbox" checked={morphOn} onChange={(e) => setMorphOn(e.target.checked)} style={{ accentColor: "#FF5A26" }} />
+      Morphing animation
+    </label>
+  ) : null;
   // an Explainer Desk task whose source is an article (the article watcher's, or one made by hand):
   // its source text is the article, so the screen asks for that, not a transcript
   const isArticle = !!(selectedTask && selectedTask.outputType === "voiceover" && selectedTask.sourceKind === "article");
@@ -810,7 +822,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         history: next, apiKey: keys.anthropic, model: keys.model, mode: keys.voMode, designFree: keys.designFree,
         signal: controller.signal, wantReactionScript: voRun ? false : wantReactionScript, noSearch,
         transcript, title: selectedTask ? selectedTask.title : "",
-        task: voRun ? { ...(taskContext || {}), verifiedPeople, adOptions: keys.adOptions, ...(forced || {}) } : undefined,
+        task: voRun ? { ...(taskContext || {}), verifiedPeople, adOptions: keys.adOptions, ...(isExplainer && morphOn ? { morph: true } : {}), ...(forced || {}) } : undefined,
         onStatus: (s) => {
           lastStatusAtRef.current = Date.now();
           const nowMs = Date.now() - runStartRef.current;
@@ -2326,6 +2338,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
           style={{ ...wsBtn, ...(optionsOpen ? { color: COLORS.teal, borderColor: COLORS.teal, background: COLORS.tealSoft } : {}) }}>
           Options <span style={{ color: WS.muted, fontWeight: 500, fontSize: 11, marginLeft: 6 }}>{optionsSummary}</span>
         </button>
+        {!busy && morphToggle}
         {busy ? (
           <button onClick={() => abortControllerRef.current && abortControllerRef.current.abort()} data-testid="ws-cancel"
             style={{ ...wsBtn, borderColor: COLORS.danger, fontWeight: 700 }}>Cancel</button>
@@ -2740,6 +2753,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       style={{ ...wsBtn, background: COLORS.teal, color: "#04211D", borderColor: COLORS.teal, fontWeight: 700, opacity: (!transcript.trim() || missingKey) ? 0.4 : 1 }}
                       className="disabled:cursor-not-allowed">{isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : "Generate package"}</button>
                     <button onClick={() => setOptionsOpen(true)} style={wsBtn}>Change options</button>
+                    {morphToggle}
                   </div>
                   {!transcript.trim() && <p style={{ color: WS.muted }} className="text-xs">{isArticle ? "Add the article's text first." : "Add a transcript first."}</p>}
                 </div>

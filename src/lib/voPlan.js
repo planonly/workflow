@@ -303,6 +303,20 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
       stripClock: { off: Math.round((x.at - track[0].at) * 1000) / 1000, from: prev ? prev.headline || "" : "", fromSecond: "", last: i === track.length - 1, out: seconds },
     };
   });
+  // THE MORPHING ANIMATION (Explainer Desk, when switched on): its beats placed on the voice-over, each running
+  // until the next; it pauses over source clips, where the source video plays
+  const mbeats = (voiceover.morph && Array.isArray(voiceover.morph.beats) ? voiceover.morph.beats : []).map((bt) => {
+    const it = items.find((x) => x.id === bt.block && x.type === "vo"); if (!it) return null;
+    const sp = bt.at ? coverSpan(it.text, bt.at) : null;
+    return { ...bt, blockId: it.id, at: it.at + (sp ? sp.from : 0) * it.seconds, blockEnd: it.at + it.seconds };
+  }).filter(Boolean).sort((p, q) => p.at - q.at);
+  const morph = mbeats.map((bt, i) => {
+    const next = mbeats[i + 1];
+    // it runs on into the next beat unless a source clip plays in between
+    const clipBetween = next && items.some((x) => x.type !== "vo" && x.at >= bt.blockEnd - 0.05 && x.at < next.at);
+    const end = next && !clipBetween ? next.at : bt.blockEnd;
+    return { ...bt, id: `morph-${i + 1}`, seconds: Math.max(1, end - bt.at) };
+  });
   // the graphics under it leave the bottom band to the strip
   if (stripTrack.length) graphics.forEach((g) => { g.under = true; });
   return {
@@ -310,7 +324,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     voShare: at ? Math.round((voSeconds / at) * 100) : 0,
     voCount: vo.length, withAudio: vo.filter((i) => i.audio && !i.stale).length,
     hasTimecodes: /\[\d{2}:\d{2}:\d{2}-\d{2}:\d{2}:\d{2}\]/.test(clean),
-    graphics, shots, strips: stripTrack,
+    graphics, shots, strips: stripTrack, morph,
     otherClips: (voiceover.otherClips || []).filter((o) => o && o.what),
   };
 }

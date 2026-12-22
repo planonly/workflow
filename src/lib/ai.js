@@ -2114,7 +2114,7 @@ PACKAGE GRAPHICS go in "graphics" as { "kind": "pkg", "type": ..., "covers": "th
 CUSTOM ANIMATIONS: only when the story needs something explained that a picture of the person, the place or the document can't show: where places are relative to each other, the scale of a number, how a process works. Usually none; at most two in the whole segment. Each is "kind": "custom" with a brief, as described above, drawn in the house style.
 FOOTAGE AND PHOTOS still cover every sentence, with search terms: that is most of what the viewer sees.`;
 
-export async function generateVisuals({ voiceover, transcript = "", title = "", noSearch = false, apiKey, model, onStatus, signal, lean = false, free = false, fmt = "explainer" }) {
+export async function generateVisuals({ voiceover, transcript = "", title = "", noSearch = false, apiKey, model, onStatus, signal, lean = false, free = false, fmt = "explainer", morph = false }) {
   // lean: no searching here; the script step already searched, and every search is a cent
   if (lean) noSearch = true;
   const blocks = (voiceover.blocks || []);
@@ -2133,7 +2133,7 @@ THE SCRIPT, IN ORDER (voice-over blocks carry the ids you answer for):
 
 ${script}
 
-${fmt === "article" || fmt === "explainer" ? `HOW MANY: this is an EXPLAINER DESK video. Most of what the viewer sees is FOOTAGE AND PHOTOS: give every sentence a shot with strong, specific search terms (exact names in quotes, the place, the month and year, the outlet or agency). ANIMATIONS ARE RARE: a custom animation only where a picture truly can't make the point understood (where places are relative to each other, the scale or change of a number, how a process or a chain of events works). Usually two to four in the whole video, never more than five, and none at all is fine. Never an animation that just restates a sentence, a name or a quote.\nTHE HEADLINE STRIP runs under the whole video: put a package graphic "strip" (see below) on EVERY voice-over block, its headline in at most 7 words saying what that part of the story is about, so the headline moves on as the story does. Other package graphics (locator, quoteCard, articleCard, socialCard) only where they belong. (The package spec below is shared with the News Desk; for this video the numbers above decide how many custom animations.)\n\n${SEGMENT_GRAPHICS.replace(/^THIS IS A NEWS SEGMENT[^\n]*\n/, "").replace(/\nCUSTOM ANIMATIONS:[^\n]*/, "")}` : fmt === "segment" ? `HOW MANY: the package graphics where they belong (a strip, a lower third for each person in a soundbite, a locator, cards for statements, reports and posts that matter), custom animations only where something must be explained (usually none, at most two), AND footage or photos for every sentence.\n\n${SEGMENT_GRAPHICS}` : `HOW MANY: ${total} animations in all — at least the number given for each block — each one explaining something visually. AND footage or photos for every sentence, as its own layer. Every animation is a custom animation with a brief. A place goes on a map (a custom animation with "map") the first time where it is matters to the story; a place that is only a name (a company's home country, where someone works) doesn't need one.`}
+${morph ? `A MORPHING ANIMATION runs under this whole video and shows every number, count, share, part of a whole, deadline, comparison, sequence and side-against-side with the footage in its window: make NO custom animation for any of those. At most two custom animations, only for something none of those can show (a map of where places are, how a machine or process physically works). Footage and photos still cover every sentence: they fill the animation's window.\n` : ""}${fmt === "article" || fmt === "explainer" ? `HOW MANY: this is an EXPLAINER DESK video. Most of what the viewer sees is FOOTAGE AND PHOTOS: give every sentence a shot with strong, specific search terms (exact names in quotes, the place, the month and year, the outlet or agency). ANIMATIONS ARE RARE: a custom animation only where a picture truly can't make the point understood (where places are relative to each other, the scale or change of a number, how a process or a chain of events works). Usually two to four in the whole video, never more than five, and none at all is fine. Never an animation that just restates a sentence, a name or a quote.\nTHE HEADLINE STRIP runs under the whole video: put a package graphic "strip" (see below) on EVERY voice-over block, its headline in at most 7 words saying what that part of the story is about, so the headline moves on as the story does. Other package graphics (locator, quoteCard, articleCard, socialCard) only where they belong. (The package spec below is shared with the News Desk; for this video the numbers above decide how many custom animations.)\n\n${SEGMENT_GRAPHICS.replace(/^THIS IS A NEWS SEGMENT[^\n]*\n/, "").replace(/\nCUSTOM ANIMATIONS:[^\n]*/, "")}` : fmt === "segment" ? `HOW MANY: the package graphics where they belong (a strip, a lower third for each person in a soundbite, a locator, cards for statements, reports and posts that matter), custom animations only where something must be explained (usually none, at most two), AND footage or photos for every sentence.\n\n${SEGMENT_GRAPHICS}` : `HOW MANY: ${total} animations in all — at least the number given for each block — each one explaining something visually. AND footage or photos for every sentence, as its own layer. Every animation is a custom animation with a brief. A place goes on a map (a custom animation with "map") the first time where it is matters to the story; a place that is only a name (a company's home country, where someone works) doesn't need one.`}
 
 THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
 ${String(transcript || "").slice(0, 60000)}`;
@@ -2420,6 +2420,51 @@ const SHORT_RULES = `You write a vertical YouTube Short (9:16) for a news channe
   - The picture for each line, for an editor who wants to add a photo: "show" and two or three searches (three to six words, the exact names; where: "images", "video", "news" or "x"). Search for the real thing in this story (the named person, the building, the event, the document), never a generic scene or a logo.
 Return ONLY JSON: { "title": "the Short's title, under 60 characters", "headline": "the strip's headline, at most 6 words", "lines": [ { "say": "", "big": [""], "hl": [0], "shape": "count", "n": 0, "of": 0, "a": 0, "b": 0, "label": "", "show": "", "look": { "frame": "how close (face close-up, head and shoulders, wide)", "detail": "who exactly, their expression or action, which way they face, the background", "when": "the event and date it must come from", "avoid": "what would be the wrong picture (an old portrait, someone else, stock)", "else": "the next best picture" }, "find": [ { "q": "", "where": "images" } ] } ], "pinnedComment": "one line pointing to the full video" }`;
 
+// THE MORPHING ANIMATION: the beats of one continuous house graphic under the voice-over. The app draws it;
+// this only fills in a form per beat. Free checks after: numbers must be in the script, the layout changes at
+// most once every two beats, every voice-over block starts a beat.
+const MORPH_RULES = `You plan the beats of a morphing animation that runs under a news explainer's whole voice-over. The app draws it from a fixed template: a picture window (the editor's footage) and a set of orange dots that morph into a new shape at each beat, with a big number and a short label. You only fill in a form for each beat.
+Make one beat for each point the narration makes, usually two or three per voice-over block, starting at the first words of the point. Each beat:
+  "block": the voice-over block id; "at": the exact words where the beat starts, copied from that block's text;
+  "layout": "column" (the picture in a window on the left, the dots on the right: the default), "overprint" (the picture full frame, the dots over its darkened right side: for a strong wide picture), "letterbox" (a wide band of picture on top, the dots in a long row below: for a row of many or a long line of events). Change the layout at most once every two beats;
+  "shape" and its numbers, from the narration only, never invented:
+    "count" with "n" (how many; for big numbers, n is how many dots and "unit" says what one dot stands for, e.g. 60 dots, "Each dot = 25,000 students"),
+    "oneOf" with "of" (one out of how many: 1 of 50 states),
+    "window" with "n" and "of" (a part of a whole or a span: 30 of 35 days),
+    "timeline" with "n" (things one after another: 8 police calls),
+    "steps" with "n" (a process in stages: a bill's 4 steps),
+    "compare" with "a" and "b" (two amounts side by side),
+    "sides" with "a" and "b" (two groups against each other),
+    "flow" (something moving from one place to another: money, forms, people),
+    "none" (no number or rule in this point: the dots rest quietly);
+  "big": the figure as said, at most 6 characters ("1.5M", "30", "1 OF 50", "$4.2B"), or empty;
+  "label": at most 4 words saying what the figure or shape is ("STUDENTS ELIGIBLE", "EXAM WITHIN 30 DAYS");
+  "unit": what one dot stands for, when the dots don't count one-to-one, else empty.
+Return ONLY JSON: { "beats": [ { "block": "", "at": "", "layout": "column", "shape": "count", "n": 0, "of": 0, "a": 0, "b": 0, "big": "", "label": "", "unit": "" } ] }`;
+
+async function morphBeats({ vo, apiKey, model, signal, source = "" }) {
+  const blocks = (vo.blocks || []).filter((b) => b.type === "vo");
+  if (!blocks.length) return null;
+  const { parsed } = await streamAndParse({ system: MORPH_RULES, messages: [{ role: "user", content: blocks.map((b) => `[${b.id}] ${b.text}`).join("\n\n") }], model, apiKey, maxTokens: 5000, maxSearches: 0, signal, stage: "Morphing animation" });
+  // the script says numbers in words, so a figure is checked against the script and the source it came from
+  const script = `${blocks.map((b) => b.text).join(" ")} ${source}`.toLowerCase();
+  const digits = (t) => (String(t || "").match(/\d[\d.,]*/g) || []).map((d) => d.replace(/[.,]+$/, ""));
+  const SH = new Set(["count", "oneOf", "window", "timeline", "steps", "compare", "sides", "flow", "none"]), LY = new Set(["column", "overprint", "letterbox"]);
+  let beats = (parsed && Array.isArray(parsed.beats) ? parsed.beats : []).filter((x) => x && blocks.some((b) => b.id === x.block)).map((x) => ({
+    block: x.block, at: String(x.at || ""), layout: LY.has(x.layout) ? x.layout : "column", shape: SH.has(x.shape) ? x.shape : "none",
+    n: +x.n || 0, of: +x.of || 0, a: +x.a || 0, b: +x.b || 0, big: String(x.big || "").toUpperCase().slice(0, 8), label: String(x.label || "").toUpperCase().slice(0, 32), unit: String(x.unit || "").slice(0, 40),
+  }));
+  // a figure that isn't in the script (as digits) is dropped rather than shown
+  beats.forEach((x) => { const d = digits(x.big); if (d.length && !d.every((v) => script.includes(v.replace(/,/g, "")) || script.includes(v))) { x.big = ""; } });
+  // every block starts a beat
+  blocks.forEach((b) => { if (!beats.some((x) => x.block === b.id)) beats.push({ block: b.id, at: "", layout: "column", shape: "none", n: 0, of: 0, a: 0, b: 0, big: "", label: "", unit: "" }); });
+  const order = new Map(blocks.map((b, i) => [b.id, i]));
+  beats.sort((p, q) => order.get(p.block) - order.get(q.block) || blocks[order.get(p.block)].text.indexOf(p.at) - blocks[order.get(q.block)].text.indexOf(q.at));
+  // the layout changes at most once every two beats
+  for (let i = 1; i < beats.length; i++) if (beats[i].layout !== beats[i - 1].layout && i >= 2 && beats[i - 1].layout !== beats[i - 2].layout) beats[i].layout = beats[i - 1].layout;
+  return beats.length ? { beats } : null;
+}
+
 async function shortScript({ vo, meta, apiKey, model, signal, fmt = "explainer" }) {
   const system = SHORT_RULES + (fmt === "article" ? "\n  - The source was an article: never copy its wording, and if it was an opinion piece its argument is our view, said plainly." : "");
   const messages = [{ role: "user", content: `THE LONG VIDEO: ${(meta && (meta.titleDescriptive || meta.titleQuote)) || vo.angle || ""}\n\nITS SCRIPT:\n\n${scriptText(vo)}` }];
@@ -2667,7 +2712,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     let visualsNote = "";
     try {
       stage("visuals", "active");
-      const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal, lean: plan.lean, free: plan.free, fmt });
+      const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal, lean: plan.lean, free: plan.free, fmt, morph: !!(task && task.morph && (fmt === "article" || fmt === "explainer")) });
       if (vis) {
         // Custom animations: designed and checked now, a few at a time, so
         // they're ready when the package opens. One that fails keeps a note
@@ -2735,6 +2780,11 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     } catch (e) {
       if (e && (e.cancelled || e.name === "AbortError")) throw e;
       visualsNote = "The animations and shots couldn't be planned this time. Ask for them in the refine box, or generate again.";
+    }
+    // the Explainer Desk's morphing animation, when it was switched on: one beat per point, from a fixed template
+    if (task && task.morph && (fmt === "article" || fmt === "explainer")) {
+      try { onStatus && onStatus({ phase: "writing", field: "Planning the morphing animation…", labels: [] }); vo.morph = await morphBeats({ vo, apiKey, model: plan.writer, signal, source: transcript }); }
+      catch (e) { if (e && (e.cancelled || e.name === "AbortError")) throw e; vo.morph = null; }
     }
     onStatus && onStatus({ phase: "writing", field: "Writing the title, thumbnail and description…", labels: [] });
     stage("visuals", "done"); stage("animations", "done");

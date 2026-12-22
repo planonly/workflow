@@ -7,6 +7,7 @@ import ShortStudio from "./ShortStudio";
 import { useAssets, FileSlot, FilesBar, ThumbSection, LookNote } from "./AssemblePanel";
 import { makeUnder } from "../lib/footage";
 import { mapData } from "./CustomCard";
+import MorphCard from "./MorphCard";
 import { deskOf } from "../lib/thumbTemplates";
 import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
@@ -198,7 +199,7 @@ export default function VoiceoverPanel({ onUsePackage = null, result, transcript
       const verticals = plan.shots.filter((x) => verticalFor(x.id) && assets.files[x.id]).map((x) => ({ ...verticalGraphic(x, verticalFor(x.id), story), at: x.at, seconds: x.seconds }));
       const made = await renderFinished({
         plan, items, files: assets.files, graphics: [...plan.graphics, ...(plan.strips || [])], verticals,
-        codeFor: (g) => ((designFor(g.id) || {}).code) || g.code || "", dataFor: (g) => mapData(g), voiceBlob,
+        codeFor: (g) => ((designFor(g.id) || {}).code) || g.code || "", dataFor: (g) => mapData(g), voiceBlob, slug: `EXPLAINER DESK${title ? ` · ${String(title).slice(0, 24)}` : ""}`,
         onStage: (st) => setFinishing((f) => ({ ...(f || {}), stage: st })), onProgress: (p) => setFinishing((f) => ({ ...(f || {}), progress: p })), signal: ac.signal,
       });
       if (!made) throw new Error("This browser can't make MP4 files. Use Chrome or Edge on a computer.");
@@ -234,8 +235,9 @@ export default function VoiceoverPanel({ onUsePackage = null, result, transcript
     const f = (type) => ((gs.find((g) => g && g.pkg === type) || {}).fields || null);
     return { strip: f("strip"), loc: f("locator") };
   })();
+  const selMorph = (plan.morph || []).find((m) => m.id === selected) || null;
   const selGfx = plan.graphics.find((g) => g.id === selected) || (plan.strips || []).find((g) => g.id === selected) || null;
-  const selShot = selGfx ? null : plan.shots.find((sh) => sh.id === selected) || null;
+  const selShot = selGfx || selMorph ? null : plan.shots.find((sh) => sh.id === selected) || null;
   const sel = (selGfx && items.find((i) => i.id === selGfx.blockId)) || (selShot && items.find((i) => i.id === selShot.blockId)) || items.find((i) => i.id === selected) || items.find((i) => i.type === "clip") || items[0];
   const pending = items.filter((i) => i.type === "vo" && (!i.audio || i.stale));
   const pendingChars = pending.reduce((s, i) => s + (i.text || "").length, 0);
@@ -573,6 +575,15 @@ export default function VoiceoverPanel({ onUsePackage = null, result, transcript
       </div>
       <FilesBar assets={assets} plan={plan} items={items} finish={{ busy: finishing, note: finishNote, make: makeFinished, cancel: () => finishAbort.current && finishAbort.current.abort() }} checks={finishChecks} onJump={(id) => { setSelected(id); setTimeout(() => { const el = document.querySelector('[data-testid="tl-selected-shot"], [data-testid="tl-selected-gfx"], [data-testid="tl-selected"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 50); }} />
       <Tracks plan={plan} files={assets.files} selectedId={selGfx ? selGfx.id : selShot ? selShot.id : sel && sel.id} onSelect={setSelected} />
+      {selMorph && (
+        <div style={{ ...box, borderColor: "#F5F3EE" }} className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-3" data-testid="tl-selected-morph">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Chip kind="gfx">Morphing animation</Chip>
+            <span style={{ color: COLORS.textMuted }} className="text-[13px]">{clock(selMorph.at)} to {clock(selMorph.at + selMorph.seconds)}</span>
+          </div>
+          <MorphCard beat={selMorph} beats={plan.morph} under={under} slug={`EXPLAINER DESK${title ? ` · ${String(title).slice(0, 24)}` : ""}`} />
+        </div>
+      )}
       {selGfx && (
         <div style={{ ...box, borderColor: GFX.solid }} className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-3" data-testid="tl-selected-gfx">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -697,6 +708,9 @@ function Tracks({ plan, selectedId, onSelect, files = {} }) {
     ...((plan.strips || []).length ? [["V5", "Headline strip", plan.strips.map((g, i) => block({ key: g.id, id: g.id, at: g.at, seconds: g.seconds,
       title: (g.fields && g.fields.headline) || g.title, short: `Strip ${i + 1}`, sub: `${i === 0 ? "Builds in" : "Headline changes"}${g.stripClock && g.stripClock.last ? " · wipes out" : ""} · ${len(g.seconds)}`,
       style: { backgroundColor: "#FF5A26", color: "#0B0B0C" }, testid: `tl-strip-${g.id}` }))]] : []),
+    ...((plan.morph || []).length ? [["V4", "Morphing animation", plan.morph.map((m) => block({ key: m.id, id: m.id, at: m.at, seconds: m.seconds,
+      title: m.label || ({ count: "Count", oneOf: "One of many", window: "Part of a whole", timeline: "Timeline", steps: "Steps", compare: "Compare", sides: "Two sides", flow: "Flow", none: "Resting" })[m.shape] || "Beat", short: m.big || "Beat", sub: `${({ column: "Column", overprint: "Overprint", letterbox: "Letterbox" })[m.layout] || ""} · ${len(m.seconds)}`,
+      style: { backgroundColor: "#F5F3EE", color: "#0B0B0C" }, testid: `tl-morph-${m.id}` }))]] : []),
     ...(plan.graphics.length ? [["V3", "Animations", plan.graphics.map((g) => block({ key: g.id, id: g.id, at: g.at, seconds: g.seconds,
       title: gfxName(g), short: ({ map: "Map", number: "Number", bars: "Chart", timeline: "Timeline", card: "Fact", scene: "Anim.", custom: "Custom" })[g.kind] || "Anim.", sub: len(g.seconds),
       style: { backgroundColor: GFX.solid, color: GFX.ink }, testid: `tl-gfx-${g.id}` }))]] : []),

@@ -14,6 +14,12 @@ const EXPLAINER = () => {
       videos: [{ titleDescriptive: "New Jersey Wants Doctor-Signed Forms From Home-Schoolers", packaging: { thumb: { layout: "number", n: 1, of: 50, claim: "ONLY NEW JERSEY", photos: [{ slot: "a", what: "A family home-schooling at a kitchen table", look: { frame: "Medium shot, parent and child side by side", detail: "A parent helping a child with a workbook at a kitchen table, both looking at the page, warm daylight", when: "Any recent photo; New Jersey if a news photo is available", avoid: "A classroom, a stock image with a watermark, children facing the camera", else: "A close-up of hands on a workbook at a kitchen table" }, find: [{ q: "home school family kitchen table", where: "images" }] }] }, confirm: "paperwork no other state asks for" } }],
       voiceover: {
         angle: "New Jersey opens school choice and tightens home-schooling at once",
+        morph: { beats: [
+          { block: "v1", at: "New Jersey just opened its doors", layout: "column", shape: "count", n: 60, big: "1.5M", label: "STUDENTS ELIGIBLE", unit: "Each dot = 25,000 students" },
+          { block: "v1", at: "In the same month", layout: "column", shape: "flow", big: "", label: "NEW PAPERWORK", unit: "" },
+          { block: "v2", at: "They would also need a wellness form", layout: "overprint", shape: "window", n: 30, of: 35, big: "30", label: "DAYS FOR THE EXAM", unit: "" },
+          { block: "v3", at: "No other state asks for that", layout: "letterbox", shape: "oneOf", of: 50, big: "1 OF 50", label: "ONLY NEW JERSEY", unit: "" },
+        ] },
         packageChosen: 0, packageWhy: "The clearest story, and its claim is the most surprising fact in the article.",
         packages: [
           { story: "New Jersey wants rules for home-schoolers that no other state has", question: "What would the bill make families do?", promise: "Exactly what the forms require and why no other state asks for them", ending: "Where the bill goes next", title: "New Jersey Wants Doctor-Signed Forms From Home-Schoolers", opening: "Say the bill asks for paperwork no other state does", thumb: { layout: "number", n: 1, of: 50, claim: "ONLY NEW JERSEY" } },
@@ -105,7 +111,7 @@ const HILL = () => {
 };
 
 export const PLAYGROUNDS = [
-  { id: "explainer", name: "Explainer Desk", note: "An article video: three voice-overs, headline strips, a quote card, the vertical Short and the thumbnail.", make: EXPLAINER },
+  { id: "explainer", name: "Explainer Desk", note: "An article video: three voice-overs, the morphing animation, headline strips, a quote card, the vertical Short and the thumbnail.", make: EXPLAINER },
   { id: "news", name: "News Desk", note: "A news segment: the anchor's cold open, a soundbite with a lower third, strips and the thumbnail.", make: NEWS },
   { id: "hill", name: "Hill Desk", note: "A hearing clash: two clips, an analysis voice-over and the two-face thumbnail.", make: HILL },
 ];

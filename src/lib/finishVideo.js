@@ -4,6 +4,7 @@
 // headline strip; the source credit of the footage on screen. Sound: the voice-over, the source clips'
 // own sound, and the music ducked under both.
 import { makeUnder, keyGreen } from "./footage";
+import { drawMorph } from "./morphTemplate";
 
 const W = 1920, H = 1080;
 const isKeyed = (g, code) => !!g.overlay || !!g.half || !!g.stripClock || ["pillar", "verticalStrip", "quoteCard", "strip", "lowerThird", "twoGuests", "locator", "source", "sourcePlace"].includes(g.pkg) || /window\(|00B140|chroma/i.test(code || "");
@@ -71,7 +72,7 @@ async function mixSound({ plan, items, files, voiceBlob, seconds, signal }) {
   return ctx.startRendering();
 }
 
-export async function renderFinished({ plan, items, files, graphics, codeFor, dataFor, voiceBlob, verticals = [], onProgress, onStage, signal }) {
+export async function renderFinished({ plan, items, files, graphics, codeFor, dataFor, voiceBlob, verticals = [], onProgress, onStage, signal, slug = "" }) {
   const [{ encodeVideo }, { createRunner }] = await Promise.all([import("./motion"), import("./bespoke/sandbox")]);
   if (document.fonts && document.fonts.ready) await document.fonts.ready;
   const seconds = Math.max(1, plan.total);
@@ -94,7 +95,11 @@ export async function renderFinished({ plan, items, files, graphics, codeFor, da
     const made = await encodeVideo(seconds, async (ctx, T) => {
       // footage, or the plate where there's none
       plate(ctx, T);
-      const footage = await under.draw(ctx, T, W, H);
+      // over the voice-over, the morphing animation (when there is one) carries the footage in its window
+      const mb = (plan.morph || []).find((m) => T >= m.at && T < m.at + m.seconds);
+      let footage;
+      if (mb) { await drawMorph(ctx, T, { beats: plan.morph, slug }, (c, tt, w, h) => under.draw(c, tt, w, h)); footage = true; }
+      else footage = await under.draw(ctx, T, W, H);
       let covered = false;
       for (let i = 0; i < layers.length; i += 1) {
         const l = layers[i];
