@@ -4,6 +4,7 @@ import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABE
 import { speakTimed, audioSeconds, familyOf, tagsWorkWith } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 import ShortStudio from "./ShortStudio";
+import AssemblePanel from "./AssemblePanel";
 import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
 // The voice-over video Clip Studio wrote: a cold open, narration blocks and
@@ -125,7 +126,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
     return "saved";
   };
   const vo = result && result.voiceover;
-  const [view, setViewState] = useState(() => { try { return localStorage.getItem("vo-view") === "timeline" ? "timeline" : "package"; } catch (e) { return "package"; } });
+  const [view, setViewState] = useState(() => { try { const v = localStorage.getItem("vo-view"); return v === "timeline" || v === "assemble" ? v : "package"; } catch (e) { return "package"; } });
   const setView = (v) => { setViewState(v); try { localStorage.setItem("vo-view", v); } catch (e) {} };
   const [localAudio, setLocalAudio] = useState({});
   const [localEdits, setLocalEdits] = useState({});
@@ -262,7 +263,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
     <div className="flex flex-col gap-3" data-testid="vo-panel">
       <div className="flex flex-wrap items-center gap-2.5">
         <div role="group" aria-label="View" style={{ borderColor: COLORS.border, backgroundColor: COLORS.bg }} className="flex p-[3px] rounded-xl border">
-          {[["package", "Package"], ["timeline", "Timeline"]].map(([v, l]) => (
+          {[["package", "Package"], ["timeline", "Timeline"], ["assemble", "Assemble"]].map(([v, l]) => (
             <button key={v} type="button" onClick={() => setView(v)} aria-pressed={view === v} data-testid={`vo-view-${v}`}
               style={view === v ? { backgroundColor: COLORS.tealSoft, color: COLORS.teal } : { color: COLORS.textMuted }}
               className="min-h-[38px] px-4 rounded-lg text-[13px] font-bold">{l}</button>
@@ -566,7 +567,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
   return (
     <section style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border }} className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-4">
       {header}
-      {view === "timeline" ? timelineView : packageView}
+      {view === "timeline" ? timelineView : view === "assemble" ? <AssemblePanel plan={plan} items={items} packageId={packageId} verticalFor={verticalFor} setVertical={setVertical} format={clipAnalysis ? "clipAnalysis" : format} title={title} meta={(result.videos && result.videos[0]) || {}} short={vo.short} /> : packageView}
     </section>
   );
 }
