@@ -4,7 +4,8 @@ import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABE
 import { speakTimed, audioSeconds, familyOf, tagsWorkWith } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 import ShortStudio from "./ShortStudio";
-import AssemblePanel from "./AssemblePanel";
+import { useAssets, FileSlot, FilesBar, ThumbSection } from "./AssemblePanel";
+import { deskOf } from "../lib/thumbTemplates";
 import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
 // The voice-over video Clip Studio wrote: a cold open, narration blocks and
@@ -61,6 +62,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
     setLocalTone((m) => ({ ...m, [id]: v }));
     if (packageId && onUpdatePackage) onUpdatePackage(packageId, { [`voTone.${id}`]: v });
   };
+  const assets = useAssets(packageId, (sid) => verticalFor(sid), (sid, v) => setVertical(sid, v));
   const verticalFor = (sid) => (localVertical[sid] !== undefined ? localVertical[sid] : (((serverPkg || {}).verticalShots || {})[sid] || ""));
   const setVertical = (sid, v) => {
     setLocalVertical((m) => ({ ...m, [sid]: v }));
@@ -126,7 +128,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
     return "saved";
   };
   const vo = result && result.voiceover;
-  const [view, setViewState] = useState(() => { try { const v = localStorage.getItem("vo-view"); return v === "timeline" || v === "assemble" ? v : "package"; } catch (e) { return "package"; } });
+  const [view, setViewState] = useState(() => { try { return localStorage.getItem("vo-view") === "timeline" ? "timeline" : "package"; } catch (e) { return "package"; } });
   const setView = (v) => { setViewState(v); try { localStorage.setItem("vo-view", v); } catch (e) {} };
   const [localAudio, setLocalAudio] = useState({});
   const [localEdits, setLocalEdits] = useState({});
@@ -263,7 +265,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
     <div className="flex flex-col gap-3" data-testid="vo-panel">
       <div className="flex flex-wrap items-center gap-2.5">
         <div role="group" aria-label="View" style={{ borderColor: COLORS.border, backgroundColor: COLORS.bg }} className="flex p-[3px] rounded-xl border">
-          {[["package", "Package"], ["timeline", "Timeline"], ["assemble", "Assemble"]].map(([v, l]) => (
+          {[["package", "Package"], ["timeline", "Timeline"]].map(([v, l]) => (
             <button key={v} type="button" onClick={() => setView(v)} aria-pressed={view === v} data-testid={`vo-view-${v}`}
               style={view === v ? { backgroundColor: COLORS.tealSoft, color: COLORS.teal } : { color: COLORS.textMuted }}
               className="min-h-[38px] px-4 rounded-lg text-[13px] font-bold">{l}</button>
@@ -509,7 +511,8 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
         ))}
         <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, border: `1px dashed ${TONE.vo.solid}` }} />Voice-over with no audio yet (length estimated)</span>
       </div>
-      <Tracks plan={plan} selectedId={selGfx ? selGfx.id : selShot ? selShot.id : sel && sel.id} onSelect={setSelected} />
+      <FilesBar assets={assets} plan={plan} items={items} />
+      <Tracks plan={plan} files={assets.files} selectedId={selGfx ? selGfx.id : selShot ? selShot.id : sel && sel.id} onSelect={setSelected} />
       {selGfx && (
         <div style={{ ...box, borderColor: GFX.solid }} className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-3" data-testid="tl-selected-gfx">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -525,6 +528,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
             <Chip kind="vis">Footage & photos</Chip>
             <span style={{ color: COLORS.textMuted }} className="text-[13px]">Over {nameOf(sel)} · {clock(selShot.at)} to {clock(selShot.at + selShot.seconds)}</span>
           </div>
+          <FileSlot assets={assets} slot={selShot.id} shot label={assets.files[selShot.id] ? "This shot's file" : "Add this shot's photo or clip"} sub={`${clock(selShot.at)}–${clock(selShot.at + selShot.seconds)}`} accept={["photo", "video"]} finds={selShot.searches} verticalFor={verticalFor} setVertical={setVertical} />
           {shotCard(selShot)}
         </div>
       )}
@@ -561,13 +565,14 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
           </div>
         </div>
       )}
+      <ThumbSection desk={deskOf(clipAnalysis ? "clipAnalysis" : format)} title={title} meta={(result.videos && result.videos[0]) || {}} short={vo.short} strip={(plan.strips && plan.strips[0] && plan.strips[0].fields) || null} assets={assets} />
     </div>
   );
 
   return (
     <section style={{ backgroundColor: COLORS.bgElevated, borderColor: COLORS.border }} className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-4">
       {header}
-      {view === "timeline" ? timelineView : view === "assemble" ? <AssemblePanel plan={plan} items={items} packageId={packageId} verticalFor={verticalFor} setVertical={setVertical} format={clipAnalysis ? "clipAnalysis" : format} title={title} meta={(result.videos && result.videos[0]) || {}} short={vo.short} /> : packageView}
+      {view === "timeline" ? timelineView : packageView}
     </section>
   );
 }
@@ -577,7 +582,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
 // block; the selected stretch is highlighted down every track.
 const ZOOMS = [["fit", 1, "Fit"], ["2x", 2, "2×"], ["4x", 4, "4×"]];
 const HEAD = 124;
-function Tracks({ plan, selectedId, onSelect }) {
+function Tracks({ plan, selectedId, onSelect, files = {} }) {
   const items = plan.items;
   const [zoom, setZoomState] = useState(() => { try { return Number(localStorage.getItem("vo-zoom")) || 1; } catch (e) { return 1; } });
   const setZoom = (z) => { setZoomState(z); try { localStorage.setItem("vo-zoom", String(z)); } catch (e) { /* ignore */ } };
@@ -636,8 +641,8 @@ function Tracks({ plan, selectedId, onSelect }) {
       title: gfxName(g), short: ({ map: "Map", number: "Number", bars: "Chart", timeline: "Timeline", card: "Fact", scene: "Anim.", custom: "Custom" })[g.kind] || "Anim.", sub: len(g.seconds),
       style: { backgroundColor: GFX.solid, color: GFX.ink }, testid: `tl-gfx-${g.id}` }))]] : []),
     ["V2", "Footage & photos", plan.shots.map((sh) => block({ key: sh.id, id: sh.id, at: sh.at, seconds: sh.seconds,
-      title: sh.show, short: sh.from ? "Source" : "Photo", sub: sh.from ? `From the source · ${sh.from.replace(/^source\s*/i, "")}` : (sh.searches && sh.searches[0]) ? `Find: ${sh.searches[0].q}` : "",
-      style: { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px solid ${TONE.vis.border}` }, testid: `tl-vis-${sh.id}` }))],
+      title: sh.show, short: sh.from ? "Source" : "Photo", sub: files[sh.id] ? `Added${files[sh.id].source ? ` · ${files[sh.id].source}` : " · needs its source"}` : sh.from ? `From the source · ${sh.from.replace(/^source\s*/i, "")}` : (sh.searches && sh.searches[0]) ? `Find: ${sh.searches[0].q}` : "",
+      style: files[sh.id] ? { backgroundColor: TONE.vis.solid, color: TONE.vis.ink || "#0B0B0C", border: `1px solid ${TONE.vis.solid}` } : { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px dashed ${TONE.vis.border}` }, testid: `tl-vis-${sh.id}` }))],
     ["V1", "Source video", items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
       title: `${it.speaker || nameOf(it)}${it.source ? ` · ${it.source}` : ""}`, short: it.type === "open" ? "Open" : `Clip ${it.number}`,
       sub: `${it.type === "open" ? "Cold open" : `Clip ${it.number}`} · ${len(it.seconds)}${it.sourceIn != null ? ` · from ${srcClock(it.sourceIn)}` : ""}${it.found === false ? " · not found" : ""}`,

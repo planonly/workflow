@@ -1,50 +1,48 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
-import { clock, srcClock, len, searchUrl, WHERE_LABEL } from "../lib/voPlan";
+import { len, searchUrl, WHERE_LABEL } from "../lib/voPlan";
 import { putAsset, dropAsset, listAssets, describeFile } from "../lib/assetStore";
 import { TW, TH, deskOf, DESK_NAME, drawThumb, thumbDefaults } from "../lib/thumbTemplates";
 import { shortFontsReady } from "../lib/shortVideo";
 import { loadPeople, searchPeople } from "../lib/congressId";
 
 const OR = "#FF5A26";
-const nameOf = (it) => (it.type === "open" ? "Cold open" : it.type === "vo" ? `Voice-over ${it.number}` : `Source clip ${it.number}`);
 const card = { backgroundColor: COLORS.bg, borderColor: COLORS.border };
 
-// Assemble: every file the video needs, in timeline order. The editor fills the slots;
-// the files stay in this browser. The thumbnail for the video's desk is made here too.
-export default function AssemblePanel({ plan, items, packageId, verticalFor, setVertical, format, title, meta, short }) {
+// The editor's files for a package (footage, photos, source video, music), kept in this browser.
+export function useAssets(packageId, verticalFor, setVertical) {
   const pkg = packageId || "unsaved";
-  const [files, setFiles] = useState({}); // slot -> { name, kind, w, h, duration, thumb, blob, ... }
+  const [files, setFiles] = useState({});
   const [err, setErr] = useState("");
   useEffect(() => { let on = true; listAssets(pkg).then((f) => { if (on) setFiles(f || {}); }).catch(() => {}); return () => { on = false; }; }, [pkg]);
-
+  const save = async (slot, rec) => { setFiles((f) => ({ ...f, [slot]: rec })); try { await putAsset(pkg, slot, rec); } catch (e) { setErr("This browser couldn't keep the file (storage full?). It works until the page reloads."); } };
   const add = async (slot, file, opts = {}) => {
     if (!file) return;
     setErr("");
     const d = await describeFile(file);
     if (opts.accept && !opts.accept.includes(d.kind)) { setErr(`${file.name} isn't ${opts.accept.join(" or ")}.`); return; }
-    const rec = { ...d, name: file.name, type: file.type, size: file.size, blob: file, at: Date.now(), ...(opts.extra || {}) };
-    setFiles((f) => ({ ...f, [slot]: rec }));
-    try { await putAsset(pkg, slot, rec); } catch (e) { setErr("This browser couldn't keep the file (storage full?). It works until the page reloads."); }
+    const prev = files[slot] || {};
+    await save(slot, { ...d, name: file.name, type: file.type, size: file.size, blob: file, at: Date.now(), source: prev.source || "" });
     // a vertical photo or clip goes in a Pillar unless the editor already chose
-    if (opts.shot && d.w && d.h && d.h > d.w && !verticalFor(slot)) setVertical(slot, "pillar");
+    if (opts.shot && d.w && d.h && d.h > d.w && verticalFor && !verticalFor(slot)) setVertical(slot, "pillar");
   };
+  const update = (slot, patch) => { const rec = files[slot]; if (rec) save(slot, { ...rec, ...patch }); };
   const drop = async (slot) => { setFiles((f) => { const { [slot]: _x, ...rest } = f; return rest; }); try { await dropAsset(pkg, slot); } catch (e) { /* gone */ } };
+  return { pkg, files, add, update, drop, err };
+}
 
-  const shots = plan.shots || [];
-  const needsSource = items.some((it) => it.type === "clip" || it.type === "open");
-  const filled = shots.filter((s) => files[s.id]).length;
-  const total = shots.length + (needsSource ? 1 : 0);
-  const done = filled + (needsSource && files.source ? 1 : 0);
-  const unreadable = Object.entries(files).filter(([, f]) => f.unreadable);
-
-  const Slot = ({ slot, label, sub, accept, shot, finds }) => {
-    const f = files[slot];
-    const inputRef = useRef(null);
-    const vert = shot && verticalFor(slot);
-    return (
-      <div style={{ ...card, borderStyle: f ? "solid" : "dashed" }} className="rounded-xl border px-3 py-2.5 flex gap-3 items-center"
-        onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add(slot, e.dataTransfer.files && e.dataTransfer.files[0], { accept, shot }); }} data-testid={`slot-${slot}`}>
+// One file slot: the file, its source (printed on screen as the credit), and for shots the vertical choice.
+export function FileSlot({ assets, slot, label, sub, accept, shot, finds, verticalFor, setVertical, askSource = true }) {
+  const { files, add, update, drop } = assets;
+  const f = files[slot];
+  const inputRef = useRef(null);
+  const [src, setSrc] = useState((f && f.source) || "");
+  useEffect(() => { setSrc((f && f.source) || ""); }, [f && f.source, slot]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vert = shot && verticalFor && verticalFor(slot);
+  return (
+    <div style={{ ...card, borderStyle: f ? "solid" : "dashed" }} className="rounded-xl border px-3 py-2.5 flex flex-col gap-2"
+      onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add(slot, e.dataTransfer.files && e.dataTransfer.files[0], { accept, shot }); }} data-testid={`slot-${slot}`}>
+      <div className="flex gap-3 items-center">
         <button type="button" onClick={() => inputRef.current && inputRef.current.click()} className="shrink-0 rounded-lg overflow-hidden flex items-center justify-center"
           style={{ width: 88, height: 50, backgroundColor: f && f.thumb ? "#000" : "transparent", border: f && f.thumb ? "none" : `1px dashed ${COLORS.border}` }} aria-label={f ? `Change the file for ${label}` : `Add a file for ${label}`}>
           {f && f.thumb ? <img src={f.thumb} alt="" style={{ maxWidth: "100%", maxHeight: "100%" }} /> : <span style={{ color: COLORS.textMuted }} className="text-[11px]">{f ? f.kind || "file" : "Add"}</span>}
@@ -53,76 +51,66 @@ export default function AssemblePanel({ plan, items, packageId, verticalFor, set
         <div className="min-w-0 flex-1 flex flex-col gap-0.5">
           <p style={{ color: COLORS.textPrimary }} className="text-sm font-semibold truncate">{label}</p>
           <p style={{ color: COLORS.textMuted }} className="text-xs">
-            {sub}
-            {f ? ` · ${f.name}${f.duration ? ` · ${len(f.duration)}` : ""}${f.w ? ` · ${f.w}×${f.h}` : ""}` : " · drop a file or click Add"}
+            {sub}{f ? ` · ${f.name}${f.duration ? ` · ${len(f.duration)}` : ""}${f.w ? ` · ${f.w}×${f.h}` : ""}` : `${sub ? " · " : ""}drop a file or click Add`}
             {f && f.unreadable ? " · this browser can't read it" : ""}
           </p>
           {vert ? <p className="text-xs" style={{ color: OR }}>Vertical: goes in a {vert === "strip" ? "window beside the strip" : "Pillar"} · <button type="button" className="underline" onClick={() => setVertical(slot, vert === "strip" ? "pillar" : "strip")}>{vert === "strip" ? "use Pillar" : "use With strip"}</button> · <button type="button" className="underline" onClick={() => setVertical(slot, "")}>full frame</button></p> : null}
-          {!f && finds && finds.length > 0 && <div className="flex gap-1.5 flex-wrap mt-0.5">{finds.slice(0, 3).map((x) => <a key={x.q} href={searchUrl(x)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: "rgba(255,255,255,0.06)", color: COLORS.textMuted }} className="rounded-md px-2 py-0.5 text-[11px]"><span className="font-bold">{WHERE_LABEL[x.where] || "Search"}:</span> {x.q}</a>)}</div>}
         </div>
         {f ? <button type="button" onClick={() => drop(slot)} className="text-xs underline shrink-0" style={{ color: COLORS.textMuted }}>Remove</button> : <span className="text-xs shrink-0" style={{ color: COLORS.orange }}>Empty</span>}
       </div>
-    );
-  };
-
-  const music = files.music;
-  const setLevel = async (v) => { const rec = { ...music, level: v }; setFiles((f) => ({ ...f, music: rec })); try { await putAsset(pkg, "music", rec); } catch (e) { /* kept in memory */ } };
-
-  return (
-    <div className="flex flex-col gap-4" data-testid="vo-assemble">
-      <div style={card} className="rounded-2xl border p-4 flex flex-col gap-2">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <p style={{ color: COLORS.textPrimary }} className="text-base font-bold">Assemble</p>
-          <span style={{ color: COLORS.textMuted }} className="text-xs">{done} of {total} filled · {len(plan.total)}</span>
-        </div>
-        <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: "rgba(255,255,255,0.08)" }}><div style={{ width: `${total ? Math.round((done / total) * 100) : 0}%`, backgroundColor: OR, height: "100%" }} /></div>
-        <p style={{ color: COLORS.textMuted }} className="text-xs">Fill each slot with the photo or clip its line asks for. Files stay in this browser on this computer; nothing is uploaded. Empty slots are fine: they show the plate and graphics only. The preview, MP4 export and Premiere project use these files.</p>
-        {unreadable.length > 0 && <p style={{ color: OR }} className="text-xs font-semibold">{unreadable.length} file{unreadable.length > 1 ? "s" : ""} can't be read in this browser (often iPhone HEVC or ProRes): convert to MP4 (H.264), or use them in Premiere.</p>}
-        {err && <p style={{ color: OR }} className="text-xs font-semibold">{err}</p>}
-      </div>
-
-      <section className="flex flex-col gap-2">
-        <p style={{ color: COLORS.textMuted }} className="text-[11px] font-bold tracking-[0.12em] uppercase">Sources</p>
-        {needsSource && <Slot slot="source" label="Source video" sub="the clips are cut from it automatically" accept={["video"]} />}
-        <Slot slot="music" label="Music (optional)" sub="ducks under the voice and clips, fades in and out" accept={["audio"]} />
-        {music && (
-          <label className="flex items-center gap-3 px-1">
-            <span style={{ color: COLORS.textMuted }} className="text-xs">Music level</span>
-            <input type="range" min="0" max="100" step="5" value={music.level == null ? 50 : music.level} onChange={(e) => setLevel(+e.target.value)} className="flex-1" />
-            <span style={{ color: COLORS.textMuted, fontVariantNumeric: "tabular-nums" }} className="text-xs w-8">{music.level == null ? 50 : music.level}</span>
-          </label>
-        )}
-        {music && <p style={{ color: COLORS.textMuted }} className="text-xs px-1">Use music the channel is licensed for (the YouTube Audio Library, for example): a Content ID claim can take the video's revenue.</p>}
-      </section>
-
-      {items.map((it) => {
-        const its = shots.filter((s) => s.blockId === it.id);
-        if (it.type !== "vo" && !its.length) {
-          return (
-            <section key={it.id} className="flex flex-col gap-2">
-              <p style={{ color: COLORS.textMuted }} className="text-[11px] font-bold tracking-[0.12em] uppercase">{nameOf(it)} · {clock(it.at)}–{clock(it.at + it.seconds)}</p>
-              <div style={card} className="rounded-xl border px-3 py-2.5">
-                <p style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">{it.speaker || it.label || "From the source"}</p>
-                <p style={{ color: COLORS.textMuted }} className="text-xs">{it.sourceIn != null ? `From the source, ${srcClock(it.sourceIn)} to ${srcClock(it.sourceOut)} · ` : ""}{files.source ? "cut automatically" : "add the source video above"}{it.sourceName ? ` · from ${it.sourceName}` : ""}</p>
-              </div>
-            </section>
-          );
-        }
-        if (!its.length) return null;
-        return (
-          <section key={it.id} className="flex flex-col gap-2">
-            <p style={{ color: COLORS.textMuted }} className="text-[11px] font-bold tracking-[0.12em] uppercase">{nameOf(it)} · {clock(it.at)}–{clock(it.at + it.seconds)}{it.label ? ` · ${it.label}` : ""}</p>
-            {its.map((s) => <Slot key={s.id} slot={s.id} shot label={s.show || "Footage or photo"} sub={`${clock(s.at)}–${clock(s.at + s.seconds)}${s.from ? ` · or the source at ${s.from}` : ""}`} accept={["photo", "video"]} finds={s.searches} />)}
-          </section>
-        );
-      })}
-
-      <ThumbStudio pkg={pkg} desk={deskOf(format)} title={title} meta={meta} short={short} strip={(plan.strips && plan.strips[0] && plan.strips[0].fields) || null} files={files} add={add} drop={drop} />
+      {f && askSource && (
+        <label className="flex items-center gap-2">
+          <span style={{ color: src.trim() ? COLORS.textMuted : OR }} className="text-xs font-bold shrink-0">Source</span>
+          <input value={src} onChange={(e) => setSrc(e.target.value)} onBlur={() => { if (src.trim() !== ((f && f.source) || "")) update(slot, { source: src.trim() }); }}
+            placeholder="Who it's from: Reuters, AP Photo / Jane Doe, C-SPAN, X / @handle" style={{ backgroundColor: "transparent", borderColor: src.trim() ? COLORS.border : OR, color: COLORS.textPrimary }} className="flex-1 min-w-0 rounded-lg border px-2.5 py-1 text-xs" />
+        </label>
+      )}
+      {f && askSource && !src.trim() && <p style={{ color: OR }} className="text-[11px]">Add where this came from: it prints on screen as the credit.</p>}
+      {!f && finds && finds.length > 0 && <div className="flex gap-1.5 flex-wrap">{finds.slice(0, 3).map((x) => <a key={x.q} href={searchUrl(x)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: "rgba(255,255,255,0.06)", color: COLORS.textMuted }} className="rounded-md px-2 py-0.5 text-[11px]"><span className="font-bold">{WHERE_LABEL[x.where] || "Search"}:</span> {x.q}</a>)}</div>}
     </div>
   );
 }
 
-function ThumbStudio({ pkg, desk, title, meta, short, strip, files, add, drop }) {
+// Above the timeline: how much is filled, the source video and the music.
+export function FilesBar({ assets, plan, items }) {
+  const { files, update, err } = assets;
+  const shots = plan.shots || [];
+  const needsSource = items.some((it) => it.type === "clip" || it.type === "open");
+  const filled = shots.filter((s) => files[s.id]).length;
+  const total = shots.length + (needsSource ? 1 : 0);
+  const done = filled + (needsSource && files.source ? 1 : 0);
+  const noSource = shots.filter((s) => files[s.id] && !files[s.id].source).length;
+  const unreadable = Object.values(files).filter((f) => f && f.unreadable).length;
+  const music = files.music;
+  return (
+    <div style={card} className="rounded-2xl border p-4 flex flex-col gap-3" data-testid="vo-files">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <p style={{ color: COLORS.textPrimary }} className="text-sm font-bold">Files</p>
+        <span style={{ color: COLORS.textMuted }} className="text-xs">{done} of {total} filled{noSource ? ` · ${noSource} without a source` : ""} · click a Footage & photos block to add its file</span>
+      </div>
+      <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: "rgba(255,255,255,0.08)" }}><div style={{ width: `${total ? Math.round((done / total) * 100) : 0}%`, backgroundColor: OR, height: "100%" }} /></div>
+      <div className="grid gap-2 md:grid-cols-2">
+        {needsSource && <FileSlot assets={assets} slot="source" label="Source video" sub="the clips are cut from it" accept={["video"]} askSource={false} />}
+        <FileSlot assets={assets} slot="music" label="Music (optional)" sub="ducks under the voice and clips" accept={["audio"]} askSource={false} />
+      </div>
+      {music && (
+        <label className="flex items-center gap-3">
+          <span style={{ color: COLORS.textMuted }} className="text-xs">Music level</span>
+          <input type="range" min="0" max="100" step="5" value={music.level == null ? 50 : music.level} onChange={(e) => update("music", { level: +e.target.value })} className="flex-1" />
+          <span style={{ color: COLORS.textMuted, fontVariantNumeric: "tabular-nums" }} className="text-xs w-8">{music.level == null ? 50 : music.level}</span>
+        </label>
+      )}
+      <p style={{ color: COLORS.textMuted }} className="text-xs">Files stay in this browser on this computer; nothing is uploaded. Empty slots show the plate and graphics only.{music ? " Use music the channel is licensed for: a Content ID claim can take the video's revenue." : ""}</p>
+      {unreadable > 0 && <p style={{ color: OR }} className="text-xs font-semibold">{unreadable} file{unreadable > 1 ? "s" : ""} can't be read in this browser (often iPhone HEVC or ProRes): convert to MP4 (H.264), or use them in Premiere.</p>}
+      {err && <p style={{ color: OR }} className="text-xs font-semibold">{err}</p>}
+    </div>
+  );
+}
+
+export function ThumbSection(props) { return <ThumbStudio {...props} />; }
+
+function ThumbStudio({ desk, title, meta, short, strip, assets }) {
+  const { files, add, drop } = assets;
   // the words are written with the video's metadata; the editor only adds the photo
   const fields = useMemo(() => {
     const t = meta && meta.thumb;
