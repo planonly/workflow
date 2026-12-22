@@ -39,36 +39,35 @@ const up = (t) => String(t || "").toUpperCase().trim();
 
 function hill(c, f, imgs) {
   plate(c);
-  const half = (img, x, rim, label) => {
+  // the two faces fill the frame, top to bottom; a soft shade at the outer edges, nothing over the faces
+  const half = (img, x, label) => {
     c.save(); c.beginPath(); c.rect(x, 0, 640, TH); c.clip();
-    if (img) cover(c, img, x, 0, 640, TH, 0.2); else empty(c, x, 0, 640, TH, label);
-    // fade toward the split, and a coloured edge light on the outside
-    const g = c.createLinearGradient(x === 0 ? 640 : 640, 0, x === 0 ? 360 : 920, 0);
-    g.addColorStop(0, "rgba(14,14,16,0.75)"); g.addColorStop(1, "rgba(14,14,16,0)");
-    c.fillStyle = g; c.fillRect(x, 0, 640, TH);
-    const e = c.createLinearGradient(x === 0 ? 0 : TW, 0, x === 0 ? 140 : TW - 140, 0);
-    e.addColorStop(0, rim); e.addColorStop(1, "rgba(0,0,0,0)");
+    if (img) cover(c, img, x, 0, 640, TH, 0.15); else empty(c, x, 0, 640, TH, label);
+    const e = c.createLinearGradient(x === 0 ? 0 : TW, 0, x === 0 ? 120 : TW - 120, 0);
+    e.addColorStop(0, "rgba(11,11,12,0.45)"); e.addColorStop(1, "rgba(11,11,12,0)");
     c.fillStyle = e; c.fillRect(x, 0, 640, TH);
     c.restore();
   };
-  half(imgs.a, 0, "rgba(90,140,255,0.35)", "Photo of the first person");
-  half(imgs.b, 640, "rgba(255,90,38,0.35)", "Photo of the second person");
-  const gg = c.createLinearGradient(0, 0, 0, 330);
-  gg.addColorStop(0, "rgba(11,11,12,0.85)"); gg.addColorStop(0.65, "rgba(11,11,12,0.5)"); gg.addColorStop(1, "rgba(11,11,12,0)");
-  c.fillStyle = gg; c.fillRect(0, 0, TW, 330);
-  c.fillStyle = OR; c.fillRect(636, 290, 8, 430);
+  half(imgs.a, 0, "Photo of the first person");
+  half(imgs.b, 640, "Photo of the second person");
+  // their words sit low, on a shade that rises from the bottom, clear of the faces
+  const g = c.createLinearGradient(0, 380, 0, TH);
+  g.addColorStop(0, "rgba(11,11,12,0)"); g.addColorStop(0.55, "rgba(11,11,12,0.7)"); g.addColorStop(1, "rgba(11,11,12,0.92)");
+  c.fillStyle = g; c.fillRect(0, 380, TW, TH - 380);
+  // the split: a clean orange rule, full height
+  // the split: a clean orange rule from the top down to the words (never through them)
+  const stop = 430;
+  c.fillStyle = INK; c.fillRect(634, 0, 12, stop);
+  c.fillStyle = OR; c.fillRect(637, 0, 6, stop);
   const q = up(f.quote).replace(/^["“]|["”]$/g, "");
-  const words = q.split(/\s+/), mid = Math.ceil(words.length / 2);
-  const l1 = words.length > 2 ? words.slice(0, mid).join(" ") : q, l2 = words.length > 2 ? words.slice(mid).join(" ") : "";
-  block(c, [`“${l1}${l2 ? "" : "”"}`, l2 ? `${l2}”` : ""], 640, 118, 104, l2 ? 1 : 0, 1180, "c");
-  const tag = (t, x, right) => {
-    if (!t) return; c.font = `800 44px ${FONT}`;
-    const w = Math.min(560, c.measureText(t).width), xx = right ? x - w - 40 : x;
-    c.fillStyle = INK; c.fillRect(xx, 600, w + 40, 70); c.fillStyle = PA; c.fillText(t, xx + 20, 650, 560);
-  };
-  tag(up(f.nameA), 40, false); tag(up(f.nameB), 1060, true);
-  c.fillStyle = "rgba(245,243,238,0.75)"; c.font = `700 24px ${MONO}`; c.fillText("HILL DESK", 40, 72);
-  F(c, 1176, 40, 64);
+  const words = q.split(/\s+/).filter(Boolean), mid = Math.ceil(words.length / 2);
+  const two = words.length > 2;
+  const l1 = two ? words.slice(0, mid).join(" ") : q, l2 = two ? words.slice(mid).join(" ") : "";
+  // centred, and kept left of the corner where YouTube prints the length
+  block(c, [`“${l1}${l2 ? "" : "”"}`, l2 ? `${l2}”` : ""].filter(Boolean), 640, two ? 548 : 640, 100, two ? 1 : 0, 900, "c");
+  c.fillStyle = "rgba(11,11,12,0.6)"; c.fillRect(32, 32, 176, 48);
+  c.fillStyle = "rgba(245,243,238,0.85)"; c.font = `700 24px ${MONO}`; c.fillText("HILL DESK", 48, 65);
+  F(c, 1176, 32, 72);
 }
 
 function news(c, f, imgs) {
