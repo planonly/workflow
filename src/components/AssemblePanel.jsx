@@ -157,11 +157,14 @@ function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null,
   // the packaging is written with the video's metadata, in the viewer's order (thumbnail, title, first
   // seconds); the editor only adds the photos it asks for
   const pack = (meta && meta.packaging) || null;
+  // the candidate being looked at (click one to see its thumbnail and title); the chosen one by default
+  const [viewing, setViewing] = useState(null);
+  const cand = Array.isArray(packages) && viewing != null && viewing !== packageChosen ? packages[viewing] : null;
   const fields = useMemo(() => {
-    const t = (pack && pack.thumb) || (meta && meta.thumb);
+    const t = cand ? cand.thumb : (pack && pack.thumb) || (meta && meta.thumb);
     const base = thumbDefaults(desk, { meta: meta || {}, strip, short, title });
     return t && typeof t === "object" ? { ...base, ...Object.fromEntries(Object.entries(t).filter(([, v]) => v !== "" && v != null)) } : base;
-  }, [desk, meta, strip, short, title, pack]);
+  }, [desk, meta, strip, short, title, pack, cand]);
   const layout = LAYOUTS[fields.layout] ? fields.layout : ({ hill: "faceoff", news: "photo", explainer: "number" })[desk];
   const asks = Array.isArray(fields.photos) ? fields.photos : [];
   const slots = photoSlots(layout, fields);
@@ -210,7 +213,7 @@ function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null,
     } catch (e) { setNote("The Congress ID portrait can't be saved into a file from here. Add the photos yourself and download again."); }
   };
   const missing = slots.filter((k) => !imgs[k]).length;
-  const videoTitle = (meta && meta.titleDescriptive) || title;
+  const videoTitle = cand ? cand.title : (meta && meta.titleDescriptive) || title;
   return (
     <section className="flex flex-col gap-2" data-testid="vo-thumb">
       <p style={{ color: COLORS.textMuted }} className="text-[11px] font-bold tracking-[0.12em] uppercase">Packaging · {DESK_NAME[desk]} · {LAYOUT_NAME[layout]}</p>
@@ -255,11 +258,14 @@ function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null,
             <div className="flex flex-col gap-2 mt-1" data-testid="vo-candidates">
               <p style={{ color: COLORS.textPrimary }} className="text-xs font-bold">The video it could have been · {packages.length} candidates{packageWhy ? ` · chosen because: ${packageWhy}` : ""}</p>
               {packages.map((c, i) => (
-                <div key={i} className="rounded-lg border px-3 py-2 flex flex-col gap-1" style={{ borderColor: i === packageChosen ? OR : COLORS.border }}>
-                  <p style={{ color: COLORS.textPrimary }} className="text-xs font-semibold">{i === packageChosen ? "This video · " : ""}{c.title}</p>
+                <div key={i} role="button" tabIndex={0} aria-pressed={(viewing == null ? packageChosen : viewing) === i}
+                  onClick={() => setViewing(i)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setViewing(i); } }}
+                  className="rounded-lg border px-3 py-2 flex flex-col gap-1 cursor-pointer" style={{ borderColor: (viewing == null ? packageChosen : viewing) === i ? OR : COLORS.border, backgroundColor: (viewing == null ? packageChosen : viewing) === i ? "rgba(255,90,38,0.06)" : "transparent" }}>
+                  <p style={{ color: COLORS.textPrimary }} className="text-xs font-semibold">{i === packageChosen ? "This video · " : ""}{c.title}{(viewing == null ? packageChosen : viewing) === i && i !== packageChosen ? " · previewing" : ""}</p>
                   <p style={{ color: COLORS.textMuted }} className="text-xs">{c.story}</p>
                   <p style={{ color: COLORS.textMuted }} className="text-[11px]">Thumbnail: {LAYOUT_NAME[(c.thumb || {}).layout] || "—"} · {[c.thumb && (c.thumb.quote || c.thumb.line2 || c.thumb.claim || c.thumb.excerpt || c.thumb.figure)].filter(Boolean).join("")}</p>
-                  {i !== packageChosen && onUsePackage && <button type="button" onClick={() => { if (window.confirm(`Write the video again as: ${c.title}? The script, visuals and packaging are made again from this story.`)) onUsePackage(c, packages); }} className="self-start text-xs font-bold underline" style={{ color: OR }}>Make the video from this one</button>}
+                  {i !== packageChosen && !onUsePackage && <span style={{ color: COLORS.textMuted }} className="text-[11px]">Click to see its thumbnail. In a real package you can make the video from it.</span>}
+                  {i !== packageChosen && onUsePackage && <button type="button" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Write the video again as: ${c.title}? The script, visuals and packaging are made again from this story.`)) onUsePackage(c, packages); }} className="self-start text-xs font-bold underline" style={{ color: OR }}>Make the video from this one</button>}
                 </div>
               ))}
             </div>

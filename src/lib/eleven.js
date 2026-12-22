@@ -132,13 +132,27 @@ export const PLAYGROUND_KEY = "playground";
 // The playground's real voice: Kokoro, a small open text-to-speech model that runs in this browser
 // (about 90 MB, downloaded once and kept by the browser). Free, no account. Word timings are spread by
 // word length across the audio. If it can't load, the tick track below stands in.
-let kokoro = null;
+let kworker = null, kseq = 0;
+const kwait = new Map();
+// one request at a time to the voice's own thread (it is one model; a queue keeps the page responsive)
+let kqueue = Promise.resolve();
+function kokoroSay(text) {
+  if (!kworker) {
+    kworker = new Worker(new URL("./kokoroWorker.js", import.meta.url), { type: "module" });
+    kworker.onmessage = (e) => { const w = kwait.get(e.data.id); if (w) { kwait.delete(e.data.id); if (e.data.error) w.rej(new Error(e.data.error)); else w.res(e.data); } };
+    kworker.onerror = (e) => { kwait.forEach((w) => w.rej(new Error((e && e.message) || "voice failed"))); kwait.clear(); kworker = null; };
+  }
+  const run = () => new Promise((res, rej) => {
+    const id = ++kseq; kwait.set(id, { res, rej });
+    kworker.postMessage({ id, text });
+    setTimeout(() => { if (kwait.has(id)) { kwait.delete(id); rej(new Error("The free voice took too long.")); } }, 300000);
+  });
+  const p = kqueue.then(run, run); kqueue = p.catch(() => {}); return p;
+}
 async function kokoroVoice(text) {
-  if (!kokoro) kokoro = import("kokoro-js").then(({ KokoroTTS }) => KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", { dtype: "q8", device: "wasm" })).catch((e) => { kokoro = null; throw e; });
-  const tts = await kokoro;
   const clean = String(text || "").replace(/\[[^\]]{1,30}\]/g, " ").replace(/\s+/g, " ").trim();
-  const out = await tts.generate(clean, { voice: "am_michael", speed: 1 });
-  const pcm = out.audio, sr = out.sampling_rate || 24000, n = pcm.length;
+  const { pcm, sr: rate } = await kokoroSay(clean);
+  const sr = rate || 24000, n = pcm.length;
   const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
   const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);

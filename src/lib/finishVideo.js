@@ -52,15 +52,19 @@ async function mixSound({ plan, items, files, voiceBlob, seconds, signal }) {
   if (files.music && files.music.blob) {
     const mus = await dec(files.music.blob);
     if (mus) {
-      const base = 0.5 * ((files.music.level == null ? 50 : files.music.level) / 100), low = base * 0.22;
+      // level 50: the bed sits about 9 dB down in the gaps and about 18 dB down under speech
+      const base = 0.7 * ((files.music.level == null ? 50 : files.music.level) / 100), low = base * 0.35;
       const s = ctx.createBufferSource(); s.buffer = mus; s.loop = true;
       const g = ctx.createGain(); s.connect(g); g.connect(ctx.destination);
-      const gp = g.gain;
-      gp.setValueAtTime(0, 0); gp.linearRampToValueAtTime(base, 1.0);
-      // down under every stretch of speech, up again in the gaps
-      speech.sort((a, b) => a[0] - b[0]).reduce((m, r) => { const l = m[m.length - 1]; if (l && r[0] <= l[1] + 0.8) l[1] = Math.max(l[1], r[1]); else m.push([...r]); return m; }, [])
-        .forEach(([a, b]) => { gp.setValueAtTime(gp.value, Math.max(1.0, a - 0.35)); gp.linearRampToValueAtTime(low, Math.max(1.05, a)); gp.setValueAtTime(low, b); gp.linearRampToValueAtTime(base, b + 0.5); });
-      gp.setValueAtTime(low, Math.max(0, seconds - 2)); gp.linearRampToValueAtTime(0, seconds);
+      // the music's level, point by point in time order: up in the gaps, down under speech, faded at both ends
+      const runs = speech.sort((a, b) => a[0] - b[0]).reduce((m, r) => { const l = m[m.length - 1]; if (l && r[0] <= l[1] + 0.8) l[1] = Math.max(l[1], r[1]); else m.push([...r]); return m; }, []);
+      const level = (t) => (runs.some(([a, b]) => t >= a && t < b) ? low : base);
+      const pts = [[0, 0], [1.0, level(1.0)]];
+      runs.forEach(([a, b]) => { pts.push([a - 0.35, level(a - 0.4)], [a, low], [b, low], [b + 0.5, level(b + 0.55)]); });
+      pts.push([seconds - 2, level(seconds - 2)], [seconds, 0]);
+      const ordered = pts.filter(([t]) => t >= 0 && t <= seconds).sort((a, b) => a[0] - b[0]).filter((p, k, arr) => !k || p[0] > arr[k - 1][0] + 0.01);
+      const gp = g.gain; gp.setValueAtTime(0, 0);
+      ordered.slice(1).forEach(([t, v]) => gp.linearRampToValueAtTime(t >= seconds - 2 && t < seconds ? Math.min(v, level(t)) : v, t));
       s.start(0);
     }
   }
