@@ -213,6 +213,8 @@ export default function VoiceoverPanel({ onUsePackage = null, result, transcript
   const finishChecks = (() => {
     const f = assets.files, out = [];
     const clipsNeed = items.filter((it) => it.type === "clip" || it.type === "open");
+    const untimed = clipsNeed.filter((it) => it.sourceIn == null);
+    if (untimed.length) out.push({ key: "cliptimes", ok: false, label: `${untimed.length} clip${untimed.length > 1 ? "s" : ""} can't be cut automatically`, detail: "the transcript has no timestamps for them, so they'd be blank: cut them in Premiere", jump: untimed[0].id });
     if (clipsNeed.length) out.push({ key: "source", ok: !!f.source, label: f.source ? "Source video added" : "Add the source video", detail: `${clipsNeed.length} clip${clipsNeed.length > 1 ? "s" : ""} come from it` });
     const empty = plan.shots.filter((x) => !f[x.id]);
     out.push({ key: "shots", ok: !empty.length, label: empty.length ? `${empty.length} of ${plan.shots.length} shots have no photo or clip` : "Every shot has its photo or clip", detail: empty.length ? `first: ${clock(empty[0].at)} ${empty[0].show || ""}` : "", jump: empty[0] && empty[0].id });
