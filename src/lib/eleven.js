@@ -126,7 +126,27 @@ const context = (modelId, previous, next) => (/v3/.test(modelId || "") ? {} : {
 });
 
 // One block of narration -> an MP3 blob.
+// The playground's voice: no ElevenLabs call and no credits. A quiet tick on each word, at a
+// news reader's pace, with word timings, so everything timed to the voice can be tested.
+export const PLAYGROUND_KEY = "playground";
+export function playgroundVoice(text) {
+  const ws = String(text || "").replace(/\[[^\]]{1,30}\]/g, " ").split(/\s+/).filter(Boolean);
+  const per = 1 / 2.6, sr = 22050, secs = Math.max(1, ws.length * per + 0.3), n = Math.round(secs * sr);
+  const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+  const W = [], S = [], E = [];
+  ws.forEach((word, i) => {
+    const t0 = 0.15 + i * per; W.push(normWord(word).split(" ")[0] || word.toLowerCase()); S.push(Math.round(t0 * 100) / 100); E.push(Math.round((t0 + per * 0.85) * 100) / 100);
+    const at = Math.round(t0 * sr);
+    for (let k = 0; k < 600 && at + k < n; k++) v.setInt16(44 + (at + k) * 2, Math.round(Math.sin((k / sr) * 2 * Math.PI * 660) * 2400 * (1 - k / 600)), true);
+  });
+  return { blob: new Blob([buf], { type: "audio/wav" }), timing: { w: W, s: S, e: E } };
+}
+
 export async function speak({ key, voiceId, modelId, text, speed = 1, signal, previous = "", next = "", tone = "", spoken = "", opts = null }) {
+  if (key === PLAYGROUND_KEY) return playgroundVoice(text).blob;
   if (spoken && tagsWorkWith(modelId)) text = spoken;
   if (!voiceId) { const e = new Error("No voice is chosen for voice-overs yet. Tell an admin."); e.detail = "Pick a voice in settings."; throw e; }
   const res = await call(`/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, key, {
@@ -149,6 +169,7 @@ export async function speak({ key, voiceId, modelId, text, speed = 1, signal, pr
 // can be found in it. If the timed endpoint fails, plain audio with no timing.
 const normWord = (t) => (t || "").toLowerCase().replace(/[^a-z0-9$%.\s]/g, " ").replace(/\s+/g, " ").trim();
 export async function speakTimed({ key, voiceId, modelId, text, speed = 1, signal, previous = "", next = "", tone = "", spoken = "", opts = null }) {
+  if (key === PLAYGROUND_KEY) return playgroundVoice(text);
   if (!voiceId) return { blob: await speak({ key, voiceId, modelId, text, speed, signal, previous, next, tone, spoken, opts }), timing: null };
   const plain = text;
   if (spoken && tagsWorkWith(modelId)) text = spoken;

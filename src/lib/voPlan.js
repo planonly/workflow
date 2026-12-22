@@ -286,7 +286,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   const head = track.length ? track[0].g.fields || {} : {};
   const stripTrack = track.map((x, i) => {
     const end = i + 1 < track.length ? track[i + 1].at : at;
-    const f = { ...(x.g.fields || {}), second: "", topic: head.topic || (x.g.fields || {}).topic, ticker: head.ticker || [], place: head.place || "", breaking: !!head.breaking, desk: "NEWS" };
+    const f = { ...(x.g.fields || {}), second: "", topic: head.topic || (x.g.fields || {}).topic, ticker: head.ticker || [], place: head.place || "", breaking: !!head.breaking, desk: head.desk || "NEWS" };
     const prev = i ? track[i - 1].g.fields || {} : null;
     const seconds = Math.max(1, end - x.at);
     return {

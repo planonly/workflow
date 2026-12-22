@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { COLORS } from "../lib/core";
 import { ScreenHeader } from "./shared";
+import PlaygroundScreen from "./PlaygroundScreen";
 import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
 // Tools → Graphics: any of the house graphics (The Founding Press look) made
@@ -92,6 +93,12 @@ function PersonPicker({ onPick }) {
 }
 
 export default function ToolsScreen({ onClose }) {
+  const [tab, setTab] = useState("graphics");
+  if (tab === "playground") return <PlaygroundScreen onClose={onClose} onBack={() => setTab("graphics")} />;
+  return <GraphicsTool onClose={onClose} onPlayground={() => setTab("playground")} />;
+}
+
+function GraphicsTool({ onClose, onPlayground }) {
   const [type, setType] = useState("lowerThird");
   const [forms, setForms] = useState({});
   const [desk, setDesk] = useState("NEWS");
@@ -259,6 +266,7 @@ export default function ToolsScreen({ onClose }) {
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6" data-testid="tools-screen">
       <ScreenHeader title="Tools · Graphics" onClose={onClose} />
+      <div className="flex flex-wrap items-center gap-2 mb-4"><button type="button" onClick={onPlayground} className="rounded-lg px-3 py-1.5 text-xs font-bold border" style={{ borderColor: "#FF5A26", color: "#FF5A26" }} data-testid="open-playground">Clip Studio playground →</button><span style={{ color: COLORS.textMuted }} className="text-xs">Test the timeline, files, Short and thumbnails on sample packages without spending credits.</span></div>
       <datalist id="tools-roles">{roles.map((r) => <option key={r} value={r} />)}</datalist>
       <div className="grid gap-4 lg:grid-cols-[180px_minmax(0,1fr)_300px]">
         <nav aria-label="Graphics" className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible">

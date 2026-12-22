@@ -1980,7 +1980,7 @@ function pkgGraphic(g, headlines, desk = "NEWS") {
   if (!code) return null;
   const name = { strip: "Headline strip", lowerThird: "Lower third", twoGuests: "Lower thirds · two guests", locator: "Locator", quoteCard: "Quote card", articleCard: "Article card", socialCard: "Post card" }[g.type] || "Package graphic";
   const label = g.headline || g.name || g.place || g.outlet || "";
-  return { kind: "custom", pkg: g.type, overlay: PRESS_OVERLAYS.has(g.type), covers: g.covers || "", title: label ? `${name} · ${label}` : name, code, designNote: PRESS_OVERLAYS.has(g.type) ? "House template, on green: key it over the footage." : "House template.", fields: g };
+  return { kind: "custom", pkg: g.type, overlay: PRESS_OVERLAYS.has(g.type), covers: g.covers || "", title: label ? `${name} · ${label}` : name, code, designNote: PRESS_OVERLAYS.has(g.type) ? "House template, on green: key it over the footage." : "House template.", fields: { ...g, desk } };
 }
 
 // A ready-made graphic turned into a brief for the custom designer, keeping
