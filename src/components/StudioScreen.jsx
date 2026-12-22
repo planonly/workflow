@@ -323,7 +323,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   // screen; "workspace" puts the videos in a list down the left. Everything
   // underneath — generating, saving, history, regenerating — is shared, so a
   // fix or a prompt change always applies to both.
-  const ws = layoutPref === "workspace";
+  // the classic two-column layout is retired: everyone gets the workspace
+  const ws = true;
   const [taskId, setTaskId] = useState("");
   // "Open in Clip Studio" on the Tasks screen leaves a note saying which task
   // to open. Read on arrival, and again if the note changes while this tab is
@@ -2334,10 +2335,6 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
             className="disabled:cursor-not-allowed">
             {liveResult ? "Generate again" : isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : "Generate package"}
           </button>
-        )}
-        {onSetLayoutPref && (
-          <button onClick={() => onSetLayoutPref("classic")} data-testid="layout-classic"
-            style={{ ...wsBtn, background: "transparent", color: WS.muted, fontWeight: 500 }}>Classic view</button>
         )}
       </header>
 
