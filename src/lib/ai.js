@@ -1812,6 +1812,15 @@ const withThumb = (text, task) => (task && task.sourceThumbnail
   ? [{ type: "image", source: { type: "url", url: task.sourceThumbnail } }, { type: "text", text: `${text}\n\n${SOURCE_THUMB_NOTE(task.sourceChannel)}` }]
   : text);
 
+
+// The words for the desk's thumbnail template (thumbTemplates.js): the app draws it, the editor adds the photo.
+const THUMB_ASK = {
+  clipAnalysis: `ALSO add to the video "thumb": { "quote": "the sharpest exact words someone says in the clips, at most 5 words", "nameA": "the person who said it, full name as the record has it", "nameB": "the person they were clashing with, full name, or empty" } (the Hill Desk thumbnail: two faces, their words).`,
+  segment: `ALSO add to the video "thumb": { "tag": "JUST IN, BREAKING (only if it broke within hours) or a 1-2 word desk tag", "place": "the city, state or country, short, or empty", "line1": "the news, first half, at most 3 words, capitals", "line2": "the key fact (usually the number), at most 3 words, capitals: it goes on the orange block" } (the News Desk thumbnail: the photo, the news, the place).`,
+  article: `ALSO add to the video "thumb": { "n": "a count from the script, or empty", "of": "out of how many, when the point is a part of a whole (1 of 50 states), or empty", "figure": "or one figure as said ($4.2 billion, 83%), when there is no part of a whole", "claim": "the point, at most 3 words, capitals: it goes on the orange block" } (the Explainer Desk thumbnail: one number drawn beside a photo). Never invent a number: with none in the script, leave n, of and figure empty and make the claim carry it.`,
+};
+THUMB_ASK.explainer = THUMB_ASK.article;
+
 async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal, lean = false }) {
   const base = buildPrompt(transcript, { ...(task || {}), contentFormat: "long", wantShorts: false, wantMultipleVideos: false, wantAnchorScript: false, wantInterviewScript: false, wantReactionScript: false, noWebSearch: !!noSearch });
   const story = vo.story ? `\n\nTHE VIDEO'S QUESTION: ${vo.story.question || ""}\nITS ANGLE: ${vo.angle || ""}` : "";
@@ -1822,11 +1831,11 @@ async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signa
       const { parsed, truncated } = await streamAndParse({
         system: SYSTEM_PROMPT,
         // the source thumbnail goes with the first two tries; a link YouTube no longer serves mustn't sink the third
-        messages: [{ role: "user", content: (i < 2 ? withThumb : (t) => t)(`${base}\n\n---\n\n${VO_METADATA_ASK}${story}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}`, task) }],
+        messages: [{ role: "user", content: (i < 2 ? withThumb : (t) => t)(`${base}\n\n---\n\n${VO_METADATA_ASK}${story}\n\n${THUMB_ASK[voFormatOf(task)] || ""}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}`, task) }],
         model, apiKey, maxTokens: 32000, maxSearches: noSearch || lean || i > 0 ? 0 : 3, signal, stage: "Titles, thumbnail and description",
       });
       const v = videoOf(parsed);
-      if (v) return { ...v, shorts: [] };
+      if (v) return { ...v, shorts: [], thumb: (parsed && parsed.videos && parsed.videos[0] && parsed.videos[0].thumb) || v.thumb || null };
       lastErr = new Error(truncated ? "the reply ran out of room" : "the reply didn't contain them");
     } catch (e) {
       if (e && (e.cancelled || e.name === "AbortError")) throw e;

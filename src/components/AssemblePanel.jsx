@@ -123,16 +123,26 @@ export default function AssemblePanel({ plan, items, packageId, verticalFor, set
 }
 
 function ThumbStudio({ pkg, desk, title, meta, short, strip, files, add, drop }) {
-  const key = `thumb-${pkg}`;
-  const [fields, setFields] = useState(() => {
-    try { const s = JSON.parse(localStorage.getItem(key) || "null"); if (s) return s; } catch (e) { /* none */ }
-    return thumbDefaults(desk, { meta: meta || {}, strip, short, title });
-  });
-  useEffect(() => { try { localStorage.setItem(key, JSON.stringify(fields)); } catch (e) { /* private mode */ } }, [key, fields]);
-  const set = (k) => (e) => setFields((f) => ({ ...f, [k]: e.target.value }));
+  // the words are written with the video's metadata; the editor only adds the photo
+  const fields = useMemo(() => {
+    const t = meta && meta.thumb;
+    const base = thumbDefaults(desk, { meta: meta || {}, strip, short, title });
+    return t && typeof t === "object" ? { ...base, ...Object.fromEntries(Object.entries(t).filter(([, v]) => v !== "" && v != null)) } : base;
+  }, [desk, meta, strip, short, title]);
   const [imgs, setImgs] = useState({});
+  const [portraits, setPortraits] = useState({});
+  const [note, setNote] = useState("");
   const canvasRef = useRef(null), miniRef = useRef(null);
-  // the pictures: thumbnail slots, or Congress ID portraits for Hill Desk
+  // Hill Desk: the two people's official portraits from Congress ID, found by name
+  useEffect(() => {
+    if (desk !== "hill") return undefined;
+    let on = true;
+    loadPeople().then((people) => {
+      const pick = (n) => { if (!n) return null; const h = searchPeople(people, n, 1)[0]; return h && h.photo ? h : null; };
+      if (on) setPortraits({ a: pick(fields.nameA), b: pick(fields.nameB) });
+    }).catch(() => {});
+    return () => { on = false; };
+  }, [desk, fields.nameA, fields.nameB]);
   useEffect(() => {
     let on = true;
     (async () => {
@@ -140,28 +150,32 @@ function ThumbStudio({ pkg, desk, title, meta, short, strip, files, add, drop })
       for (const k of ["a", "b"]) {
         const f = files[`thumb-${k}`];
         if (f && f.blob) { try { out[k] = await createImageBitmap(f.blob); } catch (e) { /* unreadable */ } }
-        else if (fields[`photo${k.toUpperCase()}`]) { try { const im = new Image(); im.crossOrigin = "anonymous"; im.src = fields[`photo${k.toUpperCase()}`]; await im.decode(); out[k] = im; } catch (e) { /* unreachable */ } }
+        else if (portraits[k]) { try { const im = new Image(); im.crossOrigin = "anonymous"; im.src = portraits[k].photo; await im.decode(); out[k] = im; } catch (e) { /* unreachable */ } }
       }
       if (on) setImgs(out);
     })();
     return () => { on = false; };
-  }, [files["thumb-a"], files["thumb-b"], fields.photoA, fields.photoB]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [files["thumb-a"], files["thumb-b"], portraits]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let on = true;
-    shortFontsReady().then(() => { if (!on || !canvasRef.current) return; const c = canvasRef.current.getContext("2d"); drawThumb(c, desk, fields, imgs); if (miniRef.current) { const m = miniRef.current.getContext("2d"); m.clearRect(0, 0, 336, 189); m.drawImage(canvasRef.current, 0, 0, 336, 189); } });
+    shortFontsReady().then(() => {
+      if (!on || !canvasRef.current) return;
+      drawThumb(canvasRef.current.getContext("2d"), desk, fields, imgs);
+      if (miniRef.current) { const m = miniRef.current.getContext("2d"); m.clearRect(0, 0, 336, 189); m.drawImage(canvasRef.current, 0, 0, 336, 189); }
+    });
     return () => { on = false; };
   }, [desk, fields, imgs]);
   const download = () => {
     const c = canvasRef.current; if (!c) return;
+    setNote("");
     try {
       c.toBlob((b) => { if (!b) return; const url = URL.createObjectURL(b); const a = document.createElement("a"); a.href = url; a.download = `thumbnail-${String(title || "video").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 50)}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); }, "image/png");
-    } catch (e) { alertNote("This portrait can't be saved into a file. Add the photo yourself instead."); }
+    } catch (e) { setNote("The Congress ID portrait can't be saved into a file from here. Add the photos yourself and download again."); }
   };
-  const [note, alertNote] = useState("");
-  const input = (k, label, ph) => (
-    <label className="flex flex-col gap-1 min-w-0"><span style={{ color: COLORS.textMuted }} className="text-[11px] font-bold">{label}</span>
-      <input value={fields[k] == null ? "" : fields[k]} onChange={set(k)} placeholder={ph || ""} style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border, color: COLORS.textPrimary }} className="rounded-lg border px-2.5 py-1.5 text-sm" /></label>
-  );
+  const slots = desk === "hill"
+    ? [["thumb-a", portraits.a ? `Left: ${fields.nameA} (Congress ID portrait) · replace` : `Left: ${fields.nameA || "first person"}`], ["thumb-b", portraits.b ? `Right: ${fields.nameB} (Congress ID portrait) · replace` : `Right: ${fields.nameB || "second person"}`]]
+    : [["thumb-a", desk === "news" ? "The story's strongest photo" : "The photo"]];
+  const missing = desk === "hill" ? ["a", "b"].filter((k) => !imgs[k] && (k === "a" ? fields.nameA : fields.nameB)).length : imgs.a ? 0 : 1;
   return (
     <section className="flex flex-col gap-2" data-testid="vo-thumb">
       <p style={{ color: COLORS.textMuted }} className="text-[11px] font-bold tracking-[0.12em] uppercase">Thumbnail · {DESK_NAME[desk]}</p>
@@ -172,69 +186,24 @@ function ThumbStudio({ pkg, desk, title, meta, short, strip, files, add, drop })
             <canvas width={336} height={189} ref={miniRef} style={{ width: 168, borderRadius: 6 }} aria-hidden="true" />
             <span style={{ color: COLORS.textMuted }} className="text-xs">How it looks in the feed</span>
           </div>
-          <button type="button" onClick={download} style={{ backgroundColor: OR, color: "#0B0B0C" }} className="rounded-lg px-3 py-2 text-sm font-bold">Download thumbnail (PNG)</button>
-          {note && <p style={{ color: OR }} className="text-xs">{note}</p>}
         </div>
         <div className="flex flex-col gap-3 min-w-0 flex-1">
-          {desk === "hill" && <>
-            {input("quote", "Their words (exact, short)", "You misled Congress")}
-            <div className="grid grid-cols-2 gap-3">
-              <PersonPick label="First person" name={fields.nameA} onPick={(p) => setFields((f) => ({ ...f, nameA: p.name, photoA: p.photo }))} onName={set("nameA")} />
-              <PersonPick label="Second person" name={fields.nameB} onPick={(p) => setFields((f) => ({ ...f, nameB: p.name, photoB: p.photo }))} onName={set("nameB")} />
-            </div>
-            <PhotoRow files={files} add={add} drop={drop} slots={[["thumb-a", "Own photo, left"], ["thumb-b", "Own photo, right"]]} />
-          </>}
-          {desk === "news" && <>
-            <div className="grid grid-cols-2 gap-3">{input("tag", "Tag", "JUST IN")}{input("place", "Place", "PARIS")}</div>
-            {input("line1", "Headline, first line", "FRANCE SENDS")}
-            {input("line2", "Second line (on the orange block)", "70,000 POLICE")}
-            <PhotoRow files={files} add={add} drop={drop} slots={[["thumb-a", "The photo"]]} />
-          </>}
-          {desk === "explainer" && <>
-            <div className="grid grid-cols-3 gap-3">{input("n", "Number", "1")}{input("of", "Out of (for dots)", "50")}{input("figure", "Or a figure", "$4.2B")}</div>
-            {input("claim", "The claim (on the orange block)", "ONLY NEW JERSEY")}
-            <PhotoRow files={files} add={add} drop={drop} slots={[["thumb-a", "The photo"]]} />
-          </>}
-          <p style={{ color: COLORS.textMuted }} className="text-xs">Keep words short: the feed shows this at about 170 pixels wide. Nothing goes in the bottom-right corner, where YouTube shows the length.</p>
+          <p style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">{missing ? (desk === "hill" ? "Add the photos the template is waiting for." : "Add the photo, then download.") : "Ready to download."}</p>
+          <div className="flex flex-col gap-2">
+            {slots.map(([slot, label]) => (
+              <label key={slot} className="rounded-lg px-3 py-2 text-sm cursor-pointer border flex items-center gap-3" style={{ borderColor: files[slot] ? OR : COLORS.border, borderStyle: files[slot] ? "solid" : "dashed", color: COLORS.textPrimary }}>
+                {files[slot] && files[slot].thumb ? <img src={files[slot].thumb} alt="" style={{ height: 36, borderRadius: 4 }} /> : <span style={{ color: COLORS.textMuted }} className="text-xs">{/ · replace$/.test(label) ? "Replace" : "Add"}</span>}
+                <span className="min-w-0 flex-1">{files[slot] ? `${label.replace(/ \(Congress ID portrait\) · replace$/, "")} · your photo · change` : label.replace(/ · replace$/, "")}</span>
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => { add(slot, e.target.files && e.target.files[0], { accept: ["photo"] }); e.target.value = ""; }} />
+                {files[slot] && <button type="button" onClick={(e) => { e.preventDefault(); drop(slot); }} className="text-xs underline" style={{ color: COLORS.textMuted }}>remove</button>}
+              </label>
+            ))}
+          </div>
+          <button type="button" onClick={download} style={{ backgroundColor: OR, color: "#0B0B0C" }} className="rounded-lg px-3 py-2 text-sm font-bold self-start">Download thumbnail (PNG)</button>
+          {note && <p style={{ color: OR }} className="text-xs">{note}</p>}
+          {!(meta && meta.thumb) && <p style={{ color: COLORS.textMuted }} className="text-xs">This package was made before thumbnails were written with the video, so its words come from the headline and script. Generate again for words written for the thumbnail.</p>}
         </div>
       </div>
     </section>
-  );
-}
-
-function PhotoRow({ files, add, drop, slots }) {
-  return (
-    <div className="flex gap-2 flex-wrap">
-      {slots.map(([slot, label]) => (
-        <label key={slot} className="rounded-lg px-2.5 py-1.5 text-xs cursor-pointer border flex items-center gap-2" style={{ borderColor: COLORS.border, color: files[slot] ? OR : COLORS.textMuted }}>
-          {files[slot] && files[slot].thumb && <img src={files[slot].thumb} alt="" style={{ height: 22 }} />}
-          {files[slot] ? `${label} · change` : `Add ${label.charAt(0).toLowerCase()}${label.slice(1)}`}
-          <input type="file" accept="image/*" className="hidden" onChange={(e) => { add(slot, e.target.files && e.target.files[0], { accept: ["photo"] }); e.target.value = ""; }} />
-          {files[slot] && <button type="button" onClick={(e) => { e.preventDefault(); drop(slot); }} className="underline">remove</button>}
-        </label>
-      ))}
-    </div>
-  );
-}
-
-// A name, with Congress ID's people as suggestions (their official portrait comes with them)
-function PersonPick({ label, name, onPick, onName }) {
-  const [people, setPeople] = useState(null), [open, setOpen] = useState(false);
-  const hits = useMemo(() => (people && name && open ? searchPeople(people, name, 6) : []), [people, name, open]);
-  return (
-    <div className="flex flex-col gap-1 relative min-w-0">
-      <span style={{ color: COLORS.textMuted }} className="text-[11px] font-bold">{label}</span>
-      <input value={name || ""} onChange={(e) => { onName(e); setOpen(true); }} onFocus={() => { setOpen(true); if (!people) loadPeople().then(setPeople).catch(() => setPeople([])); }} onBlur={() => setTimeout(() => setOpen(false), 200)}
-        placeholder="Name (Congress ID suggests)" style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border, color: COLORS.textPrimary }} className="rounded-lg border px-2.5 py-1.5 text-sm" />
-      {hits.length > 0 && (
-        <div style={{ backgroundColor: COLORS.card || COLORS.bg, borderColor: COLORS.border }} className="absolute top-full left-0 right-0 z-10 rounded-lg border mt-1 overflow-hidden">
-          {hits.map((p) => (
-            <button key={p.id} type="button" onMouseDown={() => { onPick(p); setOpen(false); }} className="w-full text-left px-2.5 py-1.5 text-xs flex items-center gap-2" style={{ color: COLORS.textPrimary }}>
-              {p.photo && <img src={p.photo} alt="" style={{ width: 22, height: 26, objectFit: "cover", borderRadius: 3 }} />}{p.name}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
   );
 }
