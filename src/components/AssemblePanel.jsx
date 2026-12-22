@@ -86,7 +86,7 @@ export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look =
 }
 
 // Above the timeline: how much is filled, the source video and the music.
-export function FilesBar({ assets, plan, items, checks = [], onJump = null }) {
+export function FilesBar({ assets, plan, items, checks = [], onJump = null, finish = null }) {
   const { files, update, err } = assets;
   const shots = plan.shots || [];
   const needsSource = items.some((it) => it.type === "clip" || it.type === "open");
@@ -113,6 +113,23 @@ export function FilesBar({ assets, plan, items, checks = [], onJump = null }) {
               {!c.ok && c.jump && onJump && <button type="button" onClick={() => onJump(c.jump)} className="underline shrink-0" style={{ color: OR }}>Show me</button>}
             </div>
           ))}
+        </div>
+      )}
+      {finish && (
+        <div className="flex flex-col gap-1.5" data-testid="vo-make-video">
+          {finish.busy ? (
+            <>
+              <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: "rgba(255,255,255,0.08)" }}><div style={{ width: `${Math.round((finish.busy.progress || 0) * 100)}%`, backgroundColor: OR, height: "100%" }} /></div>
+              <div className="flex items-center justify-between gap-3"><span style={{ color: COLORS.textMuted }} className="text-xs">{finish.busy.stage} {Math.round((finish.busy.progress || 0) * 100)}% · keep this tab open</span>
+                <button type="button" onClick={finish.cancel} className="text-xs underline" style={{ color: COLORS.textMuted }}>Cancel</button></div>
+            </>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" onClick={finish.make} style={{ backgroundColor: OR, color: "#0B0B0C" }} className="rounded-lg px-4 py-2 text-sm font-bold">Make the finished video (MP4)</button>
+              <span style={{ color: COLORS.textMuted }} className="text-xs">Everything on the timeline with your files, voice-over, clips and music, in one 1920×1080 file. Takes a few minutes; Chrome or Edge on a computer.</span>
+            </div>
+          )}
+          {finish.note && <p style={{ color: /^Downloaded\.$/.test(finish.note) ? "#4FD1A5" : OR }} className="text-xs font-semibold">{finish.note}</p>}
         </div>
       )}
       <div className="grid gap-2 md:grid-cols-2">

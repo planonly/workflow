@@ -1,0 +1,122 @@
+// The finished video, made in the browser: every layer of the timeline drawn frame by frame and the sound
+// mixed, into one 1920x1080 MP4. Bottom to top: the plate; the source video under clips and the editor's
+// V2 photos and clips; the animations (their green keyed over the footage); vertical-footage layouts; the
+// headline strip; the source credit of the footage on screen. Sound: the voice-over, the source clips'
+// own sound, and the music ducked under both.
+import { makeUnder, keyGreen } from "./footage";
+
+const W = 1920, H = 1080;
+const isKeyed = (g, code) => !!g.overlay || !!g.half || !!g.stripClock || ["pillar", "verticalStrip", "quoteCard", "strip", "lowerThird", "twoGuests", "locator", "source", "sourcePlace"].includes(g.pkg) || /window\(|00B140|chroma/i.test(code || "");
+const cardDur = (g) => (g.stripClock ? Math.max(1, Math.round((g.seconds || 8) * 30) / 30) : Math.max(4, Math.min(20, Math.round(g.seconds || 8))));
+
+function plate(ctx, T) {
+  ctx.fillStyle = "#0E0E10"; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "rgba(255,255,255,0.03)"; ctx.lineWidth = 2;
+  const d = Math.floor(T * 15) % 96;
+  for (let x = -d; x < W; x += 96) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); ctx.stroke(); }
+  for (let y = 0; y < H; y += 96) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); ctx.stroke(); }
+}
+function credit(ctx, text) {
+  const t = `SOURCE: ${String(text).toUpperCase()}`.slice(0, 60);
+  ctx.save(); ctx.font = '700 26px "JetBrains Mono", monospace';
+  const w = ctx.measureText(t).width;
+  ctx.fillStyle = "rgba(11,11,12,0.78)"; ctx.fillRect(W - w - 104, 56, w + 48, 48);
+  ctx.fillStyle = "#FF5A26"; ctx.fillRect(W - w - 104, 56, 6, 48);
+  ctx.fillStyle = "#F5F3EE"; ctx.fillText(t, W - w - 76, 89);
+  ctx.restore();
+}
+
+// The sound: 48 kHz stereo, the length of the video.
+async function mixSound({ plan, items, files, voiceBlob, seconds, signal }) {
+  const len = Math.ceil((seconds + 0.2) * 48000);
+  const ctx = new OfflineAudioContext(2, len, 48000);
+  const dec = async (blob) => { if (!blob) return null; try { return await ctx.decodeAudioData(await blob.arrayBuffer()); } catch (e) { return null; } };
+  const speech = []; // when someone is talking: the music ducks
+  for (const it of items) {
+    if (signal && signal.aborted) throw Object.assign(new Error("Stopped"), { cancelled: true });
+    if (it.type !== "vo") continue;
+    const buf = await dec(await voiceBlob(it));
+    if (!buf) continue;
+    const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination); s.start(it.at);
+    speech.push([it.at, it.at + Math.min(buf.duration, it.seconds)]);
+  }
+  const clips = items.filter((it) => (it.type === "clip" || it.type === "open") && it.sourceIn != null);
+  if (clips.length && files.source && files.source.blob) {
+    const src = await dec(files.source.blob);
+    if (src) clips.forEach((it) => {
+      const s = ctx.createBufferSource(); s.buffer = src; s.connect(ctx.destination);
+      s.start(it.at, Math.max(0, it.sourceIn), Math.max(0.1, it.seconds));
+      speech.push([it.at, it.at + it.seconds]);
+    });
+  }
+  if (files.music && files.music.blob) {
+    const mus = await dec(files.music.blob);
+    if (mus) {
+      const base = 0.5 * ((files.music.level == null ? 50 : files.music.level) / 100), low = base * 0.22;
+      const s = ctx.createBufferSource(); s.buffer = mus; s.loop = true;
+      const g = ctx.createGain(); s.connect(g); g.connect(ctx.destination);
+      const gp = g.gain;
+      gp.setValueAtTime(0, 0); gp.linearRampToValueAtTime(base, 1.0);
+      // down under every stretch of speech, up again in the gaps
+      speech.sort((a, b) => a[0] - b[0]).reduce((m, r) => { const l = m[m.length - 1]; if (l && r[0] <= l[1] + 0.8) l[1] = Math.max(l[1], r[1]); else m.push([...r]); return m; }, [])
+        .forEach(([a, b]) => { gp.setValueAtTime(gp.value, Math.max(1.0, a - 0.35)); gp.linearRampToValueAtTime(low, Math.max(1.05, a)); gp.setValueAtTime(low, b); gp.linearRampToValueAtTime(base, b + 0.5); });
+      gp.setValueAtTime(low, Math.max(0, seconds - 2)); gp.linearRampToValueAtTime(0, seconds);
+      s.start(0);
+    }
+  }
+  return ctx.startRendering();
+}
+
+export async function renderFinished({ plan, items, files, graphics, codeFor, dataFor, voiceBlob, verticals = [], onProgress, onStage, signal }) {
+  const [{ encodeVideo }, { createRunner }] = await Promise.all([import("./motion"), import("./bespoke/sandbox")]);
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  const seconds = Math.max(1, plan.total);
+  onStage && onStage("Mixing the sound…");
+  const sound = await mixSound({ plan, items, files, voiceBlob, seconds, signal });
+  const under = makeUnder({ plan, items, files });
+  // every layer that draws on top: animations, vertical layouts, then the strip (last, on top)
+  const layers = [
+    ...graphics.filter((g) => !g.stripClock).map((g) => ({ g, z: 1 })),
+    ...verticals.map((g) => ({ g, z: 2 })),
+    ...graphics.filter((g) => g.stripClock).map((g) => ({ g, z: 3 })),
+  ].map((l) => ({ ...l, code: codeFor(l.g), dur: cardDur(l.g), from: l.g.at, to: l.g.at + Math.max(cardDur(l.g), l.g.seconds || 0) }))
+    .filter((l) => l.code && l.g.at != null).sort((a, b) => a.z - b.z || a.from - b.from);
+  const runners = new Map(); // layer index -> runner, started on first use, stopped once past
+  const tmp = Object.assign(document.createElement("canvas"), { width: W, height: H });
+  const tx = tmp.getContext("2d", { willReadFrequently: true });
+  let bad = 0;
+  onStage && onStage("Making the video…");
+  try {
+    const made = await encodeVideo(seconds, async (ctx, T) => {
+      // footage, or the plate where there's none
+      plate(ctx, T);
+      const footage = await under.draw(ctx, T, W, H);
+      let covered = false;
+      for (let i = 0; i < layers.length; i += 1) {
+        const l = layers[i];
+        if (T < l.from || T >= l.to) { if (T >= l.to && runners.has(i)) { runners.get(i).then((r) => r && r.dispose()); runners.delete(i); } continue; }
+        if (!runners.has(i)) runners.set(i, dataFor(l.g).then((d) => createRunner(l.code, d, { timeout: 15000 })).catch(() => null));
+        const r = await runners.get(i);
+        if (!r) { bad += 1; continue; }
+        let b;
+        try { b = await r.frame(Math.min(T - l.from, l.dur + 1.9), l.dur); } catch (e) { if (/took too long|Stopped/.test((e && e.message) || "")) throw e; bad += 1; continue; }
+        if (isKeyed(l.g, l.code)) {
+          tx.clearRect(0, 0, W, H); tx.drawImage(b, 0, 0, W, H);
+          tx.putImageData(keyGreen(tx.getImageData(0, 0, W, H)), 0, 0);
+          ctx.drawImage(tmp, 0, 0);
+        } else { ctx.drawImage(b, 0, 0, W, H); if (l.z === 1) covered = true; }
+        b.close();
+      }
+      // the credit for the footage on screen
+      if (footage && !covered) {
+        const s = plan.shots.filter((x) => T >= x.at && T < x.at + x.seconds).pop();
+        const f = s && files[s.id];
+        if (f && f.source) credit(ctx, f.source);
+      }
+    }, { width: W, height: H, audio: sound, onProgress, signal });
+    return made ? { ...made, bad } : null;
+  } finally {
+    for (const p of runners.values()) p.then((r) => r && r.dispose());
+    under.dispose();
+  }
+}

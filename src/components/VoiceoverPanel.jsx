@@ -6,6 +6,7 @@ import MotionCard, { GFX, gfxName } from "./MotionCard";
 import ShortStudio from "./ShortStudio";
 import { useAssets, FileSlot, FilesBar, ThumbSection, LookNote } from "./AssemblePanel";
 import { makeUnder } from "../lib/footage";
+import { mapData } from "./CustomCard";
 import { deskOf } from "../lib/thumbTemplates";
 import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
@@ -176,6 +177,38 @@ export default function VoiceoverPanel({ onUsePackage = null, result, transcript
   const under = useMemo(() => makeUnder({ plan, items, files: assets.files }), [plan, assets.files]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => under.dispose(), [under]);
   planRef.current = plan; underRef.current = under;
+  // the finished video: made here from the timeline, the files and the voice-over
+  const [finishing, setFinishing] = useState(null); // { stage, progress } while making
+  const [finishNote, setFinishNote] = useState("");
+  const finishAbort = useRef(null);
+  const voiceBlob = async (it) => {
+    if (!it.audio || it.stale) return null;
+    const local = localAudio[it.id];
+    if (local && local.blob) return local.blob;
+    try { const r = await fetch(it.audio.url); return r.ok ? await r.blob() : null; } catch (e) { return null; }
+  };
+  const makeFinished = async () => {
+    if (finishing) return;
+    const left = finishChecks.filter((c) => !c.ok);
+    if (left.length && !window.confirm(`Still missing: ${left.map((c) => c.label).join("; ")}.\n\nMake the video anyway? Empty shots show the plate, blocks without audio are silent.`)) return;
+    setFinishNote(""); setFinishing({ stage: "Starting…", progress: 0 });
+    const ac = new AbortController(); finishAbort.current = ac;
+    try {
+      const { renderFinished } = await import("../lib/finishVideo");
+      const verticals = plan.shots.filter((x) => verticalFor(x.id) && assets.files[x.id]).map((x) => ({ ...verticalGraphic(x, verticalFor(x.id), story), at: x.at, seconds: x.seconds }));
+      const made = await renderFinished({
+        plan, items, files: assets.files, graphics: [...plan.graphics, ...(plan.strips || [])], verticals,
+        codeFor: (g) => ((designFor(g.id) || {}).code) || g.code || "", dataFor: (g) => mapData(g), voiceBlob,
+        onStage: (st) => setFinishing((f) => ({ ...(f || {}), stage: st })), onProgress: (p) => setFinishing((f) => ({ ...(f || {}), progress: p })), signal: ac.signal,
+      });
+      if (!made) throw new Error("This browser can't make MP4 files. Use Chrome or Edge on a computer.");
+      const url = URL.createObjectURL(made.blob);
+      const a = document.createElement("a"); a.href = url; a.download = `${String(title || "video").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60)}.mp4`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 8000);
+      setFinishNote(made.bad ? `Downloaded. ${made.bad} animation frame${made.bad > 1 ? "s" : ""} failed to draw and were left out; redesign that animation and make it again.` : "Downloaded.");
+    } catch (e) { if (!e.cancelled) setFinishNote((e && e.message) || "Couldn't make the video."); }
+    setFinishing(null);
+  };
   // what's left before the video can be finished, in the order an editor works through it
   const finishChecks = (() => {
     const f = assets.files, out = [];
@@ -536,7 +569,7 @@ export default function VoiceoverPanel({ onUsePackage = null, result, transcript
         ))}
         <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, border: `1px dashed ${TONE.vo.solid}` }} />Voice-over with no audio yet (length estimated)</span>
       </div>
-      <FilesBar assets={assets} plan={plan} items={items} checks={finishChecks} onJump={(id) => { setSelected(id); setTimeout(() => { const el = document.querySelector('[data-testid="tl-selected-shot"], [data-testid="tl-selected-gfx"], [data-testid="tl-selected"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 50); }} />
+      <FilesBar assets={assets} plan={plan} items={items} finish={{ busy: finishing, note: finishNote, make: makeFinished, cancel: () => finishAbort.current && finishAbort.current.abort() }} checks={finishChecks} onJump={(id) => { setSelected(id); setTimeout(() => { const el = document.querySelector('[data-testid="tl-selected-shot"], [data-testid="tl-selected-gfx"], [data-testid="tl-selected"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 50); }} />
       <Tracks plan={plan} files={assets.files} selectedId={selGfx ? selGfx.id : selShot ? selShot.id : sel && sel.id} onSelect={setSelected} />
       {selGfx && (
         <div style={{ ...box, borderColor: GFX.solid }} className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-3" data-testid="tl-selected-gfx">

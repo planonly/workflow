@@ -11,7 +11,7 @@ const fileName = (g) => `${g.stripClock ? "v5" : "custom"}-${(g.title || "animat
 
 // the real map a custom animation is built on (looked up once, then cached)
 // and when each narrated word lands (from the voice audio once it exists)
-const mapData = (g) => withPlace(g, baseData(g));
+export const mapData = (g) => withPlace(g, baseData(g));
 // where the graphic sits: a headline-strip clip carries the segment's clock; graphics on a News Desk package
 // play under that strip, so they leave the bottom band to it
 const withPlace = (g, p) => p.then((d) => ({ ...d, ...(g && g.stripClock ? { strip: g.stripClock } : {}), ...(g && g.under ? { __under: true } : {}) }));
