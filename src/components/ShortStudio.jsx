@@ -46,6 +46,7 @@ export default function ShortStudio({ short, longTitle, voice, ready }) {
       const { blob, timing } = await speakTimed({ key: voice.key, voiceId: voice.voiceId, modelId: voice.modelId, text, opts: voice.opts });
       const secs = (await audioSeconds(blob)) || seconds;
       if (audio && audio.url) URL.revokeObjectURL(audio.url);
+      setPlaying(false);
       setAudio({ blob, url: URL.createObjectURL(blob), timing, seconds: secs });
     } catch (e) { if (!e.cancelled) setErr((e && e.message) || "Couldn't make the voice-over."); }
     setBusy("");
@@ -94,17 +95,26 @@ export default function ShortStudio({ short, longTitle, voice, ready }) {
       {short.title && <p style={{ color: COLORS.textPrimary }} className="text-sm font-bold">{short.title}</p>}
       <div className="flex flex-col sm:flex-row gap-4">
         <div className="flex flex-col gap-2 shrink-0" style={{ width: 216 }}>
-          <canvas ref={canvasRef} width={432} height={768} style={{ width: 216, height: 384, borderRadius: 10, background: "#0E0E10" }} role="img" aria-label="Preview of the vertical Short" />
+          <canvas ref={canvasRef} width={432} height={768} onClick={play} title={audio ? "Play with the voice" : ""} style={{ width: 216, height: 384, borderRadius: 10, background: "#0E0E10", cursor: audio ? "pointer" : "default" }} role="img" aria-label="Preview of the vertical Short" />
           {audio && <audio ref={audioRef} src={audio.url} onEnded={() => setPlaying(false)} />}
           <div className="flex gap-2 flex-wrap">
             <button type="button" onClick={makeVoice} disabled={!ready || !!busy} className={btn} style={{ borderColor: OR, color: OR, opacity: !ready ? 0.5 : 1 }}>{busy ? "Making…" : audio ? "Voice again" : "Make the voice-over"}</button>
             {audio && <button type="button" onClick={play} className={btn} style={{ borderColor: COLORS.border, color: COLORS.textPrimary }}>{playing ? "Stop" : "Play"}</button>}
           </div>
-          <button type="button" onClick={download} disabled={!audio || progress != null} className={btn} style={{ backgroundColor: audio ? OR : "transparent", borderColor: OR, color: audio ? "#0B0B0C" : COLORS.textMuted }}>
-            {progress != null ? `Making the video… ${Math.round(progress * 100)}%` : "Download MP4 (with voice)"}
-          </button>
+          {progress != null ? (
+            <div className="flex flex-col gap-1.5">
+              <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: "rgba(255,255,255,0.08)" }}><div style={{ width: `${Math.round(progress * 100)}%`, backgroundColor: OR, height: "100%" }} /></div>
+              <div className="flex items-center justify-between"><span style={{ color: COLORS.textMuted }} className="text-xs">Making the video… {Math.round(progress * 100)}%</span>
+                <button type="button" onClick={() => abortRef.current && abortRef.current.abort()} className="text-xs underline" style={{ color: COLORS.textMuted }}>Cancel</button></div>
+            </div>
+          ) : (
+            <button type="button" onClick={download} disabled={!audio} className={btn} style={{ backgroundColor: audio ? OR : "transparent", borderColor: audio ? OR : COLORS.border, color: audio ? "#0B0B0C" : COLORS.textMuted, cursor: audio ? "pointer" : "not-allowed" }}>
+              Download MP4 (with voice)
+            </button>
+          )}
           {!ready && <p style={{ color: COLORS.textMuted }} className="text-xs">An admin needs to set the voice in Profile → Voice-over audio.</p>}
-          {!audio && ready && <p style={{ color: COLORS.textMuted }} className="text-xs">Make the voice-over first; the video is timed to it.</p>}
+          {!audio && ready && <p style={{ color: COLORS.textMuted }} className="text-xs">Make the voice-over first: the video is timed to it.</p>}
+          {audio && progress == null && <p style={{ color: COLORS.textMuted }} className="text-xs">Click the preview to hear it with the voice. The voice and photos aren't saved: if the page reloads, make the voice-over again.</p>}
           {err && <p style={{ color: OR }} className="text-xs font-semibold">{err}</p>}
         </div>
         <div className="flex flex-col gap-3 min-w-0 flex-1">
