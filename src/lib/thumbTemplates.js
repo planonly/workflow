@@ -75,7 +75,7 @@ function words2(c, l1, l2, x, y, size, maxW, align) {
 }
 const halves = (t) => { const w = up(t).split(/\s+/).filter(Boolean); if (w.length <= 2) return ["", w.join(" ")]; const m = Math.ceil(w.length / 2); return [w.slice(0, m).join(" "), w.slice(m).join(" ")]; };
 
-function hill(c, f, imgs) {
+function faceoff(c, f, imgs, tag) {
   c.fillStyle = PL; c.fillRect(0, 0, TW, TH);
   // one picture cut on a slant: the two faces meet along a leaning column rule
   const T = 700, B = 580, slant = (y) => T + (B - T) * (y / TH);
@@ -90,10 +90,10 @@ function hill(c, f, imgs) {
   shadeUp(c, 380);
   const q = up(f.quote).replace(/^["“]|["”]$/g, ""), [a, b] = halves(q);
   words2(c, a ? `“${a}` : "", a ? `${b}”` : `“${b}”`, 640, a ? 548 : 610, 100, 900, "c");
-  brand(c, "HILL DESK");
+  brand(c, tag);
 }
 
-function news(c, f, imgs) {
+function photoLead(c, f, imgs, tag) {
   c.fillStyle = PL; c.fillRect(0, 0, TW, TH);
   photo(c, imgs.a, 0, 0, TW, TH, 0.3, "The story's strongest photo"); dotsEdge(c, imgs.a, 0, 0, 640, TH, 0.3, true);
   shadeUp(c, 300);
@@ -101,10 +101,10 @@ function news(c, f, imgs) {
   // the place, the way the locator marks it: mono caps with a signal rule
   if (f.place) { const py = l1 ? 445 : 551; c.fillStyle = OR; c.fillRect(56, py - 27, 6, 34); c.fillStyle = PA; c.font = `700 26px ${MONO}`; c.fillText(up(f.place), 76, py); }
   words2(c, l1, l2, 56, 548, 100, 1060);
-  brand(c, /BREAKING/i.test(f.tag || "") ? "BREAKING" : "NEWS DESK");
+  brand(c, /BREAKING/i.test(f.tag || "") ? "BREAKING" : tag);
 }
 
-function explainer(c, f, imgs) {
+function number(c, f, imgs, tag) {
   plate(c);
   c.save(); bitePath(c, 28, 110, 500, 566, 64); c.clip(); photo(c, imgs.a, 28, 110, 500, 566, 0.2, "Photo"); dotsEdge(c, imgs.a, 28, 110, 500, 566, 0.2, true); c.restore();
   c.fillStyle = "rgba(245,243,238,0.25)"; c.fillRect(560, 130, 2, 520);
@@ -130,13 +130,93 @@ function explainer(c, f, imgs) {
     let cs = 56; c.font = `800 ${cs}px ${FONT}`; while (cs > 32 && c.measureText(claim).width > 600) { cs -= 4; c.font = `800 ${cs}px ${FONT}`; }
     const cy = of ? 640 : top + 140, cw = c.measureText(claim).width; c.fillStyle = OR; biteFill(c, 600, cy - cs * 0.9, cw + 36, cs * 1.1, 16); c.fillStyle = INK; c.fillText(claim, 618, cy);
   }
-  brand(c, "EXPLAINER DESK");
+  brand(c, tag);
 }
 
-export function drawThumb(c, desk, fields, imgs) {
-  c.save();
-  if (desk === "hill") hill(c, fields, imgs); else if (desk === "news") news(c, fields, imgs); else explainer(c, fields, imgs);
+// One person and their words: the face large on the right, the words on the plate at the left.
+function quoteLead(c, f, imgs, tag) {
+  plate(c);
+  c.save(); c.beginPath(); c.rect(470, 0, TW - 470, TH); c.clip();
+  photo(c, imgs.a, 470, 0, TW - 470, TH, 0.15, "Photo of the person"); dotsEdge(c, imgs.a, 470, 0, TW - 470, TH, 0.15, true); c.restore();
+  c.fillStyle = INK; c.fillRect(462, 0, 12, 460); c.fillStyle = OR; c.fillRect(465, 0, 6, 460);
+  shadeUp(c, 420);
+  const q = up(f.quote).replace(/^["“]|["”]$/g, ""), [a, b] = halves(q);
+  words2(c, a ? `“${a}` : "", a ? `${b}”` : `“${b}”`, 56, a ? 548 : 610, 100, 860);
+  brand(c, tag);
+}
+
+// The paper trail: the scene behind, the key line of a document or report on a clipping, marked in signal.
+function documentLead(c, f, imgs, tag) {
+  plate(c);
+  if (imgs.a) { cover(c, imgs.a, 0, 0, TW, TH, 0.3); c.fillStyle = "rgba(14,14,16,0.55)"; c.fillRect(0, 0, TW, TH); dotsEdge(c, imgs.a, 0, 0, 520, TH, 0.3, true); }
+  else empty(c, 0, 0, TW, TH, "Photo of the document or the scene");
+  const ex = up(f.excerpt || f.claim || "").replace(/^["“]|["”]$/g, ""), [a, b] = halves(ex);
+  let size = 92; c.font = `800 ${size}px ${FONT}`;
+  while (size > 48 && Math.max(c.measureText(a).width, c.measureText(b).width) > 840) { size -= 4; c.font = `800 ${size}px ${FONT}`; }
+  // the clipping is as tall as its words
+  const cardH = 120 + size * (a ? 2.1 : 1.1);
+  c.save(); c.translate(640, 330); c.rotate(-0.025);
+  c.fillStyle = PA; c.fillRect(-470, -cardH / 2, 940, cardH);
+  c.fillStyle = INK; c.font = `700 24px ${MONO}`; c.fillText(up(f.outlet || "THE RECORD"), -430, -cardH / 2 + 46);
+  c.fillStyle = "rgba(11,11,12,0.25)"; c.fillRect(-430, -cardH / 2 + 64, 860, 2);
+  c.font = `800 ${size}px ${FONT}`;
+  const y1 = -cardH / 2 + 64 + size * 1.05, wb = c.measureText(b).width;
+  if (a) { c.fillStyle = INK; c.fillText(a, -430, y1); }
+  c.fillStyle = "rgba(255,90,38,0.85)"; c.fillRect(-440, (a ? y1 + size * 1.06 : y1) - size * 0.78, wb + 20, size * 0.92);
+  c.fillStyle = INK; c.fillText(b, -430, a ? y1 + size * 1.06 : y1);
   c.restore();
+  brand(c, tag);
+}
+
+// A layout the AI composes from the house parts when no template fits. Every part is drawn by the app in
+// the house style, the brand row and base bar always go on top, and nothing may sit in the corner YouTube
+// covers with the video's length or under the logo row.
+function custom(c, f, imgs, tag) {
+  plate(c);
+  const els = Array.isArray(f.elements) ? f.elements.slice(0, 12) : [];
+  const box = (e) => {
+    let x = Math.max(0, Math.min(TW, +e.x || 0)), y = Math.max(0, Math.min(TH, +e.y || 0));
+    let w = Math.max(40, Math.min(TW - x, +e.w || 400)), h = Math.max(40, Math.min(TH - y, +e.h || 300));
+    return [x, y, w, h];
+  };
+  els.filter((e) => e && e.type === "photo").forEach((e) => {
+    const [x, y, w, h] = box(e), img = imgs[e.slot || "a"];
+    c.save(); if (e.bite) bitePath(c, x, y, w, h, 64); else { c.beginPath(); c.rect(x, y, w, h); } c.clip();
+    photo(c, img, x, y, w, h, 0.15, e.label || "Photo");
+    if (e.dots === "left" || e.dots === "right") dotsEdge(c, img, x, y, w, h, 0.15, e.dots === "left");
+    c.restore();
+  });
+  if (f.shade !== "none") shadeUp(c, 360);
+  els.forEach((e) => {
+    if (!e) return;
+    if (e.type === "rule") { c.fillStyle = INK; c.fillRect((+e.x || 0) - 4, +e.y || 0, 12, +e.h || 300); c.fillStyle = OR; c.fillRect(+e.x || 0, +e.y || 0, 4, +e.h || 300); }
+    if (e.type === "place") { const x = +e.x || 56, y = +e.y || 445; c.fillStyle = OR; c.fillRect(x, y - 27, 6, 34); c.fillStyle = PA; c.font = `700 26px ${MONO}`; c.fillText(up(e.text), x + 20, y); }
+    if (e.type === "number") { const size = Math.max(60, Math.min(200, +e.size || 160)); c.font = `800 ${size}px ${FONT}`; c.fillStyle = OR; c.fillText(up(e.text), (+e.x || 600) + 6, (+e.y || 300) + 6); c.fillStyle = PA; c.fillText(up(e.text), +e.x || 600, +e.y || 300); }
+    if (e.type === "dots") { const N = Math.max(1, Math.min(60, Math.round(+e.of || 10))), lit = Math.max(0, Math.min(N, Math.round(+e.n || 1))), cols = Math.min(10, N);
+      for (let k = 0; k < N; k++) { const on = lit === 1 ? k === Math.floor(N * 0.62) : k < lit; c.fillStyle = on ? OR : "rgba(245,243,238,0.2)"; c.beginPath(); c.arc((+e.x || 620) + (k % cols) * 52, (+e.y || 360) + Math.floor(k / cols) * 44, on ? 20 : 14, 0, Math.PI * 2); c.fill(); } }
+    if (e.type === "words") { const ls = (Array.isArray(e.lines) ? e.lines : [e.text]).map(up).filter(Boolean).slice(0, 2); const two = ls.length > 1;
+      const x = Math.min(+e.x || 56, 1000), y = Math.min(+e.y || 548, two ? 560 : 640);
+      words2(c, two ? ls[0] : "", two ? ls[1] : ls[0] || "", e.align === "c" ? 640 : x, y, Math.max(56, Math.min(110, +e.size || 100)), e.align === "c" ? 900 : Math.min(1060, 1100 - x), e.align === "c" ? "c" : ""); }
+  });
+  brand(c, tag);
+}
+
+export const LAYOUTS = { faceoff: faceoff, photo: photoLead, number: number, quote: quoteLead, document: documentLead, custom: custom };
+export const LAYOUT_NAME = { faceoff: "Face-off", photo: "Photo and headline", number: "Big number", quote: "Their words", document: "The paper trail", custom: "Custom" };
+const DESK_LAYOUT = { hill: "faceoff", news: "photo", explainer: "number" };
+const DESK_TAG = { hill: "HILL DESK", news: "NEWS DESK", explainer: "EXPLAINER DESK" };
+// What each layout needs from the editor: its photo slots
+export function photoSlots(layout, fields = {}) {
+  if (layout === "faceoff") return ["a", "b"];
+  if (layout === "custom") return [...new Set((fields.elements || []).filter((e) => e && e.type === "photo").map((e) => e.slot || "a"))].slice(0, 3);
+  return ["a"];
+}
+
+// layout: one of LAYOUTS (or a desk name, for packages made before layouts); desk: whose tag goes on it
+export function drawThumb(c, layout, fields, imgs, desk) {
+  const L = LAYOUTS[layout] ? layout : DESK_LAYOUT[layout] || "photo";
+  const tag = DESK_TAG[desk] || DESK_TAG[layout] || "THE FOUNDING PRESS";
+  c.save(); LAYOUTS[L](c, fields || {}, imgs || {}, tag); c.restore();
 }
 
 // Starting words for each desk, from what the package already has.

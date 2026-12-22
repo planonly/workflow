@@ -1813,13 +1813,45 @@ const withThumb = (text, task) => (task && task.sourceThumbnail
   : text);
 
 
-// The words for the desk's thumbnail template (thumbTemplates.js): the app draws it, the editor adds the photo.
-const THUMB_ASK = {
-  clipAnalysis: `ALSO add to the video "thumb": { "quote": "the sharpest exact words someone says in the clips, at most 5 words", "nameA": "the person who said it, full name as the record has it", "nameB": "the person they were clashing with, full name, or empty" } (the Hill Desk thumbnail: two faces, their words).`,
-  segment: `ALSO add to the video "thumb": { "tag": "JUST IN, BREAKING (only if it broke within hours) or a 1-2 word desk tag", "place": "the city, state or country, short, or empty", "line1": "the news, first half, at most 3 words, capitals", "line2": "the key fact (usually the number), at most 3 words, capitals: it goes on the orange block" } (the News Desk thumbnail: the photo, the news, the place).`,
-  article: `ALSO add to the video "thumb": { "n": "a count from the script, or empty", "of": "out of how many, when the point is a part of a whole (1 of 50 states), or empty", "figure": "or one figure as said ($4.2 billion, 83%), when there is no part of a whole", "claim": "the point, at most 3 words, capitals: it goes on the orange block" } (the Explainer Desk thumbnail: one number drawn beside a photo). Never invent a number: with none in the script, leave n, of and figure empty and make the claim carry it.`,
-};
-THUMB_ASK.explainer = THUMB_ASK.article;
+// PACKAGING, in the order a viewer meets it: the thumbnail (seen first), the title (read second), then the
+// first seconds of the video (which must confirm the click). The app draws the thumbnail from house layouts.
+const DESK_LAYOUT_HINT = { clipAnalysis: "faceoff", segment: "photo", article: "number", explainer: "number" };
+const PACKAGING_ASK = (fmt) => `PACKAGING, IN THE ORDER THE VIEWER MEETS IT. Add to the video "packaging": { "thumb": {...}, "confirm": "..." }.
+1. THE THUMBNAIL is seen first, at about 170 pixels wide on a phone, in a feed full of other videos. One idea only: a face (or two in conflict) or one striking picture, plus at most four words of text that add what the picture can't say. It must make a promise this video really keeps. Choose the layout the app draws it with:
+  - "faceoff": two people in conflict, their words. { "layout": "faceoff", "quote": "their sharpest exact words, at most 5", "nameA": "who said it (full name as the record has it)", "nameB": "who they clash with" }
+  - "quote": one person and what they said. { "layout": "quote", "quote": "exact words, at most 5", "nameA": "who said it" }
+  - "photo": one strong news picture with the news. { "layout": "photo", "place": "city or country, short", "line1": "at most 3 words", "line2": "the key fact, at most 3 words (on the orange block)", "tag": "BREAKING only if it broke within hours, else empty" }
+  - "number": the point is a number. { "layout": "number", "n": "a count", "of": "out of how many, for a part of a whole (1 of 50), or empty", "figure": "or one figure as said ($4.2B, 83%)", "claim": "at most 3 words (on the orange block)" }
+  - "document": the story is in a document, ruling, report or post. { "layout": "document", "outlet": "whose document (court, agency, outlet)", "excerpt": "its key words, exact, at most 6" }
+  - "custom": only if none of these can carry the idea. { "layout": "custom", "elements": [ { "type": "photo", "slot": "a", "x": 0, "y": 0, "w": 640, "h": 720, "bite": false, "dots": "left|right|none" }, { "type": "words", "lines": ["at most 3 words", "at most 3 words"], "x": 56, "y": 548, "size": 100, "align": "left|c" }, { "type": "number", "text": "", "x": 600, "y": 300, "size": 160 }, { "type": "dots", "n": 1, "of": 50, "x": 620, "y": 360 }, { "type": "place", "text": "", "x": 56, "y": 445 }, { "type": "rule", "x": 640, "y": 0, "h": 430 } ] } on a 1280x720 frame: the logo row takes the top 100 pixels, YouTube covers the bottom-right corner (x over 1060, y over 610), so nothing goes there.
+  This desk usually uses "${DESK_LAYOUT_HINT[fmt] || "photo"}"; use another only when the story is better told that way.
+  "photos": the pictures it needs, one per slot ("a", and "b" for a face-off or a custom layout with two): [ { "slot": "a", "what": "exactly who or what, and the moment (expression, place)", "find": [ { "q": "a search, exact names in quotes", "where": "images" } ] } ].
+2. THE TITLE is read second, beside the thumbnail. titleDescriptive is the title that goes with this thumbnail: together they tell one story, and the title never repeats the thumbnail's words; it gives the context the picture can't (who, what, the stakes).
+3. THE FIRST SECONDS must confirm the click. "confirm": copy, exactly, the words from the cold open or the first narration below (the first 30 seconds) that deliver what the thumbnail promised. If nothing there delivers it, the thumbnail is promising something else: change the thumbnail to what the first 30 seconds really say.`;
+const PACKAGING_LAYOUTS = new Set(["faceoff", "quote", "photo", "number", "document", "custom"]);
+const pnorm = (t) => String(t || "").toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9$%' ]+/g, " ").replace(/\s+/g, " ").trim();
+// the first thirty seconds: the cold open and the start of the first narration (about 75 words)
+function firstSeconds(vo) {
+  const co = vo.coldOpen ? `${vo.coldOpen.quote || ""}` : "";
+  const firstVo = (vo.blocks || []).find((b) => b.type === "vo");
+  const firstClip = (vo.blocks || [])[0] && vo.blocks[0].type === "clip" ? vo.blocks[0].quote || "" : "";
+  const words = `${co} ${firstClip} ${firstVo ? firstVo.text : ""}`.split(/\s+/).filter(Boolean);
+  return words.slice(0, 90).join(" ");
+}
+// What's wrong with a package's packaging, by the free checks: the thumbnail's words repeated in the title,
+// and a promise the first thirty seconds don't confirm.
+export function packagingFlaws(pkg, title, opening) {
+  const out = [];
+  const th = (pkg && pkg.thumb) || {};
+  if (!PACKAGING_LAYOUTS.has(th.layout)) out.push(`"layout" must be one of faceoff, quote, photo, number, document, custom`);
+  const thumbWords = [th.quote, th.line1, th.line2, th.claim, th.excerpt, th.figure].filter(Boolean).join(" ");
+  const content = (t) => pnorm(t).split(" ").filter((w) => w.length > 3);
+  const tw = new Set(content(thumbWords)), shared = content(title).filter((w) => tw.has(w));
+  if (tw.size && shared.length >= 2) out.push(`the title repeats the thumbnail's words (${[...new Set(shared)].join(", ")}): the title gives the context, the thumbnail the hook`);
+  const conf = pnorm(pkg && pkg.confirm);
+  if (!conf || !pnorm(opening).includes(conf.split(" ").slice(0, 6).join(" "))) out.push(`"confirm" must be words copied exactly from the first 30 seconds that deliver the thumbnail's promise; if none do, change the thumbnail`);
+  return out;
+}
 
 async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal, lean = false }) {
   const base = buildPrompt(transcript, { ...(task || {}), contentFormat: "long", wantShorts: false, wantMultipleVideos: false, wantAnchorScript: false, wantInterviewScript: false, wantReactionScript: false, noWebSearch: !!noSearch });
@@ -1831,11 +1863,23 @@ async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signa
       const { parsed, truncated } = await streamAndParse({
         system: SYSTEM_PROMPT,
         // the source thumbnail goes with the first two tries; a link YouTube no longer serves mustn't sink the third
-        messages: [{ role: "user", content: (i < 2 ? withThumb : (t) => t)(`${base}\n\n---\n\n${VO_METADATA_ASK}${story}\n\n${THUMB_ASK[voFormatOf(task)] || ""}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}`, task) }],
+        messages: [{ role: "user", content: (i < 2 ? withThumb : (t) => t)(`${base}\n\n---\n\n${VO_METADATA_ASK}${story}\n\n${PACKAGING_ASK(voFormatOf(task))}\n\nTHE FIRST 30 SECONDS:\n${firstSeconds(vo)}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}`, task) }],
         model, apiKey, maxTokens: 32000, maxSearches: noSearch || lean || i > 0 ? 0 : 3, signal, stage: "Titles, thumbnail and description",
       });
       const v = videoOf(parsed);
-      if (v) return { ...v, shorts: [], thumb: (parsed && parsed.videos && parsed.videos[0] && parsed.videos[0].thumb) || v.thumb || null };
+      if (v) {
+        let packaging = v.packaging || (parsed && parsed.packaging) || null;
+        // the free checks; one small call to fix only the packaging when they find something
+        const flaws = packagingFlaws(packaging, v.titleDescriptive || "", firstSeconds(vo));
+        if (flaws.length) {
+          try {
+            const fix = await streamAndParse({ system: SYSTEM_PROMPT, messages: [{ role: "user", content: `${PACKAGING_ASK(voFormatOf(task))}\n\nTHE TITLE: ${v.titleDescriptive || ""}\nTHE FIRST 30 SECONDS:\n${firstSeconds(vo)}\n\nTHE PACKAGING YOU WROTE:\n${JSON.stringify(packaging || {})}\n\nFix: ${flaws.join("; ")}.\nReturn ONLY JSON: { "packaging": { "thumb": {...}, "confirm": "" }, "titleDescriptive": "the title, changed only if it repeated the thumbnail" }` }], model, apiKey, maxTokens: 4000, maxSearches: 0, signal, stage: "Packaging: thumbnail, title and first seconds" });
+            if (fix.parsed && fix.parsed.packaging && fix.parsed.packaging.thumb) { packaging = fix.parsed.packaging; if (fix.parsed.titleDescriptive) v.titleDescriptive = fix.parsed.titleDescriptive; }
+          } catch (e) { if (e && (e.cancelled || e.name === "AbortError")) throw e; }
+        }
+        if (packaging) packaging.flaws = packagingFlaws(packaging, v.titleDescriptive || "", firstSeconds(vo));
+        return { ...v, shorts: [], packaging };
+      }
       lastErr = new Error(truncated ? "the reply ran out of room" : "the reply didn't contain them");
     } catch (e) {
       if (e && (e.cancelled || e.name === "AbortError")) throw e;

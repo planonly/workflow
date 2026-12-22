@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
 import { len, searchUrl, WHERE_LABEL } from "../lib/voPlan";
 import { putAsset, dropAsset, listAssets, describeFile } from "../lib/assetStore";
-import { TW, TH, deskOf, DESK_NAME, drawThumb, thumbDefaults } from "../lib/thumbTemplates";
+import { TW, TH, DESK_NAME, drawThumb, thumbDefaults, LAYOUTS, LAYOUT_NAME, photoSlots } from "../lib/thumbTemplates";
 import { shortFontsReady } from "../lib/shortVideo";
 import { loadPeople, searchPeople } from "../lib/congressId";
 
@@ -111,31 +111,37 @@ export function ThumbSection(props) { return <ThumbStudio {...props} />; }
 
 function ThumbStudio({ desk, title, meta, short, strip, assets }) {
   const { files, add, drop } = assets;
-  // the words are written with the video's metadata; the editor only adds the photo
+  // the packaging is written with the video's metadata, in the viewer's order (thumbnail, title, first
+  // seconds); the editor only adds the photos it asks for
+  const pack = (meta && meta.packaging) || null;
   const fields = useMemo(() => {
-    const t = meta && meta.thumb;
+    const t = (pack && pack.thumb) || (meta && meta.thumb);
     const base = thumbDefaults(desk, { meta: meta || {}, strip, short, title });
     return t && typeof t === "object" ? { ...base, ...Object.fromEntries(Object.entries(t).filter(([, v]) => v !== "" && v != null)) } : base;
-  }, [desk, meta, strip, short, title]);
+  }, [desk, meta, strip, short, title, pack]);
+  const layout = LAYOUTS[fields.layout] ? fields.layout : ({ hill: "faceoff", news: "photo", explainer: "number" })[desk];
+  const asks = Array.isArray(fields.photos) ? fields.photos : [];
+  const slots = photoSlots(layout, fields);
   const [imgs, setImgs] = useState({});
   const [portraits, setPortraits] = useState({});
   const [note, setNote] = useState("");
   const canvasRef = useRef(null), miniRef = useRef(null);
-  // Hill Desk: the two people's official portraits from Congress ID, found by name
+  const nameFor = (k) => (k === "a" ? fields.nameA : k === "b" ? fields.nameB : "");
+  // people's official portraits from Congress ID, found by name (face-off and quote layouts)
   useEffect(() => {
-    if (desk !== "hill") return undefined;
+    if (layout !== "faceoff" && layout !== "quote") { setPortraits({}); return undefined; }
     let on = true;
     loadPeople().then((people) => {
       const pick = (n) => { if (!n) return null; const h = searchPeople(people, n, 1)[0]; return h && h.photo ? h : null; };
-      if (on) setPortraits({ a: pick(fields.nameA), b: pick(fields.nameB) });
+      if (on) setPortraits({ a: pick(fields.nameA), b: layout === "faceoff" ? pick(fields.nameB) : null });
     }).catch(() => {});
     return () => { on = false; };
-  }, [desk, fields.nameA, fields.nameB]);
+  }, [layout, fields.nameA, fields.nameB]);
   useEffect(() => {
     let on = true;
     (async () => {
       const out = {};
-      for (const k of ["a", "b"]) {
+      for (const k of ["a", "b", "c"]) {
         const f = files[`thumb-${k}`];
         if (f && f.blob) { try { out[k] = await createImageBitmap(f.blob); } catch (e) { /* unreadable */ } }
         else if (portraits[k]) { try { const im = new Image(); im.crossOrigin = "anonymous"; im.src = portraits[k].photo; await im.decode(); out[k] = im; } catch (e) { /* unreachable */ } }
@@ -143,16 +149,16 @@ function ThumbStudio({ desk, title, meta, short, strip, assets }) {
       if (on) setImgs(out);
     })();
     return () => { on = false; };
-  }, [files["thumb-a"], files["thumb-b"], portraits]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [files["thumb-a"], files["thumb-b"], files["thumb-c"], portraits]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let on = true;
     shortFontsReady().then(() => {
       if (!on || !canvasRef.current) return;
-      drawThumb(canvasRef.current.getContext("2d"), desk, fields, imgs);
+      drawThumb(canvasRef.current.getContext("2d"), layout, fields, imgs, desk);
       if (miniRef.current) { const m = miniRef.current.getContext("2d"); m.clearRect(0, 0, 336, 189); m.drawImage(canvasRef.current, 0, 0, 336, 189); }
     });
     return () => { on = false; };
-  }, [desk, fields, imgs]);
+  }, [layout, desk, fields, imgs]);
   const download = () => {
     const c = canvasRef.current; if (!c) return;
     setNote("");
@@ -160,36 +166,48 @@ function ThumbStudio({ desk, title, meta, short, strip, assets }) {
       c.toBlob((b) => { if (!b) return; const url = URL.createObjectURL(b); const a = document.createElement("a"); a.href = url; a.download = `thumbnail-${String(title || "video").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 50)}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); }, "image/png");
     } catch (e) { setNote("The Congress ID portrait can't be saved into a file from here. Add the photos yourself and download again."); }
   };
-  const slots = desk === "hill"
-    ? [["thumb-a", portraits.a ? `Left: ${fields.nameA} (Congress ID portrait) · replace` : `Left: ${fields.nameA || "first person"}`], ["thumb-b", portraits.b ? `Right: ${fields.nameB} (Congress ID portrait) · replace` : `Right: ${fields.nameB || "second person"}`]]
-    : [["thumb-a", desk === "news" ? "The story's strongest photo" : "The photo"]];
-  const missing = desk === "hill" ? ["a", "b"].filter((k) => !imgs[k] && (k === "a" ? fields.nameA : fields.nameB)).length : imgs.a ? 0 : 1;
+  const missing = slots.filter((k) => !imgs[k]).length;
+  const videoTitle = (meta && meta.titleDescriptive) || title;
   return (
     <section className="flex flex-col gap-2" data-testid="vo-thumb">
-      <p style={{ color: COLORS.textMuted }} className="text-[11px] font-bold tracking-[0.12em] uppercase">Thumbnail · {DESK_NAME[desk]}</p>
+      <p style={{ color: COLORS.textMuted }} className="text-[11px] font-bold tracking-[0.12em] uppercase">Packaging · {DESK_NAME[desk]} · {LAYOUT_NAME[layout]}</p>
       <div style={card} className="rounded-2xl border p-4 flex flex-col lg:flex-row gap-4">
-        <div className="flex flex-col gap-2 shrink-0" style={{ width: "min(100%, 480px)" }}>
+        <div className="flex flex-col gap-3 shrink-0" style={{ width: "min(100%, 480px)" }}>
           <canvas ref={canvasRef} width={TW} height={TH} style={{ width: "100%", borderRadius: 10 }} role="img" aria-label={`${DESK_NAME[desk]} thumbnail preview`} />
-          <div className="flex items-center gap-3">
-            <canvas width={336} height={189} ref={miniRef} style={{ width: 168, borderRadius: 6 }} aria-hidden="true" />
-            <span style={{ color: COLORS.textMuted }} className="text-xs">How it looks in the feed</span>
+          {/* how the viewer meets it: the thumbnail small, the title beside it */}
+          <div className="flex gap-3 items-start">
+            <canvas width={336} height={189} ref={miniRef} style={{ width: 168, borderRadius: 6, flexShrink: 0 }} aria-hidden="true" />
+            <div className="min-w-0 flex flex-col gap-1">
+              <p style={{ color: COLORS.textPrimary }} className="text-sm font-semibold leading-snug">{videoTitle}</p>
+              <p style={{ color: COLORS.textMuted }} className="text-xs">The Founding Press · as it shows in the feed</p>
+            </div>
           </div>
         </div>
         <div className="flex flex-col gap-3 min-w-0 flex-1">
-          <p style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">{missing ? (desk === "hill" ? "Add the photos the template is waiting for." : "Add the photo, then download.") : "Ready to download."}</p>
+          <p style={{ color: COLORS.textPrimary }} className="text-sm font-semibold">{missing ? (missing > 1 ? "Add the photos the thumbnail is waiting for." : "Add the photo, then download.") : "Ready to download."}</p>
           <div className="flex flex-col gap-2">
-            {slots.map(([slot, label]) => (
-              <label key={slot} className="rounded-lg px-3 py-2 text-sm cursor-pointer border flex items-center gap-3" style={{ borderColor: files[slot] ? OR : COLORS.border, borderStyle: files[slot] ? "solid" : "dashed", color: COLORS.textPrimary }}>
-                {files[slot] && files[slot].thumb ? <img src={files[slot].thumb} alt="" style={{ height: 36, borderRadius: 4 }} /> : <span style={{ color: COLORS.textMuted }} className="text-xs">{/ · replace$/.test(label) ? "Replace" : "Add"}</span>}
-                <span className="min-w-0 flex-1">{files[slot] ? `${label.replace(/ \(Congress ID portrait\) · replace$/, "")} · your photo · change` : label.replace(/ · replace$/, "")}</span>
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => { add(slot, e.target.files && e.target.files[0], { accept: ["photo"] }); e.target.value = ""; }} />
-                {files[slot] && <button type="button" onClick={(e) => { e.preventDefault(); drop(slot); }} className="text-xs underline" style={{ color: COLORS.textMuted }}>remove</button>}
-              </label>
-            ))}
+            {slots.map((k) => {
+              const slot = `thumb-${k}`, ask = asks.find((x) => x && (x.slot || "a") === k) || {};
+              const who = nameFor(k), portrait = portraits[k];
+              const label = ask.what || (who ? who : k === "a" ? "The photo" : "Second photo");
+              return (
+                <div key={slot} className="flex flex-col gap-1">
+                  <label className="rounded-lg px-3 py-2 text-sm cursor-pointer border flex items-center gap-3" style={{ borderColor: files[slot] ? OR : COLORS.border, borderStyle: files[slot] ? "solid" : "dashed", color: COLORS.textPrimary }}>
+                    {files[slot] && files[slot].thumb ? <img src={files[slot].thumb} alt="" style={{ height: 36, borderRadius: 4 }} /> : <span style={{ color: COLORS.textMuted }} className="text-xs">{portrait ? "Replace" : "Add"}</span>}
+                    <span className="min-w-0 flex-1">{label}{files[slot] ? " · your photo · change" : portrait ? " · Congress ID portrait in place" : ""}</span>
+                    <input type="file" accept="image/*" className="hidden" onChange={(e) => { add(slot, e.target.files && e.target.files[0], { accept: ["photo"] }); e.target.value = ""; }} />
+                    {files[slot] && <button type="button" onClick={(e) => { e.preventDefault(); drop(slot); }} className="text-xs underline" style={{ color: COLORS.textMuted }}>remove</button>}
+                  </label>
+                  {!files[slot] && !portrait && Array.isArray(ask.find) && ask.find.length > 0 && <div className="flex gap-1.5 flex-wrap">{ask.find.slice(0, 3).map((x) => <a key={x.q} href={searchUrl(x)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: "rgba(255,255,255,0.06)", color: COLORS.textMuted }} className="rounded-md px-2 py-0.5 text-[11px]"><span className="font-bold">{WHERE_LABEL[x.where] || "Search"}:</span> {x.q}</a>)}</div>}
+                </div>
+              );
+            })}
           </div>
           <button type="button" onClick={download} style={{ backgroundColor: OR, color: "#0B0B0C" }} className="rounded-lg px-3 py-2 text-sm font-bold self-start">Download thumbnail (PNG)</button>
           {note && <p style={{ color: OR }} className="text-xs">{note}</p>}
-          {!(meta && meta.thumb) && <p style={{ color: COLORS.textMuted }} className="text-xs">This package was made before thumbnails were written with the video, so its words come from the headline and script. Generate again for words written for the thumbnail.</p>}
+          {pack && pack.confirm && <p style={{ color: COLORS.textMuted }} className="text-xs"><span className="font-bold" style={{ color: COLORS.textPrimary }}>Confirms the click:</span> the first seconds say “{pack.confirm}”</p>}
+          {pack && Array.isArray(pack.flaws) && pack.flaws.length > 0 && <p style={{ color: OR }} className="text-xs">Packaging check: {pack.flaws.join("; ")}.</p>}
+          {!pack && <p style={{ color: COLORS.textMuted }} className="text-xs">This package was made before packaging was written with the video, so its thumbnail words come from the headline and script. Generate again for a thumbnail, title and opening written together.</p>}
         </div>
       </div>
     </section>

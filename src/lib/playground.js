@@ -11,13 +11,13 @@ const EXPLAINER = () => {
     format: "article",
     transcript: "New Jersey Gov. Mikie Sherrill is the latest Democrat to opt her state into the federal school choice program. (Playground article: made-up test copy.)",
     result: {
-      videos: [{ titleDescriptive: "New Jersey's home-school forms, explained", thumb: { n: 1, of: 50, claim: "ONLY NEW JERSEY" } }],
+      videos: [{ titleDescriptive: "New Jersey Wants Doctor-Signed Forms From Home-Schoolers", packaging: { thumb: { layout: "number", n: 1, of: 50, claim: "ONLY NEW JERSEY", photos: [{ slot: "a", what: "A family home-schooling at a kitchen table", find: [{ q: "home school family kitchen table", where: "images" }] }] }, confirm: "paperwork no other state asks for" } }],
       voiceover: {
         angle: "New Jersey opens school choice and tightens home-schooling at once",
         blocks: [
-          { id: "v1", type: "vo", label: "The news", text: "New Jersey just opened its doors to school choice. About one and a half million students can now apply for federal scholarships. In the same month, the state Senate passed a bill that puts new paperwork on families who teach at home.",
+          { id: "v1", type: "vo", label: "The news", text: "New Jersey just opened its doors to school choice. About one and a half million students can now apply for federal scholarships. In the same month, the state Senate passed a bill that puts new paperwork on families who teach at home, paperwork no other state asks for.",
             shots: [{ covers: "New Jersey just opened its doors to school choice.", show: "Gov. Mikie Sherrill at a press event", find: [{ q: "Mikie Sherrill school choice", where: "news" }] },
-              { covers: "In the same month, the state Senate passed a bill that puts new paperwork on families who teach at home.", show: "New Jersey State Senate floor", find: [{ q: "New Jersey Senate session December 2026", where: "video" }] }],
+              { covers: "In the same month, the state Senate passed a bill that puts new paperwork on families who teach at home, paperwork no other state asks for.", show: "New Jersey State Senate floor", find: [{ q: "New Jersey Senate session December 2026", where: "video" }] }],
             graphics: [pkg("strip", { type: "strip", headline: "New Jersey joins school choice", topic: "Education", place: "Trenton", covers: "New Jersey just opened its doors to school choice." }, d)] },
           { id: "v2", type: "vo", label: "The forms", text: "Today, a family that home-schools doesn't have to tell the state anything. Under the bill, they would file a withdrawal form with their school district every year. They would also need a wellness form, signed by a medical professional who examined the child within thirty days.",
             shots: [{ covers: "Today, a family that home-schools doesn't have to tell the state anything.", show: "A family teaching at a kitchen table", find: [{ q: "home school family New Jersey", where: "images" }] },
@@ -54,7 +54,7 @@ const NEWS = () => {
       "[00:00:31-00:00:40] Reporter: Unions say more than two hundred marches are planned for Saturday.",
     ].join("\n"),
     result: {
-      videos: [{ titleDescriptive: "France sends 70,000 police ahead of protests", thumb: { tag: "JUST IN", place: "PARIS", line1: "FRANCE SENDS", line2: "70,000 POLICE" } }],
+      videos: [{ titleDescriptive: "France sends 70,000 police ahead of protests", packaging: { thumb: { layout: "photo", place: "Paris, France", line1: "FRANCE SENDS", line2: "70,000 POLICE", photos: [{ slot: "a", what: "French riot police lined up on a Paris street", find: [{ q: "France riot police Paris protests", where: "news" }] }] }, confirm: "France is deploying seventy thousand police officers" } }],
       voiceover: {
         angle: "France braces for Saturday",
         coldOpen: { speaker: "Anchor", startsWith: "Good evening. France is deploying", endsWith: "over the cost of living.", timecode: "00:00:00-00:00:14", quote: "Good evening. France is deploying seventy thousand police officers across the country tonight. The interior ministry says the move comes ahead of nationwide protests over the cost of living." },
@@ -84,7 +84,7 @@ const HILL = () => {
       "[00:00:18-00:00:24] Sen. Ross: Then you misled Congress.",
     ].join("\n"),
     result: {
-      videos: [{ titleDescriptive: "Senator to attorney general: you misled Congress", thumb: { quote: "You misled Congress", nameA: "Sen. Ross", nameB: "AG Hale" } }],
+      videos: [{ titleDescriptive: "Senator to attorney general: you misled Congress", packaging: { thumb: { layout: "faceoff", quote: "You misled Congress", nameA: "Sen. Ross", nameB: "AG Hale", photos: [{ slot: "a", what: "The senator mid-question, leaning in", find: [] }, { slot: "b", what: "The attorney general answering", find: [] }] }, confirm: "Then you misled Congress" } }],
       voiceover: {
         angle: "A backlog the department said didn't exist",
         blocks: [
