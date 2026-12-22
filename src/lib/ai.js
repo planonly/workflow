@@ -1828,6 +1828,45 @@ const PACKAGING_ASK = (fmt) => `PACKAGING, IN THE ORDER THE VIEWER MEETS IT. Add
   "photos": the pictures it needs, one per slot ("a", and "b" for a face-off or a custom layout with two): [ { "slot": "a", "what": "exactly who or what, and the moment (expression, place)", "find": [ { "q": "a search, exact names in quotes", "where": "images" } ] } ].
 2. THE TITLE is read second, beside the thumbnail. titleDescriptive is the title that goes with this thumbnail: together they tell one story, and the title never repeats the thumbnail's words; it gives the context the picture can't (who, what, the stakes).
 3. THE FIRST SECONDS must confirm the click. "confirm": copy, exactly, the words from the cold open or the first narration below (the first 30 seconds) that deliver what the thumbnail promised. If nothing there delivers it, the thumbnail is promising something else: change the thumbnail to what the first 30 seconds really say.`;
+// the thumbnail layouts, as the packaging asks describe them
+const layoutSpec = (fmt) => PACKAGING_ASK(fmt).split("Choose the layout the app draws it with:\n")[1].split("\n2. THE TITLE")[0];
+
+// THE PACKAGE, DECIDED FIRST: before any script, two or three candidate videos, each a story with the thumbnail
+// and title that sell it and what the opening must deliver. One is chosen; the script is written from it.
+const PLAN_PACKAGES = (fmt) => `You plan YouTube news videos for The Founding Press. Before anything is written, decide what the video IS, the way a viewer will meet it: the thumbnail first (seen at about 170 pixels wide on a phone), the title beside it, then the first seconds, which must confirm the click, and the rest, which must deliver it.
+${fmt === "segment" ? "The source is another outlet's news segment, possibly hours old. FIRST search for what has happened since it aired (two or three searches): the story today may not be the story the segment told. Build on the newest facts.\n" : fmt === "clipAnalysis" ? "The source is a hearing or session transcript. The story is almost always in it: the clash, the admission, the sharpest exchange. Choose the moment; research comes later.\n" : "The source is a news article. It is the whole story: decide from it alone, no outside facts.\n"}
+Write TWO or THREE candidate packages: genuinely different ways into the same source (different stories, not three thumbnails for one story). Each is a whole video:
+  "story": what this video is about, in one sentence;
+  "question": the question it answers for the viewer;
+  "promise": what the viewer will know by the end that they don't now;
+  "ending": how it pays that off;
+  "thumb": the thumbnail, at most four words of text that add what the picture can't say, in one of these layouts:
+${layoutSpec(fmt)}
+    with "photos": [ { "slot": "a", "what": "exactly who or what, and the moment", "find": [ { "q": "a search, exact names in quotes", "where": "images" } ] } ];
+  "title": the title beside it, under 70 characters, telling one story with the thumbnail without repeating its words (it gives who, what and the stakes);
+  "opening": what the first ten seconds must say to confirm the click.
+Every candidate must be fully supported by the source${fmt === "segment" ? " and your searches" : ""}: no promise the facts can't keep, no framing the facts don't support. Then choose the strongest: the clearest story, the one the facts carry best, the one a viewer would most want explained.
+Return ONLY JSON: { "candidates": [ { "story": "", "question": "", "promise": "", "ending": "", "thumb": {}, "title": "", "opening": "" } ], "chosen": 0, "why": "one sentence" }`;
+
+async function planPackages({ source, fmt, apiKey, model, signal, onStatus, noSearch }) {
+  const { parsed, searchCount } = await streamAndParse({ system: PLAN_PACKAGES(fmt), messages: [{ role: "user", content: String(source).slice(0, 90000) }], model, apiKey, maxTokens: 8000,
+    maxSearches: fmt === "segment" && !noSearch ? 3 : 0, onStatus, signal, stage: "The package: what this video is" });
+  const cands = (parsed && Array.isArray(parsed.candidates) ? parsed.candidates : []).filter((c) => c && c.story && c.thumb && c.title).slice(0, 3);
+  if (!cands.length) return null;
+  const chosen = Math.max(0, Math.min(cands.length - 1, +parsed.chosen || 0));
+  return { candidates: cands, chosen, why: String(parsed.why || ""), searchCount: searchCount || 0 };
+}
+// the chosen package as the script's brief
+const packageBrief = (p) => `\n\nTHE PACKAGE IS DECIDED. This video is this story; write it from here, and only it:
+  STORY: ${p.story}
+  QUESTION IT ANSWERS: ${p.question}
+  PROMISE (what the viewer will know by the end): ${p.promise}
+  ENDING (how it pays off): ${p.ending}
+  THE THUMBNAIL THEY CLICKED: ${JSON.stringify(Object.fromEntries(Object.entries(p.thumb || {}).filter(([k]) => k !== "photos")))}
+  THE TITLE BESIDE IT: ${p.title}
+  THE OPENING MUST: ${p.opening}
+The first ten seconds confirm what the thumbnail and title promised. Every block moves this same story forward, toward its answer; anything that belongs to a different story is left out. The ending pays off the promise. Use this as the video's angle, question and promise.`;
+
 const PACKAGING_LAYOUTS = new Set(["faceoff", "quote", "photo", "number", "document", "custom"]);
 const pnorm = (t) => String(t || "").toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9$%' ]+/g, " ").replace(/\s+/g, " ").trim();
 // the first thirty seconds: the cold open and the start of the first narration (about 75 words)
@@ -1863,15 +1902,17 @@ async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signa
       const { parsed, truncated } = await streamAndParse({
         system: SYSTEM_PROMPT,
         // the source thumbnail goes with the first two tries; a link YouTube no longer serves mustn't sink the third
-        messages: [{ role: "user", content: (i < 2 ? withThumb : (t) => t)(`${base}\n\n---\n\n${VO_METADATA_ASK}${story}\n\n${PACKAGING_ASK(voFormatOf(task))}\n\nTHE FIRST 30 SECONDS:\n${firstSeconds(vo)}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}`, task) }],
+        messages: [{ role: "user", content: (i < 2 ? withThumb : (t) => t)(`${base}\n\n---\n\n${VO_METADATA_ASK}${story}\n\n${vo.package ? `THE PACKAGE WAS DECIDED BEFORE THE SCRIPT. titleDescriptive is exactly: ${vo.package.title}\nThe other titles and the thumbnail texts follow the same story. Add to the video "packaging": { "confirm": "the words, copied exactly from the first 30 seconds below, that deliver what this thumbnail and title promise" } (thumbnail: ${JSON.stringify(Object.fromEntries(Object.entries(vo.package.thumb || {}).filter(([k]) => k !== "photos")))}).` : PACKAGING_ASK(voFormatOf(task))}\n\nTHE FIRST 30 SECONDS:\n${firstSeconds(vo)}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}`, task) }],
         model, apiKey, maxTokens: 32000, maxSearches: noSearch || lean || i > 0 ? 0 : 3, signal, stage: "Titles, thumbnail and description",
       });
       const v = videoOf(parsed);
       if (v) {
         let packaging = v.packaging || (parsed && parsed.packaging) || null;
+        // a package decided before the script keeps its thumbnail and title; the check only reports
+        if (vo.package) { v.titleDescriptive = vo.package.title || v.titleDescriptive; packaging = { ...(packaging || {}), thumb: vo.package.thumb }; }
         // the free checks; one small call to fix only the packaging when they find something
         const flaws = packagingFlaws(packaging, v.titleDescriptive || "", firstSeconds(vo));
-        if (flaws.length) {
+        if (flaws.length && !vo.package) {
           try {
             const fix = await streamAndParse({ system: SYSTEM_PROMPT, messages: [{ role: "user", content: `${PACKAGING_ASK(voFormatOf(task))}\n\nTHE TITLE: ${v.titleDescriptive || ""}\nTHE FIRST 30 SECONDS:\n${firstSeconds(vo)}\n\nTHE PACKAGING YOU WROTE:\n${JSON.stringify(packaging || {})}\n\nFix: ${flaws.join("; ")}.\nReturn ONLY JSON: { "packaging": { "thumb": {...}, "confirm": "" }, "titleDescriptive": "the title, changed only if it repeated the thumbnail" }` }], model, apiKey, maxTokens: 4000, maxSearches: 0, signal, stage: "Packaging: thumbnail, title and first seconds" });
             if (fix.parsed && fix.parsed.packaging && fix.parsed.packaging.thumb) { packaging = fix.parsed.packaging; if (fix.parsed.titleDescriptive) v.titleDescriptive = fix.parsed.titleDescriptive; }
@@ -2472,7 +2513,7 @@ AN EXAMPLE OF THE DEPTH WANTED (an invented story; never use its details):
   ANALYSIS (right): "Nine to nothing, from a council that had blocked the stadium three times. The reason sits in a law the state passed in March: if the council said no again, the governor could approve the stadium himself, with no conditions at all. Read that way, the vote wasn't a surrender. It was the last moment the council could still set terms, and the terms it set are where this story is really going."
   The right version gives a fact, the context that explains it, and a clearly labelled reading of what it means, and it ends leaning forward without asking a question.`;
 
-async function stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, transcript }) {
+async function stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, transcript, fixedAngle = null }) {
   const ask = (system, content, stage, o = {}) => streamAndParse({ system, messages: [{ role: "user", content }], model: plan.script, apiKey, maxTokens: o.maxTokens || 16000, maxSearches: o.maxSearches || 0, signal, stage, onStatus: o.onStatus });
   const source = typeof history[history.length - 1]?.content === "string" ? history[history.length - 1].content : JSON.stringify(history[history.length - 1]?.content || "");
   const say = (field) => onStatus && onStatus({ phase: "writing", field, labels: [] });
@@ -2492,7 +2533,7 @@ async function stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, t
   const findings = research.length ? research.map((x) => `  - ${x.finding}${x.source ? ` (${x.source})` : ""}`).join("\n") : "  (none: search was off or found nothing; work from the source)";
 
   say("Choosing the angle…");
-  const { parsed: ang } = await ask(STEP_ANGLE_RULES, `THE SOURCE AND ITS CONTEXT:\n${source.slice(0, 60000)}\n\nWHAT HAPPENED: ${(rp && rp.happened) || ""}\nLOOSE ENDS THE BROADCAST LEFT: ${((rp && rp.loose) || []).join(" | ")}\n\nRESEARCH:\n${findings}`, "Step 3: angle", { maxTokens: 8000 });
+  const { parsed: ang } = fixedAngle ? { parsed: { angles: [{ angle: fixedAngle.story, insight: fixedAngle.promise, score: 10 }], chosen: 0 } } : await ask(STEP_ANGLE_RULES, `THE SOURCE AND ITS CONTEXT:\n${source.slice(0, 60000)}\n\nWHAT HAPPENED: ${(rp && rp.happened) || ""}\nLOOSE ENDS THE BROADCAST LEFT: ${((rp && rp.loose) || []).join(" | ")}\n\nRESEARCH:\n${findings}`, "Step 3: angle", { maxTokens: 8000 });
   const angles = ang && Array.isArray(ang.angles) ? ang.angles : [];
   const chosen = angles[Math.max(0, Math.min(angles.length - 1, +((ang && ang.chosen) || 0)))] || null;
 
@@ -2524,8 +2565,23 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
   // the stages of the run, for the live progress view
   const stage = (key, state) => onStatus && onStatus({ phase: "stage", key, state });
   stage("script", "active");
+  // the package first: what this video is (or the one the editor chose from the candidates)
+  let packages = null;
+  if (task && task.forcedPackage) packages = { candidates: task.packageCandidates || [task.forcedPackage], chosen: Math.max(0, (task.packageCandidates || []).findIndex((c) => c && c.title === task.forcedPackage.title)), why: "Chosen by the editor." };
+  else {
+    try {
+      onStatus && onStatus({ phase: "writing", field: "Deciding what this video is: its thumbnail, title and story…", labels: [] });
+      const last = history[history.length - 1];
+      packages = await planPackages({ source: typeof (last && last.content) === "string" ? last.content : JSON.stringify((last && last.content) || ""), fmt, apiKey, model: plan.script, signal, onStatus, noSearch });
+    } catch (e) { if (e && (e.cancelled || e.name === "AbortError")) throw e; packages = null; }
+  }
+  const pick = packages ? packages.candidates[packages.chosen] : null;
+  if (pick && history.length) {
+    const last = history[history.length - 1];
+    history = [...history.slice(0, -1), { ...last, content: `${typeof last.content === "string" ? last.content : JSON.stringify(last.content)}${packageBrief(pick)}` }];
+  }
   const { parsed, text, truncated, searchCount, cacheInfo, stats } = plan.steps
-    ? await stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, transcript })
+    ? await stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, transcript, fixedAngle: pick })
     : await streamAndParse({
       system: VO_SYSTEM, messages: history, model: plan.script, apiKey,
       // research is where the depth comes from: up to ten searches (about a cent each)
@@ -2533,6 +2589,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     });
   if (parsed && parsed.voiceover && Array.isArray(parsed.voiceover.blocks)) {
     const vo = parsed.voiceover;
+    if (packages) { vo.packages = packages.candidates; vo.packageChosen = packages.chosen; vo.packageWhy = packages.why; vo.package = pick; }
     if (Array.isArray(parsed.research)) vo.research = parsed.research.filter((x) => x && x.finding).slice(0, 40);
     // Stable ids, so audio and script edits saved against a block survive reloads.
     vo.blocks = vo.blocks.filter((b) => b && (b.type === "vo" ? (b.text || "").trim() : (b.startsWith || b.quote)))

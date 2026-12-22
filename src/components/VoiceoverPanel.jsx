@@ -41,7 +41,7 @@ function Label({ children, color }) {
 }
 const ghost = "min-h-[40px] px-3 rounded-lg border text-[13px] font-semibold hover:brightness-125 transition-all disabled:opacity-40";
 
-export default function VoiceoverPanel({ result, transcript, packageId, serverPkg, aiConfig, aiConfigReady = true, isSupervisor, onUpdatePackage, onUploadAudio, onUploadAsset, onDesign, title, clipAnalysis = false, format = "" }) {
+export default function VoiceoverPanel({ onUsePackage = null, result, transcript, packageId, serverPkg, aiConfig, aiConfigReady = true, isSupervisor, onUpdatePackage, onUploadAudio, onUploadAsset, onDesign, title, clipAnalysis = false, format = "" }) {
   // Screenshots and photos editors add to 3D animations: shown at once from
   // this browser, then saved with the package so everyone sees them.
   const [localAssets, setLocalAssets] = useState({});
@@ -565,7 +565,7 @@ export default function VoiceoverPanel({ result, transcript, packageId, serverPk
           </div>
         </div>
       )}
-      <ThumbSection desk={deskOf(clipAnalysis ? "clipAnalysis" : format)} title={title} meta={(result.videos && result.videos[0]) || {}} short={vo.short} strip={(plan.strips && plan.strips[0] && plan.strips[0].fields) || null} assets={assets} />
+      <ThumbSection onUsePackage={onUsePackage} packages={vo.packages} packageChosen={vo.packageChosen} packageWhy={vo.packageWhy} desk={deskOf(clipAnalysis ? "clipAnalysis" : format)} title={title} meta={(result.videos && result.videos[0]) || {}} short={vo.short} strip={(plan.strips && plan.strips[0] && plan.strips[0].fields) || null} assets={assets} />
     </div>
   );
 

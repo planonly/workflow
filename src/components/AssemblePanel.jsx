@@ -109,7 +109,7 @@ export function FilesBar({ assets, plan, items }) {
 
 export function ThumbSection(props) { return <ThumbStudio {...props} />; }
 
-function ThumbStudio({ desk, title, meta, short, strip, assets }) {
+function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null, packageChosen = 0, packageWhy = "", onUsePackage = null }) {
   const { files, add, drop } = assets;
   // the packaging is written with the video's metadata, in the viewer's order (thumbnail, title, first
   // seconds); the editor only adds the photos it asks for
@@ -207,6 +207,19 @@ function ThumbStudio({ desk, title, meta, short, strip, assets }) {
           {note && <p style={{ color: OR }} className="text-xs">{note}</p>}
           {pack && pack.confirm && <p style={{ color: COLORS.textMuted }} className="text-xs"><span className="font-bold" style={{ color: COLORS.textPrimary }}>Confirms the click:</span> the first seconds say “{pack.confirm}”</p>}
           {pack && Array.isArray(pack.flaws) && pack.flaws.length > 0 && <p style={{ color: OR }} className="text-xs">Packaging check: {pack.flaws.join("; ")}.</p>}
+          {Array.isArray(packages) && packages.length > 1 && (
+            <div className="flex flex-col gap-2 mt-1" data-testid="vo-candidates">
+              <p style={{ color: COLORS.textPrimary }} className="text-xs font-bold">The video it could have been · {packages.length} candidates{packageWhy ? ` · chosen because: ${packageWhy}` : ""}</p>
+              {packages.map((c, i) => (
+                <div key={i} className="rounded-lg border px-3 py-2 flex flex-col gap-1" style={{ borderColor: i === packageChosen ? OR : COLORS.border }}>
+                  <p style={{ color: COLORS.textPrimary }} className="text-xs font-semibold">{i === packageChosen ? "This video · " : ""}{c.title}</p>
+                  <p style={{ color: COLORS.textMuted }} className="text-xs">{c.story}</p>
+                  <p style={{ color: COLORS.textMuted }} className="text-[11px]">Thumbnail: {LAYOUT_NAME[(c.thumb || {}).layout] || "—"} · {[c.thumb && (c.thumb.quote || c.thumb.line2 || c.thumb.claim || c.thumb.excerpt || c.thumb.figure)].filter(Boolean).join("")}</p>
+                  {i !== packageChosen && onUsePackage && <button type="button" onClick={() => { if (window.confirm(`Write the video again as: ${c.title}? The script, visuals and packaging are made again from this story.`)) onUsePackage(c, packages); }} className="self-start text-xs font-bold underline" style={{ color: OR }}>Make the video from this one</button>}
+                </div>
+              ))}
+            </div>
+          )}
           {!pack && <p style={{ color: COLORS.textMuted }} className="text-xs">This package was made before packaging was written with the video, so its thumbnail words come from the headline and script. Generate again for a thumbnail, title and opening written together.</p>}
         </div>
       </div>

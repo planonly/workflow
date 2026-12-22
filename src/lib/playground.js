@@ -14,6 +14,12 @@ const EXPLAINER = () => {
       videos: [{ titleDescriptive: "New Jersey Wants Doctor-Signed Forms From Home-Schoolers", packaging: { thumb: { layout: "number", n: 1, of: 50, claim: "ONLY NEW JERSEY", photos: [{ slot: "a", what: "A family home-schooling at a kitchen table", find: [{ q: "home school family kitchen table", where: "images" }] }] }, confirm: "paperwork no other state asks for" } }],
       voiceover: {
         angle: "New Jersey opens school choice and tightens home-schooling at once",
+        packageChosen: 0, packageWhy: "The clearest story, and its claim is the most surprising fact in the article.",
+        packages: [
+          { story: "New Jersey wants rules for home-schoolers that no other state has", question: "What would the bill make families do?", promise: "Exactly what the forms require and why no other state asks for them", ending: "Where the bill goes next", title: "New Jersey Wants Doctor-Signed Forms From Home-Schoolers", opening: "Say the bill asks for paperwork no other state does", thumb: { layout: "number", n: 1, of: 50, claim: "ONLY NEW JERSEY" } },
+          { story: "The state opened school choice and tightened home-schooling in the same month", question: "Why both at once?", promise: "How the two moves fit together", ending: "What families do next", title: "New Jersey Opened School Choice, Then Went After Home-Schoolers", opening: "Say both happened in the same month", thumb: { layout: "photo", place: "Trenton", line1: "SAME", line2: "MONTH" } },
+          { story: "Would the bill have saved the girl it was written for?", question: "Would the forms have changed what happened?", promise: "What the record shows about the case", ending: "Why that matters for the bill", title: "The Case Behind New Jersey's Home-School Bill", opening: "Say police had been called eight times", thumb: { layout: "quote", quote: "It wouldn't have changed it" } },
+        ],
         blocks: [
           { id: "v1", type: "vo", label: "The news", text: "New Jersey just opened its doors to school choice. About one and a half million students can now apply for federal scholarships. In the same month, the state Senate passed a bill that puts new paperwork on families who teach at home, paperwork no other state asks for.",
             shots: [{ covers: "New Jersey just opened its doors to school choice.", show: "Gov. Mikie Sherrill at a press event", find: [{ q: "Mikie Sherrill school choice", where: "news" }] },

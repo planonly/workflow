@@ -787,7 +787,10 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
 
   // A voice-over task, or a refinement of a voice-over result, uses the
   // voice-over generator; everything else is the normal clip package.
+  // a package the editor chose from the candidates: the next run writes the video from it
+  const forcedPackageRef = useRef(null);
   const run = async (message, prior, voRun = !!(liveResult && liveResult.kind === "voiceover" && prior.length)) => {
+    const forced = forcedPackageRef.current; forcedPackageRef.current = null;
     setBusy(true); setError(""); setViewedPkg(null); setCurrentStatus(null); setSourcesChecked(0); // a new generation is always "current"
     runStartRef.current = Date.now();
     setShowHome(false);
@@ -806,7 +809,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         history: next, apiKey: keys.anthropic, model: keys.model, mode: keys.voMode, designFree: keys.designFree,
         signal: controller.signal, wantReactionScript: voRun ? false : wantReactionScript, noSearch,
         transcript, title: selectedTask ? selectedTask.title : "",
-        task: voRun ? { ...(taskContext || {}), verifiedPeople, adOptions: keys.adOptions } : undefined,
+        task: voRun ? { ...(taskContext || {}), verifiedPeople, adOptions: keys.adOptions, ...(forced || {}) } : undefined,
         onStatus: (s) => {
           lastStatusAtRef.current = Date.now();
           const nowMs = Date.now() - runStartRef.current;
@@ -973,6 +976,13 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     }
   };
 
+  // write the video again from another of its candidate packages
+  const usePackage = (pkg, all) => {
+    if (!transcript.trim() || busy) return;
+    forcedPackageRef.current = { forcedPackage: pkg, packageCandidates: all };
+    setLiveHistory([]);
+    run(buildVoiceoverPrompt(transcript, { ...(taskContext || {}), verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions }), [], true);
+  };
   const generate = () => {
     if (!transcript.trim()) return;
     setLiveHistory([]);
@@ -1538,7 +1548,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
               )}
 
               {result.kind === "voiceover" && result.voiceover && (
-                <VoiceoverPanel result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""} clipAnalysis={!!(taskContext && taskContext.voFormat === "clipAnalysis")} format={taskContext && taskContext.outputType === "segment" ? "segment" : taskContext && taskContext.sourceKind === "article" ? "article" : ""}
+                <VoiceoverPanel onUsePackage={isVoTask ? usePackage : null} result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""} clipAnalysis={!!(taskContext && taskContext.voFormat === "clipAnalysis")} format={taskContext && taskContext.outputType === "segment" ? "segment" : taskContext && taskContext.sourceKind === "article" ? "article" : ""}
                   packageId={viewedPkg ? viewedPkg.id : savedPkgId}
                   serverPkg={(clipPackages || []).find((p) => p.id === (viewedPkg ? viewedPkg.id : savedPkgId)) || viewedPkg || null}
                   aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
