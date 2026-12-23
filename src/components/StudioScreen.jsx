@@ -1666,11 +1666,12 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                     </p>
                     {nw.why && <p style={{ color: "rgba(255,255,255,0.82)" }} className="text-xs leading-relaxed mb-1.5">{nw.why}</p>}
                     {nw.angle && <p style={{ color: "rgba(255,255,255,0.55)" }} className="text-xs leading-relaxed mb-2"><span style={{ color: "rgba(255,255,255,0.4)" }}>Analysis angle: </span>{nw.angle}</p>}
+                    {!nw.why && !nw.angle && <p style={{ color: "rgba(255,255,255,0.7)" }} className="text-xs leading-relaxed mb-2">This package is the titles, thumbnail and metadata. For the video itself (the clip, then the channel's analysis voice-over, with the timeline and animations), make the analysis video from this moment.</p>}
                     {onCreateAnalysisTask && (made ? (
                       <div className="flex flex-wrap items-center gap-2">
                         <p style={{ color: "rgba(255,255,255,0.6)" }} className="text-[11px]">Analysis video task made: “{made.title}”.</p>
                         <button onClick={() => setTaskId(made.id)} data-testid="moment-analysis-open"
-                          className="cs-glass-cta rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ borderColor: "#FF5A26" }}
+                          className="rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: "#FF5A26", color: "#0B0B0C", border: "1px solid #FF5A26" }}
                           title="Opens the analysis task here. Generate it to get the voice-over script, the timeline and the animations.">Open it and generate</button>
                       </div>
                     ) : (
@@ -1684,7 +1685,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                           });
                         } finally { setAnalysisBusy(null); }
                       }}
-                        className="cs-glass-cta rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50" style={{ borderColor: "#FF5A26" }}
+                        className="rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-50" style={{ background: "#FF5A26", color: "#0B0B0C", border: "1px solid #FF5A26" }}
                         title="Makes a voice-over task for this moment: the clip plays, then the channel's analysis. Animations are drawn in the house style, beside the clip.">
                         {analysisBusy === key ? "Creating…" : "Make analysis video from this moment"}
                       </button>
