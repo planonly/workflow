@@ -1040,6 +1040,18 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const [analyses, setAnalyses] = useState({}); // made this session: key -> { forResult, out, id }
   const [hillProg, setHillProg] = useState(null); // { key, i, n, stage }
   const [hillErr, setHillErr] = useState({});
+  const [hillVo, setHillVo] = useState({ stages: {}, anims: [], thought: "", preview: null, searches: [] });
+  const [, setHillTick] = useState(0);
+  useEffect(() => { if (!hillProg) return undefined; const t = setInterval(() => setHillTick((x) => x + 1), 1000); return () => clearInterval(t); }, [!!hillProg]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a moment's own video: made this session, or saved under this task (this package's, else the newest for the same moment)
+  const analysisFor = (v) => {
+    const key = momentKeyOf(v);
+    const pkgId = viewedPkg ? viewedPkg.id : savedPkgId;
+    const mine = analyses[key] && analyses[key].forResult === (viewedPkg ? null : liveResult) ? analyses[key] : null;
+    const forKey = !mine ? [...(clipPackages || []), ...(olderPackages[taskId] || [])].filter((p) => p.parentPkgId && p.taskId === (taskId || null) && p.momentKey === key).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)) : [];
+    const server = forKey.find((p) => pkgId && p.parentPkgId === pkgId) || forKey[0] || null;
+    return { key, pkgId, server, aId: mine ? mine.id : server ? server.id : null, aPkg: mine ? mine.out : server ? (bodies[server.id] || server) : null };
+  };
   const [bodies, setBodies] = useState({});
   const bodyAsked = useRef(new Set());
   const hillAbortRef = useRef(null);
@@ -1049,12 +1061,26 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     const excerpt = momentExcerpt(transcript, video.segmentStartsWith, video.segmentEndsWith);
     const ctx = { ...(taskContext || {}), outputType: "voiceover", voFormat: "clipAnalysis", voAngle: nw.angle || "", momentWhy: nw.why || "",
       title: video.titleDescriptive || video.titleQuote || (taskContext && taskContext.title) || "", verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions, ...(forced || {}) };
-    setHillProg({ key, i, n, stage: "Starting" });
+    setHillProg({ key, i, n, stage: "Starting", t0: Date.now() });
+    setHillVo({ stages: {}, anims: [], thought: "", preview: null, searches: [] });
+    let thought = ""; let lastPaint = 0;
     setHillErr((e) => ({ ...e, [key]: "" }));
     const out = await generateVoiceover({
       history: [{ role: "user", content: buildVoiceoverPrompt(excerpt, ctx) }], apiKey: keys.anthropic, model: keys.model, mode: keys.voMode, designFree: keys.designFree,
       signal, wantReactionScript: false, noSearch, transcript: excerpt, title: ctx.title, task: ctx,
-      onStatus: (st) => { if (st.phase === "stage" && st.state === "active") setHillProg((p) => (p && p.key === key ? { ...p, stage: st.label || st.key } : p)); else if (st.phase === "writing" && st.field) setHillProg((p) => (p && p.key === key && p.stage !== st.field ? { ...p, stage: st.field } : p)); },
+      onStatus: (st) => {
+        if (st.phase === "stage") {
+          setHillVo((v) => ({ ...v, stages: { ...v.stages, [st.key]: { ...(v.stages[st.key] || {}), state: st.state } } }));
+          if (st.state === "active") { thought = ""; setHillVo((v) => ({ ...v, thought: "", preview: null })); setHillProg((p) => (p && p.key === key ? { ...p, stage: st.label || st.key } : p)); }
+          return;
+        }
+        if (st.phase === "anims") { setHillVo((v) => ({ ...v, anims: st.list.map((a) => ({ ...a, state: "waiting" })) })); return; }
+        if (st.phase === "anim") { setHillVo((v) => ({ ...v, anims: v.anims.map((a, j) => (j === st.i ? { ...a, state: st.state, note: st.note || a.note } : a)) })); return; }
+        if (st.phase === "thought") { thought = (thought + st.text).slice(-2000); if (Date.now() - lastPaint > 250) { lastPaint = Date.now(); const t = thought; setHillVo((v) => ({ ...v, thought: t })); } return; }
+        if (st.phase === "writing" && st.preview) { setHillVo((v) => ({ ...v, preview: st.preview })); }
+        if (st.phase === "searching" && st.query) setHillVo((v) => (v.searches.some((q) => q.query === st.query) ? v : { ...v, searches: [...v.searches, { query: st.query, sources: "" }] }));
+        if (st.phase === "writing" && st.field) setHillProg((p) => (p && p.key === key && p.stage !== st.field ? { ...p, stage: st.field } : p));
+      },
     });
     if (!out || out.parseFailed) throw new Error("The analysis video came back unusable. Try this moment again.");
     const pkg = { ...out, parentPkgId: parentId || null, momentKey: key, voFormat: "clipAnalysis", momentExcerpt: excerpt };
@@ -1741,14 +1767,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
 
               {hillDesk && activeVideo && (() => {
                 const nw = activeVideo.newsworthy || {};
-                const key = momentKeyOf(activeVideo);
-                const pkgId = viewedPkg ? viewedPkg.id : savedPkgId;
-                const mine = analyses[key] && analyses[key].forResult === (viewedPkg ? null : liveResult) ? analyses[key] : null;
-                // this package's own video for the moment; else the newest one made for the same moment in this task (an added part saves a new version)
-                const forKey = !mine ? [...(clipPackages || []), ...(olderPackages[taskId] || [])].filter((p) => p.parentPkgId && p.taskId === taskId && p.momentKey === key).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)) : [];
-                const server = forKey.find((p) => pkgId && p.parentPkgId === pkgId) || forKey[0] || null;
-                const aId = mine ? mine.id : server ? server.id : null;
-                const aPkg = mine ? mine.out : server ? (bodies[server.id] || (clipPackages || []).find((p) => p.id === server.id) || server) : null;
+                const { key, pkgId, server, aId, aPkg } = analysisFor(activeVideo);
                 if (server && server.bodyPath && !bodies[server.id] && onFetchPackageBody && !bodyAsked.current.has(server.id)) bodyAsked.current.add(server.id), onFetchPackageBody(server).then((full) => setBodies((b) => ({ ...b, [server.id]: full }))).catch(() => {});
                 const prog = hillProg && hillProg.key === key ? hillProg : null;
                 const err = hillErr[key];
@@ -1762,10 +1781,14 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       </div>
                     )}
                     {prog ? (
-                      <div className="cs-glass rounded-xl p-3 flex items-center gap-3" style={{ borderColor: "rgba(255,90,38,0.45)" }} data-testid="moment-video-progress">
-                        <span className="cs-spin" style={{ width: 12, height: 12, borderRadius: 6, border: "2px solid #FF5A26", borderTopColor: "transparent", display: "inline-block" }} />
-                        <p style={{ color: "rgba(255,255,255,0.8)" }} className="text-xs flex-1">Making this moment's video{prog.n > 1 ? ` (${prog.i + 1} of ${prog.n})` : ""}: {prog.stage}…</p>
-                        <button onClick={() => hillAbortRef.current && hillAbortRef.current.abort()} className="rounded-lg px-3 py-1 text-xs font-semibold" style={{ border: `1px solid ${COLORS.danger}`, color: "#fff" }}>Cancel</button>
+                      <div className="flex flex-col gap-3" data-testid="moment-video-progress">
+                        <div className="cs-glass rounded-xl p-3 flex items-center gap-3" style={{ borderColor: "rgba(255,90,38,0.45)" }}>
+                          <span className="cs-spin" style={{ width: 12, height: 12, borderRadius: 6, border: "2px solid #FF5A26", borderTopColor: "transparent", display: "inline-block" }} />
+                          <p style={{ color: "rgba(255,255,255,0.85)" }} className="text-xs flex-1">Making {prog.n > 1 ? `video ${prog.i + 1} of ${prog.n}` : "the video"}: the packaging, the analysis script, then the animations. It appears here when it's done.</p>
+                          <button onClick={() => hillAbortRef.current && hillAbortRef.current.abort()} className="rounded-lg px-3 py-1 text-xs font-semibold" style={{ border: `1px solid ${COLORS.danger}`, color: "#fff" }}>Cancel</button>
+                        </div>
+                        <VoProgress stages={hillVo.stages} anims={hillVo.anims} thought={hillVo.thought} preview={hillVo.preview} searches={hillVo.searches} steps={[]} elapsedMs={Date.now() - (prog.t0 || Date.now())}
+                          now={hillVo.anims.length && hillVo.stages.animations && hillVo.stages.animations.state === "active" ? `Drawing the animations · ${hillVo.anims.filter((x) => ["done", "warn"].includes(x.state)).length} of ${hillVo.anims.length} ready` : null} />
                       </div>
                     ) : hillProg && !aPkg ? (
                       <p style={{ color: "rgba(255,255,255,0.55)" }} className="text-xs">Waiting: the videos are made one moment at a time.</p>
@@ -2267,7 +2290,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
             </>
           )}
 
-          {result && !viewingHistory && liveHistory.length > 0 && (
+          {result && result.kind !== "hill" && !viewingHistory && liveHistory.length > 0 && (
             <div className="flex gap-2">
               <input value={refine} onChange={(e) => setRefine(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && sendRefinement()}
@@ -2505,8 +2528,12 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   {videos.length} video{videos.length === 1 ? "" : "s"}{notUsed.length ? ` · ${notUsed.length} part${notUsed.length === 1 ? "" : "s"} left out` : ""}
                   {result.splitReasoning && <InfoNote accent={COLORS.violet}>{result.splitReasoning}</InfoNote>}
                 </span>
-                {stats && <span data-testid="gen-took">Took {formatDuration(stats.durationMs / 1000)}</span>}
-                {stats && isSupervisor && stats.usage && (
+                {stats && result.kind === "hill" ? (() => {
+                  const made = videos.map((v) => analysisFor(v).aPkg).filter(Boolean);
+                  const usd = (stats.cost && stats.cost.usd ? stats.cost.usd : 0) + made.reduce((t, p) => t + ((p.stats && p.stats.cost && p.stats.cost.usd) || 0), 0);
+                  return <span data-testid="gen-took">{made.length} of {videos.length} video{videos.length === 1 ? "" : "s"} made{isSupervisor && usd ? ` · ≈ $${usd < 0.1 ? usd.toFixed(3) : usd.toFixed(2)} so far` : ""}</span>;
+                })() : stats && <span data-testid="gen-took">Took {formatDuration(stats.durationMs / 1000)}</span>}
+                {stats && result.kind !== "hill" && isSupervisor && stats.usage && (
                   <span data-testid="gen-usage" title="Estimated from list prices. Only admins see this.">
                     {cost ? `≈ $${cost.usd < 0.1 ? cost.usd.toFixed(3) : cost.usd.toFixed(2)} · ` : ""}{stats.cost && stats.cost.calls ? `${stats.cost.calls} calls · ` : ""}{(shownUsage.input + shownUsage.cacheWrite + shownUsage.cacheRead).toLocaleString("en-US")} tokens in · {shownUsage.output.toLocaleString("en-US")} out · {shownUsage.searches} search{shownUsage.searches === 1 ? "" : "es"}
                   </span>
