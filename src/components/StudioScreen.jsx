@@ -8,7 +8,7 @@ import { setProviderKeys } from "../lib/providers";
 import VoProgress from "./VoProgress";
 import { parseSources, composeSources, nameFromFile } from "../lib/sources";
 import SourceDialog from "./SourceDialog";
-import { getKeys, setKeys, generatePackage, generateVoiceover, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport, voPlanFor } from "../lib/ai";
+import { getKeys, setKeys, generatePackage, generateVoiceover, splitMoments, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport, voPlanFor } from "../lib/ai";
 
 // "00:14:22 - 00:14:51" -> 29. Returns null if the range can't be parsed.
 function parseTimecodeSeconds(range) {
@@ -802,8 +802,10 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   // voice-over generator; everything else is the normal clip package.
   // a package the editor chose from the candidates: the next run writes the video from it
   const forcedPackageRef = useRef(null);
+  const hillRunRef = useRef(false);
   const run = async (message, prior, voRun = !!(liveResult && liveResult.kind === "voiceover" && prior.length)) => {
     const forced = forcedPackageRef.current; forcedPackageRef.current = null;
+    const hillRun = hillRunRef.current; hillRunRef.current = false;
     setBusy(true); setError(""); setViewedPkg(null); setCurrentStatus(null); setSourcesChecked(0); // a new generation is always "current"
     runStartRef.current = Date.now();
     setShowHome(false);
@@ -818,7 +820,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     abortControllerRef.current = controller;
     try {
       const next = [...prior, { role: "user", content: message }];
-      const out = await (voRun ? generateVoiceover : generatePackage)({
+      const out = await (voRun ? generateVoiceover : hillRun ? hillSplit : generatePackage)({
         history: next, apiKey: keys.anthropic, model: keys.model, mode: keys.voMode, designFree: keys.designFree,
         signal: controller.signal, wantReactionScript: voRun ? false : wantReactionScript, noSearch,
         transcript, title: selectedTask ? selectedTask.title : "",
@@ -957,6 +959,22 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     const fail = (msg) => setSkippedErrors((e) => ({ ...e, [key]: msg }));
     if (missingKey) { fail(isSupervisor ? "Add your Anthropic API key in Profile first." : "Clip Studio isn't set up yet — please tell an admin."); return; }
     const portion = sliceBetween(transcript, entry.startsWith, entry.endsWith);
+    if (result.kind === "hill") {
+      if (!portion) { fail("Couldn't find this part in the loaded transcript. Load the same transcript this run was made from and try again."); return; }
+      const newVideo = { segmentLabel: entry.label || "Added part", segmentStartsWith: entry.startsWith, segmentEndsWith: entry.endsWith, newsworthy: { why: "", angle: "" } };
+      const pos = (v) => (v.segmentStartsWith ? transcript.indexOf(v.segmentStartsWith) : -1);
+      let nextVideos = [...(result.videos || []), newVideo];
+      if (nextVideos.every((v) => pos(v) !== -1)) nextVideos = [...nextVideos].sort((a, b) => pos(a) - pos(b));
+      const { id: _drop, ...rest } = result;
+      const next = { ...rest, videos: nextVideos, notUsed: (result.notUsed || []).filter((n) => n !== entry), doneKeys: doneKeysNow };
+      pendingSelectRef.current = nextVideos.indexOf(newVideo);
+      if (viewedPkg) setViewedPkg(null);
+      setLiveResult(next);
+      const sid = onSavePackage ? await Promise.resolve(onSavePackage(taskId || null, next)).catch(() => null) : null;
+      if (sid) { setSavedPkgId(sid); setSaveStatus("saved"); if (onSaveTranscript) onSaveTranscript(sid, transcript); }
+      makeAllAnalyses(next, sid, momentKeyOf(newVideo));
+      return;
+    }
     if (!portion) { fail("Couldn't find this part in the loaded transcript, so it can't be generated on its own. Load the same transcript this package was made from and try again."); return; }
     setSkippedBusy(key); setSkippedErrors((e) => ({ ...e, [key]: "" }));
     try {
@@ -1005,6 +1023,19 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   // under this task (so the timeline's audio and files keep their own place),
   // linked to the package by parentPkgId and to its moment by momentKey.
   const hillDesk = !isVoTask && !(taskContext && taskContext.contentFormat === "short") && !wantInterviewScript && !wantReactionScript;
+  // a long session is split into its videos; a short clip (or Split switched off) is one video, with no call at all
+  const hillSplit = async ({ signal, onStatus }) => {
+    const words = cleanTranscript(transcript).split(/\s+/).filter(Boolean).length;
+    const t0 = Date.now();
+    if (words < 1200 || !wantMultipleVideos) {
+      return { kind: "hill", videos: [{ segmentLabel: (taskContext && taskContext.title) || "This clip", segmentStartsWith: "", segmentEndsWith: "", newsworthy: {} }], notUsed: [], splitReasoning: "", raw: "",
+        stats: { model: keys.model, usage: { input: 0, output: 0, searches: 0, cacheRead: 0, cacheWrite: 0 }, cost: { usd: 0 }, steps: [], totalMs: Date.now() - t0 } };
+    }
+    const sp = await splitMoments({ transcript, task: taskContext, apiKey: keys.anthropic, model: keys.model, signal, onStatus, noSearch });
+    if (!sp.videos.length) throw new Error("The split found no moments in this transcript. Check it's the full session, or switch Split off in Options to make it one video.");
+    return { kind: "hill", videos: sp.videos, notUsed: sp.notUsed, splitReasoning: sp.splitReasoning, raw: "",
+      stats: { model: keys.model, usage: (sp.meter && sp.meter.total) || { input: 0, output: 0, searches: sp.searchCount }, cost: sp.meter, steps: [], totalMs: Date.now() - t0 } };
+  };
   const momentKeyOf = (v) => (v && (v.segmentStartsWith || v.titleDescriptive || v.titleQuote || v.segmentLabel)) || "";
   const [analyses, setAnalyses] = useState({}); // made this session: key -> { forResult, out, id }
   const [hillProg, setHillProg] = useState(null); // { key, i, n, stage }
@@ -1012,12 +1043,12 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const [bodies, setBodies] = useState({});
   const bodyAsked = useRef(new Set());
   const hillAbortRef = useRef(null);
-  const makeAnalysis = async (video, parentId, forResult, signal, i, n) => {
+  const makeAnalysis = async (video, parentId, forResult, signal, i, n, forced) => {
     const key = momentKeyOf(video);
     const nw = video.newsworthy || {};
     const excerpt = momentExcerpt(transcript, video.segmentStartsWith, video.segmentEndsWith);
     const ctx = { ...(taskContext || {}), outputType: "voiceover", voFormat: "clipAnalysis", voAngle: nw.angle || "", momentWhy: nw.why || "",
-      title: video.titleDescriptive || video.titleQuote || (taskContext && taskContext.title) || "", verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions };
+      title: video.titleDescriptive || video.titleQuote || (taskContext && taskContext.title) || "", verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions, ...(forced || {}) };
     setHillProg({ key, i, n, stage: "Starting" });
     setHillErr((e) => ({ ...e, [key]: "" }));
     const out = await generateVoiceover({
@@ -1034,14 +1065,14 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
       if (id && onSaveTranscript) onSaveTranscript(id, excerpt);
     }
   };
-  const makeAllAnalyses = async (pkgOut, parentId, only) => {
+  const makeAllAnalyses = async (pkgOut, parentId, only, forced) => {
     if (missingKey) return;
     const controller = new AbortController(); hillAbortRef.current = controller;
     const list = (pkgOut.videos || []).filter((v) => !only || momentKeyOf(v) === only);
     try {
       for (let i = 0; i < list.length; i++) {
         if (controller.signal.aborted) break;
-        try { await makeAnalysis(list[i], parentId, pkgOut, controller.signal, i, list.length); }
+        try { await makeAnalysis(list[i], parentId, pkgOut, controller.signal, i, list.length, forced); }
         catch (e) { if (e && e.cancelled) break; setHillErr((m) => ({ ...m, [momentKeyOf(list[i])]: errorText(e, isSupervisor) })); }
       }
     } finally { hillAbortRef.current = null; setHillProg(null); }
@@ -1054,6 +1085,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
       run(buildVoiceoverPrompt(transcript, { ...(taskContext || {}), verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions }), [], true);
       return;
     }
+    // Hill Desk: split a long session into its videos (a short clip is one video), then make each video
+    if (hillDesk) { hillRunRef.current = true; run("Hill Desk", [], false); return; }
     run(buildPrompt(transcript, { ...(taskContext || {}), verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions, wantShorts, wantMultipleVideos, wantAnchorScript, anchorScriptWordTarget, anchorScriptCustomInstructions, wantInterviewScript, wantReactionScript, reactionScriptWantOutro }), []);
   };
 
@@ -1738,7 +1771,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       <p style={{ color: "rgba(255,255,255,0.55)" }} className="text-xs">Waiting: the videos are made one moment at a time.</p>
                     ) : null}
                     {aPkg && aPkg.voiceover && !prog && (
-                      <VoiceoverPanel result={aPkg} sharedFilesId={taskId ? `hill:${taskId}` : null} transcript={aPkg.momentExcerpt || transcript} title={activeVideo.titleDescriptive || (taskContext && taskContext.title) || ""} clipAnalysis format=""
+                      <VoiceoverPanel result={aPkg} onUsePackage={hillProg ? null : (pkgPick, all) => makeAllAnalyses(result, pkgId, key, { forcedPackage: pkgPick, packageCandidates: all })} sharedFilesId={taskId ? `hill:${taskId}` : null} transcript={aPkg.momentExcerpt || transcript} title={activeVideo.titleDescriptive || (taskContext && taskContext.title) || ""} clipAnalysis format=""
                         packageId={aId} serverPkg={(aId && (clipPackages || []).find((p) => p.id === aId)) || null}
                         aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
                         onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript: aPkg.momentExcerpt || transcript, outlet: (selectedTask && selectedTask.event && selectedTask.event.organization) || "", apiKey: keys.anthropic, ...(() => { const p = voPlanFor(keys.voMode); return { model: p.design, lean: p.lean, free: keys.designFree }; })() })) : null} />
@@ -1870,6 +1903,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 </div>
               )}
 
+              {result.kind !== "hill" && (<>
               <Section accent={COLORS.violet} title="Headline, nameplates & date" delay={0}
                 onRegenerate={(note) => handleRegenerate("headline", note)} regenerating={regeneratingSection === "headline"} regenerateError={regenerateErrors.headline} regenerateStatus={regeneratingSection === "headline" ? regenerateStatus : null}
                   history={sectionHistory[historyKey("headline")]} onRestore={(i) => restoreVersion("headline", i)} onCancelRegenerate={() => regenAbortControllerRef.current && regenAbortControllerRef.current.abort()}>
@@ -2204,6 +2238,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 </Section>
               )}
 
+              </>)}
               <Section accent={"rgba(255,255,255,0.4)"} title="Source" delay={350}>
                 {taskContext && taskContext.event && taskContext.event.source ? (
                   <CopyBlock label="Source" value={taskContext.event.source} multiline />

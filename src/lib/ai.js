@@ -725,6 +725,34 @@ EVERYTHING ELSE goes in "notUsed", in transcript order, so videos and notUsed en
 
 FOR EVERY VIDEO, add "newsworthy" (right after "clipType"): { "why": "one or two sentences: why this matters beyond the room, the real significance, specific", "angle": "the analysis a voice-over should add after the clip plays: the context, history, motive or consequence that the clip itself doesn't give, as one line", "strength": a number from 1 to 10 }. List the videos strongest first. splitReasoning says which moments you chose and why, and what kind of material you left out.`;
 
+// ---- Hill Desk: splitting a long session into its videos ---------------------
+// Only splitting: which stretches are videos, and why each is news. No titles,
+// thumbnails or metadata: each video plans its own packaging when it is made.
+const SPLIT_SYSTEM = `You are the political editor of a YouTube news channel. You are given the transcript of a long congressional session (a hearing, a floor debate, a briefing). Your one job: decide which stretches of it become videos on the channel. Do not write titles, thumbnails, descriptions or scripts; each video gets those later.
+
+${MOMENTS_RULES.split("EVERYTHING ELSE")[0].replace("NEWSWORTHY MOMENTS ONLY — this overrides the MULTIPLE VIDEOS and LEAVING PARTS OUT rules above wherever they conflict. ", "")}
+CUT POINTS. "startsWith" and "endsWith" are 6 to 12 words copied character for character from the transcript (one continuous run that really appears, so the editor can search it): the first words of the video and its last words. Begin where the setup begins (the question or the line that starts it) and end only after the payoff has landed.
+
+Return ONLY JSON:
+{ "videos": [ { "label": "a few words: who and what", "speaker": "the main speaker", "startsWith": "...", "endsWith": "...", "why": "one or two sentences: why this matters beyond the room, specific", "angle": "the analysis a voice-over adds after the clip: context, history, motive or consequence the clip doesn't give, one line", "strength": 1-10 } ],
+  "notUsed": [ { "label": "...", "startsWith": "6-12 exact words where it starts", "endsWith": "6-12 exact words where it ends", "reason": "honestly why it isn't a video" } ],
+  "splitReasoning": "two or three sentences: why these moments, and what was left out" }
+List the videos strongest first.`;
+
+export async function splitMoments({ transcript, task, apiKey, model, signal, onStatus, noSearch }) {
+  const meter = startMeter();
+  try {
+    const head = [task && task.title ? `Assignment: ${task.title}` : "", task && task.description ? `Notes: ${task.description}` : "", task && task.aiContext ? `Context: ${task.aiContext}` : ""].filter(Boolean).join("\n");
+    const { parsed, searchCount } = await streamAndParse({ system: SPLIT_SYSTEM, messages: [{ role: "user", content: `${head}\n\nTRANSCRIPT:\n${cleanTranscript(transcript)}`.slice(0, 400000) }], model, apiKey, maxTokens: 6000,
+      maxSearches: noSearch ? 0 : 3, onStatus, signal, stage: "Splitting the session into its videos" });
+    const raw = (parsed && Array.isArray(parsed.videos) ? parsed.videos : []).filter((v) => v && v.startsWith);
+    return { videos: raw.map((v) => ({ segmentLabel: String(v.label || v.speaker || "Moment"), speaker: String(v.speaker || ""), segmentStartsWith: String(v.startsWith), segmentEndsWith: String(v.endsWith || ""),
+      newsworthy: { why: String(v.why || ""), angle: String(v.angle || ""), strength: +v.strength || 0 } })),
+      notUsed: (parsed && Array.isArray(parsed.notUsed) ? parsed.notUsed : []).filter((n) => n && n.label).map((n) => ({ label: String(n.label), startsWith: String(n.startsWith || ""), endsWith: String(n.endsWith || ""), reason: String(n.reason || "") })),
+      splitReasoning: String((parsed && parsed.splitReasoning) || ""), searchCount: searchCount || 0, meter: meterSummary(meter.calls) };
+  } finally { meter.stop(); }
+}
+
 export function buildPrompt(transcript, task) {
   const bits = contextBits(task);
   if (task && task.monetised) {
