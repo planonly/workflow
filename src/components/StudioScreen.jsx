@@ -1040,6 +1040,13 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const [analyses, setAnalyses] = useState({}); // made this session: key -> { forResult, out, id }
   const [hillProg, setHillProg] = useState(null); // { key, i, n, stage }
   const [hillErr, setHillErr] = useState({});
+  // closing the tab while a moment's video is being made asks first, same as any other run
+  useEffect(() => {
+    if (!hillProg) return undefined;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ""; return ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [!!hillProg]); // eslint-disable-line react-hooks/exhaustive-deps
   const [hillVo, setHillVo] = useState({ stages: {}, anims: [], thought: "", preview: null, searches: [] });
   const [, setHillTick] = useState(0);
   useEffect(() => { if (!hillProg) return undefined; const t = setInterval(() => setHillTick((x) => x + 1), 1000); return () => clearInterval(t); }, [!!hillProg]); // eslint-disable-line react-hooks/exhaustive-deps
