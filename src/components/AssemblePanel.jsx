@@ -23,12 +23,23 @@ export function LookNote({ look }) {
 }
 
 // The editor's files for a package (footage, photos, source video, music), kept in this browser.
-export function useAssets(packageId, verticalFor, setVertical) {
+export function useAssets(packageId, verticalFor, setVertical, sharedId) {
   const pkg = packageId || "unsaved";
+  // a Hill Desk moment: the source video is the same hearing for every moment, so it's kept once per task
+  const home = (slot) => (sharedId && slot === "source" ? sharedId : pkg);
   const [files, setFiles] = useState({});
   const [err, setErr] = useState("");
-  useEffect(() => { let on = true; listAssets(pkg).then((f) => { if (on) setFiles(f || {}); }).catch(() => {}); return () => { on = false; }; }, [pkg]);
-  const save = async (slot, rec) => { setFiles((f) => ({ ...f, [slot]: rec })); try { await putAsset(pkg, slot, rec); } catch (e) { setErr("This browser couldn't keep the file (storage full?). It works until the page reloads."); } };
+  useEffect(() => {
+    let on = true;
+    Promise.all([listAssets(pkg), sharedId ? listAssets(sharedId) : Promise.resolve({})]).then(([f, sh]) => {
+      if (!on) return;
+      const all = { ...(f || {}) };
+      if (sharedId) { delete all.source; if (sh && sh.source) all.source = sh.source; }
+      setFiles(all);
+    }).catch(() => {});
+    return () => { on = false; };
+  }, [pkg, sharedId]);
+  const save = async (slot, rec) => { setFiles((f) => ({ ...f, [slot]: rec })); try { await putAsset(home(slot), slot, rec); } catch (e) { setErr("This browser couldn't keep the file (storage full?). It works until the page reloads."); } };
   const add = async (slot, file, opts = {}) => {
     if (!file) return;
     setErr("");
@@ -40,7 +51,7 @@ export function useAssets(packageId, verticalFor, setVertical) {
     if (opts.shot && d.w && d.h && d.h > d.w && verticalFor && !verticalFor(slot)) setVertical(slot, "pillar");
   };
   const update = (slot, patch) => { const rec = files[slot]; if (rec) save(slot, { ...rec, ...patch }); };
-  const drop = async (slot) => { setFiles((f) => { const { [slot]: _x, ...rest } = f; return rest; }); try { await dropAsset(pkg, slot); } catch (e) { /* gone */ } };
+  const drop = async (slot) => { setFiles((f) => { const { [slot]: _x, ...rest } = f; return rest; }); try { await dropAsset(home(slot), slot); } catch (e) { /* gone */ } };
   return { pkg, files, add, update, drop, err };
 }
 

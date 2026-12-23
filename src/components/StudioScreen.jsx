@@ -585,9 +585,9 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     // eslint-disable-next-line
   }, [taskId, selectedDone]);
   const taskPackages = useMemo(() => {
-    const live = (clipPackages || []).filter((p) => p.taskId === taskId);
+    const live = (clipPackages || []).filter((p) => p.taskId === taskId && !p.parentPkgId);
     const seen = new Set(live.map((p) => p.id));
-    const extra = (olderPackages[taskId] || []).filter((p) => !seen.has(p.id));
+    const extra = (olderPackages[taskId] || []).filter((p) => !seen.has(p.id) && !p.parentPkgId);
     return [...live, ...extra].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
   }, [clipPackages, taskId, olderPackages]);
   // Which anchor scripts already have a script task created from this
@@ -906,14 +906,17 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         // completes on its own after this stops watching it.
         const timedOut = Symbol("timeout");
         const timeout = new Promise((resolve) => setTimeout(() => resolve(timedOut), 20000));
-        Promise.race([onSavePackage(taskId || null, out), timeout])
+        const savedP = Promise.race([onSavePackage(taskId || null, out), timeout])
           .then((savedId) => {
-            if (savedId === timedOut) { setSaveStatus("failed"); return; }
+            if (savedId === timedOut) { setSaveStatus("failed"); return null; }
             setSaveStatus(savedId ? "saved" : "failed");
             if (savedId) { setSavedPkgId(savedId); dropBackup(runBackupRef.current); }
             if (savedId && onSaveTranscript) onSaveTranscript(savedId, transcript);
+            return savedId || null;
           })
-          .catch(() => setSaveStatus("failed"));
+          .catch(() => { setSaveStatus("failed"); return null; });
+        // Hill Desk: the same Generate goes on to make every moment's video (the clip, then our analysis)
+        if (!voRun && hillDesk && Array.isArray(out.videos) && out.videos.length) savedP.then((pid) => makeAllAnalyses(out, pid));
       }
       return;
     } catch (e) {
@@ -996,6 +999,54 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     setLiveHistory([]);
     run(buildVoiceoverPrompt(transcript, { ...(taskContext || {}), verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions }), [], true);
   };
+  // ---- Hill Desk: each moment's video, made in the same task -------------------
+  // One Generate: the package picks the moments, then each moment gets its
+  // analysis voice-over, timeline and animations. Each is saved as its own run
+  // under this task (so the timeline's audio and files keep their own place),
+  // linked to the package by parentPkgId and to its moment by momentKey.
+  const hillDesk = !isVoTask && !(taskContext && taskContext.contentFormat === "short") && !wantInterviewScript && !wantReactionScript;
+  const momentKeyOf = (v) => (v && (v.segmentStartsWith || v.titleDescriptive || v.titleQuote || v.segmentLabel)) || "";
+  const [analyses, setAnalyses] = useState({}); // made this session: key -> { forResult, out, id }
+  const [hillProg, setHillProg] = useState(null); // { key, i, n, stage }
+  const [hillErr, setHillErr] = useState({});
+  const [bodies, setBodies] = useState({});
+  const bodyAsked = useRef(new Set());
+  const hillAbortRef = useRef(null);
+  const makeAnalysis = async (video, parentId, forResult, signal, i, n) => {
+    const key = momentKeyOf(video);
+    const nw = video.newsworthy || {};
+    const excerpt = momentExcerpt(transcript, video.segmentStartsWith, video.segmentEndsWith);
+    const ctx = { ...(taskContext || {}), outputType: "voiceover", voFormat: "clipAnalysis", voAngle: nw.angle || "", momentWhy: nw.why || "",
+      title: video.titleDescriptive || video.titleQuote || (taskContext && taskContext.title) || "", verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions };
+    setHillProg({ key, i, n, stage: "Starting" });
+    setHillErr((e) => ({ ...e, [key]: "" }));
+    const out = await generateVoiceover({
+      history: [{ role: "user", content: buildVoiceoverPrompt(excerpt, ctx) }], apiKey: keys.anthropic, model: keys.model, mode: keys.voMode, designFree: keys.designFree,
+      signal, wantReactionScript: false, noSearch, transcript: excerpt, title: ctx.title, task: ctx,
+      onStatus: (st) => { if (st.phase === "stage" && st.state === "active") setHillProg((p) => (p && p.key === key ? { ...p, stage: st.label || st.key } : p)); else if (st.phase === "writing" && st.field) setHillProg((p) => (p && p.key === key && p.stage !== st.field ? { ...p, stage: st.field } : p)); },
+    });
+    if (!out || out.parseFailed) throw new Error("The analysis video came back unusable. Try this moment again.");
+    const pkg = { ...out, parentPkgId: parentId || null, momentKey: key, voFormat: "clipAnalysis", momentExcerpt: excerpt };
+    setAnalyses((m) => ({ ...m, [key]: { forResult, out: pkg, id: null } }));
+    if (onSavePackage) {
+      const id = await Promise.resolve(onSavePackage(taskId || null, pkg)).catch(() => null);
+      if (id) setAnalyses((m) => (m[key] && m[key].out === pkg ? { ...m, [key]: { ...m[key], id } } : m));
+      if (id && onSaveTranscript) onSaveTranscript(id, excerpt);
+    }
+  };
+  const makeAllAnalyses = async (pkgOut, parentId, only) => {
+    if (missingKey) return;
+    const controller = new AbortController(); hillAbortRef.current = controller;
+    const list = (pkgOut.videos || []).filter((v) => !only || momentKeyOf(v) === only);
+    try {
+      for (let i = 0; i < list.length; i++) {
+        if (controller.signal.aborted) break;
+        try { await makeAnalysis(list[i], parentId, pkgOut, controller.signal, i, list.length); }
+        catch (e) { if (e && e.cancelled) break; setHillErr((m) => ({ ...m, [momentKeyOf(list[i])]: errorText(e, isSupervisor) })); }
+      }
+    } finally { hillAbortRef.current = null; setHillProg(null); }
+  };
+
   const generate = () => {
     if (!transcript.trim()) return;
     setLiveHistory([]);
@@ -1655,41 +1706,50 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 </div>
               )}
 
-              {!isVoTask && activeVideo && (activeVideo.newsworthy || onCreateAnalysisTask) && (() => {
+              {hillDesk && activeVideo && (() => {
                 const nw = activeVideo.newsworthy || {};
-                const key = activeVideo.segmentStartsWith || activeVideo.titleDescriptive || activeVideo.titleQuote || "";
-                const made = (tasks || []).find((x) => x.sourceTaskId === taskId && x.momentKey === key && x.voFormat === "clipAnalysis");
+                const key = momentKeyOf(activeVideo);
+                const pkgId = viewedPkg ? viewedPkg.id : savedPkgId;
+                const mine = analyses[key] && analyses[key].forResult === (viewedPkg ? null : liveResult) ? analyses[key] : null;
+                // this package's own video for the moment; else the newest one made for the same moment in this task (an added part saves a new version)
+                const forKey = !mine ? [...(clipPackages || []), ...(olderPackages[taskId] || [])].filter((p) => p.parentPkgId && p.taskId === taskId && p.momentKey === key).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)) : [];
+                const server = forKey.find((p) => pkgId && p.parentPkgId === pkgId) || forKey[0] || null;
+                const aId = mine ? mine.id : server ? server.id : null;
+                const aPkg = mine ? mine.out : server ? (bodies[server.id] || (clipPackages || []).find((p) => p.id === server.id) || server) : null;
+                if (server && server.bodyPath && !bodies[server.id] && onFetchPackageBody && !bodyAsked.current.has(server.id)) bodyAsked.current.add(server.id), onFetchPackageBody(server).then((full) => setBodies((b) => ({ ...b, [server.id]: full }))).catch(() => {});
+                const prog = hillProg && hillProg.key === key ? hillProg : null;
+                const err = hillErr[key];
                 return (
-                  <div className="cs-glass rounded-xl p-3 cs-rise" data-testid="moment-analysis" style={{ borderColor: "rgba(255,90,38,0.45)" }}>
-                    <p style={{ color: "#FF5A26" }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-1.5">
-                      Why this moment is news{Number.isFinite(Number(nw.strength)) && nw.strength ? ` · strength ${nw.strength}/10` : ""}
-                    </p>
-                    {nw.why && <p style={{ color: "rgba(255,255,255,0.82)" }} className="text-xs leading-relaxed mb-1.5">{nw.why}</p>}
-                    {nw.angle && <p style={{ color: "rgba(255,255,255,0.55)" }} className="text-xs leading-relaxed mb-2"><span style={{ color: "rgba(255,255,255,0.4)" }}>Analysis angle: </span>{nw.angle}</p>}
-                    {!nw.why && !nw.angle && <p style={{ color: "rgba(255,255,255,0.7)" }} className="text-xs leading-relaxed mb-2">This package is the titles, thumbnail and metadata. For the video itself (the clip, then the channel's analysis voice-over, with the timeline and animations), make the analysis video from this moment.</p>}
-                    {onCreateAnalysisTask && (made ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p style={{ color: "rgba(255,255,255,0.6)" }} className="text-[11px]">Analysis video task made: “{made.title}”.</p>
-                        <button onClick={() => setTaskId(made.id)} data-testid="moment-analysis-open"
-                          className="rounded-lg px-3 py-1.5 text-xs font-bold" style={{ background: "#FF5A26", color: "#0B0B0C", border: "1px solid #FF5A26" }}
-                          title="Opens the analysis task here. Generate it to get the voice-over script, the timeline and the animations.">Open it and generate</button>
+                  <div className="flex flex-col gap-3" data-testid="moment-video">
+                    {(nw.why || nw.angle) && (
+                      <div className="cs-glass rounded-xl p-3 cs-rise" style={{ borderColor: "rgba(255,90,38,0.45)" }}>
+                        <p style={{ color: "#FF5A26" }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-1.5">Why this moment is news{Number.isFinite(Number(nw.strength)) && nw.strength ? ` · strength ${nw.strength}/10` : ""}</p>
+                        {nw.why && <p style={{ color: "rgba(255,255,255,0.82)" }} className="text-xs leading-relaxed mb-1">{nw.why}</p>}
+                        {nw.angle && <p style={{ color: "rgba(255,255,255,0.55)" }} className="text-xs leading-relaxed"><span style={{ color: "rgba(255,255,255,0.4)" }}>Analysis angle: </span>{nw.angle}</p>}
                       </div>
-                    ) : (
-                      <button disabled={analysisBusy === key} onClick={async () => {
-                        setAnalysisBusy(key);
-                        try {
-                          await onCreateAnalysisTask({
-                            video: activeVideo, key,
-                            excerpt: momentExcerpt(transcript, activeVideo.segmentStartsWith, activeVideo.segmentEndsWith),
-                            sourceTaskId: taskId || null,
-                          });
-                        } finally { setAnalysisBusy(null); }
-                      }}
-                        className="rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-50" style={{ background: "#FF5A26", color: "#0B0B0C", border: "1px solid #FF5A26" }}
-                        title="Makes a voice-over task for this moment: the clip plays, then the channel's analysis. Animations are drawn in the house style, beside the clip.">
-                        {analysisBusy === key ? "Creating…" : "Make analysis video from this moment"}
-                      </button>
-                    ))}
+                    )}
+                    {prog ? (
+                      <div className="cs-glass rounded-xl p-3 flex items-center gap-3" style={{ borderColor: "rgba(255,90,38,0.45)" }} data-testid="moment-video-progress">
+                        <span className="cs-spin" style={{ width: 12, height: 12, borderRadius: 6, border: "2px solid #FF5A26", borderTopColor: "transparent", display: "inline-block" }} />
+                        <p style={{ color: "rgba(255,255,255,0.8)" }} className="text-xs flex-1">Making this moment's video{prog.n > 1 ? ` (${prog.i + 1} of ${prog.n})` : ""}: {prog.stage}…</p>
+                        <button onClick={() => hillAbortRef.current && hillAbortRef.current.abort()} className="rounded-lg px-3 py-1 text-xs font-semibold" style={{ border: `1px solid ${COLORS.danger}`, color: "#fff" }}>Cancel</button>
+                      </div>
+                    ) : hillProg && !aPkg ? (
+                      <p style={{ color: "rgba(255,255,255,0.55)" }} className="text-xs">Waiting: the videos are made one moment at a time.</p>
+                    ) : null}
+                    {aPkg && aPkg.voiceover && !prog && (
+                      <VoiceoverPanel result={aPkg} sharedFilesId={taskId ? `hill:${taskId}` : null} transcript={aPkg.momentExcerpt || transcript} title={activeVideo.titleDescriptive || (taskContext && taskContext.title) || ""} clipAnalysis format=""
+                        packageId={aId} serverPkg={(aId && (clipPackages || []).find((p) => p.id === aId)) || null}
+                        aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
+                        onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript: aPkg.momentExcerpt || transcript, outlet: (selectedTask && selectedTask.event && selectedTask.event.organization) || "", apiKey: keys.anthropic, ...(() => { const p = voPlanFor(keys.voMode); return { model: p.design, lean: p.lean, free: keys.designFree }; })() })) : null} />
+                    )}
+                    {!aPkg && !prog && !busy && (
+                      <div className="cs-glass rounded-xl p-3 flex flex-wrap items-center gap-3" style={{ borderColor: "rgba(255,90,38,0.45)" }}>
+                        <p style={{ color: "rgba(255,255,255,0.75)" }} className="text-xs flex-1 min-w-[240px]">{err ? <span style={{ color: COLORS.danger }}>{err}</span> : "This moment's video (the clip, then our analysis voice-over, with the timeline and animations) isn't made yet."}</p>
+                        <button disabled={!!hillProg || missingKey || !transcript.trim()} onClick={() => makeAllAnalyses(result, pkgId, key)} data-testid="moment-video-make"
+                          className="rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-40" style={{ background: "#FF5A26", color: "#0B0B0C", border: "1px solid #FF5A26" }}>{err ? "Try again" : "Make it here"}</button>
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -2242,11 +2302,11 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   // Saved runs per task, and the newest few overall, for the home screen.
   const runsByTask = useMemo(() => {
     const m = {};
-    (clipPackages || []).forEach((pkg) => { if (pkg.taskId) m[pkg.taskId] = (m[pkg.taskId] || 0) + 1; });
+    (clipPackages || []).forEach((pkg) => { if (pkg.taskId && !pkg.parentPkgId) m[pkg.taskId] = (m[pkg.taskId] || 0) + 1; });
     return m;
   }, [clipPackages]);
   const recentRuns = useMemo(
-    () => (clipPackages || []).filter((pkg) => pkg.taskId && taskById[pkg.taskId])
+    () => (clipPackages || []).filter((pkg) => pkg.taskId && !pkg.parentPkgId && taskById[pkg.taskId])
       .slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)).slice(0, 8),
     [clipPackages, taskById],
   );
@@ -2349,7 +2409,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
           <button onClick={() => abortControllerRef.current && abortControllerRef.current.abort()} data-testid="ws-cancel"
             style={{ ...wsBtn, borderColor: COLORS.danger, fontWeight: 700 }}>Cancel</button>
         ) : (
-          <button onClick={() => { setOptionsOpen(false); generate(); }} disabled={!transcript.trim() || missingKey} data-testid="ws-generate"
+          <button onClick={() => { setOptionsOpen(false); generate(); }} disabled={!transcript.trim() || missingKey || !!hillProg} data-testid="ws-generate"
             style={{ ...wsBtn, background: COLORS.teal, color: "#04211D", borderColor: COLORS.teal, fontWeight: 700, padding: "0 20px", opacity: (!transcript.trim() || missingKey) ? 0.4 : 1 }}
             className="disabled:cursor-not-allowed">
             {liveResult ? "Generate again" : isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : "Generate package"}
@@ -2755,7 +2815,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   <div className="flex items-center gap-2.5">{stepNum(3, false)}<span style={wsLabel}>Generate</span></div>
                   <p className="text-[15px] font-semibold leading-snug">{optionsSummary}</p>
                   <div className="flex flex-wrap gap-2 mt-auto">
-                    <button onClick={() => { setOptionsOpen(false); generate(); }} disabled={!transcript.trim() || missingKey} data-testid="ws-home-generate"
+                    <button onClick={() => { setOptionsOpen(false); generate(); }} disabled={!transcript.trim() || missingKey || !!hillProg} data-testid="ws-home-generate"
                       style={{ ...wsBtn, background: COLORS.teal, color: "#04211D", borderColor: COLORS.teal, fontWeight: 700, opacity: (!transcript.trim() || missingKey) ? 0.4 : 1 }}
                       className="disabled:cursor-not-allowed">{isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : "Generate package"}</button>
                     <button onClick={() => setOptionsOpen(true)} style={wsBtn}>Change options</button>

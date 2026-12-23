@@ -44,7 +44,7 @@ function Label({ children, color }) {
 }
 const ghost = "min-h-[40px] px-3 rounded-lg border text-[13px] font-semibold hover:brightness-125 transition-all disabled:opacity-40";
 
-export default function VoiceoverPanel({ onUsePackage = null, result, transcript, packageId, serverPkg, aiConfig, aiConfigReady = true, isSupervisor, onUpdatePackage, onUploadAudio, onUploadAsset, onDesign, title, clipAnalysis = false, format = "" }) {
+export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = null, result, transcript, packageId, serverPkg, aiConfig, aiConfigReady = true, isSupervisor, onUpdatePackage, onUploadAudio, onUploadAsset, onDesign, title, clipAnalysis = false, format = "" }) {
   // Screenshots and photos editors add to 3D animations: shown at once from
   // this browser, then saved with the package so everyone sees them.
   const [localAssets, setLocalAssets] = useState({});
@@ -66,7 +66,7 @@ export default function VoiceoverPanel({ onUsePackage = null, result, transcript
     if (packageId && onUpdatePackage) onUpdatePackage(packageId, { [`voTone.${id}`]: v });
   };
   const planRef = useRef(null), underRef = useRef(null);
-  const assets = useAssets(packageId, (sid) => verticalFor(sid), (sid, v) => setVertical(sid, v));
+  const assets = useAssets(packageId, (sid) => verticalFor(sid), (sid, v) => setVertical(sid, v), sharedFilesId);
   const verticalFor = (sid) => (localVertical[sid] !== undefined ? localVertical[sid] : (((serverPkg || {}).verticalShots || {})[sid] || ""));
   const setVertical = (sid, v) => {
     setLocalVertical((m) => ({ ...m, [sid]: v }));
