@@ -1655,7 +1655,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 </div>
               )}
 
-              {!ws && !isVoTask && activeVideo && (activeVideo.newsworthy || onCreateAnalysisTask) && (() => {
+              {!isVoTask && activeVideo && (activeVideo.newsworthy || onCreateAnalysisTask) && (() => {
                 const nw = activeVideo.newsworthy || {};
                 const key = activeVideo.segmentStartsWith || activeVideo.titleDescriptive || activeVideo.titleQuote || "";
                 const made = (tasks || []).find((x) => x.sourceTaskId === taskId && x.momentKey === key && x.voFormat === "clipAnalysis");
@@ -1667,7 +1667,12 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                     {nw.why && <p style={{ color: "rgba(255,255,255,0.82)" }} className="text-xs leading-relaxed mb-1.5">{nw.why}</p>}
                     {nw.angle && <p style={{ color: "rgba(255,255,255,0.55)" }} className="text-xs leading-relaxed mb-2"><span style={{ color: "rgba(255,255,255,0.4)" }}>Analysis angle: </span>{nw.angle}</p>}
                     {onCreateAnalysisTask && (made ? (
-                      <p style={{ color: "rgba(255,255,255,0.5)" }} className="text-[11px]">Analysis video task created: “{made.title}”. Open it from the task list to generate the voice-over.</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p style={{ color: "rgba(255,255,255,0.6)" }} className="text-[11px]">Analysis video task made: “{made.title}”.</p>
+                        <button onClick={() => setTaskId(made.id)} data-testid="moment-analysis-open"
+                          className="cs-glass-cta rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ borderColor: "#FF5A26" }}
+                          title="Opens the analysis task here. Generate it to get the voice-over script, the timeline and the animations.">Open it and generate</button>
+                      </div>
                     ) : (
                       <button disabled={analysisBusy === key} onClick={async () => {
                         setAnalysisBusy(key);
