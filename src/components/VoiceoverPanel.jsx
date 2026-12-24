@@ -4,7 +4,7 @@ import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABE
 import { speakTimed, audioSeconds, familyOf, tagsWorkWith } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 import ShortStudio from "./ShortStudio";
-import { useAssets, FileSlot, FilesBar, ThumbSection, LookNote } from "./AssemblePanel";
+import { useAssets, FileSlot, FilesBar, ThumbSection, LookNote, ClipTrimmer } from "./AssemblePanel";
 import { makeUnder } from "../lib/footage";
 import { mapData } from "./CustomCard";
 import MorphCard from "./MorphCard";
@@ -254,7 +254,9 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
       }
       if (kind === "clip") {
         const end = o.at + o.seconds, prior = (cut.clip || {})[o.id] || {};
-        const set = (dIn, dOut) => (c) => ({ ...c, clip: { ...(c.clip || {}), [o.id]: { in: fr((Number(prior.in) || 0) + dIn), out: fr((Number(prior.out) || 0) + dOut) } } });
+        const set = (dIn, dOut) => (c) => ({ ...c, clip: { ...(c.clip || {}), [o.id]: o.sourceIn != null && o.sourceOut != null
+          ? { srcIn: fr(Math.max(0, o.sourceIn + dIn)), srcOut: fr(o.sourceOut + dOut) }
+          : { in: fr((Number(prior.in) || 0) + dIn), out: fr((Number(prior.out) || 0) + dOut) } } });
         return {
           left: { value: o.at, min: o.at - (o.sourceIn != null ? Math.min(30, o.sourceIn) : 10), max: end - 0.5, ignore: [o.at], preview: (v) => ghost(v == null ? null : { [o.id]: { at: o.at, seconds: o.seconds - (v - o.at) } }), commit: done((v) => set(v - o.at, 0)) },
           right: { value: end, min: o.at + 0.5, max: end + 30, ignore: [end], preview: (v) => ghost(v == null ? null : { [o.id]: { at: o.at, seconds: v - o.at } }), commit: done((v) => set(0, v - end)) },
@@ -682,6 +684,11 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
             </div>
             {sel.type === "vo" ? voBody(sel) : (
               <React.Fragment>
+                {assets.files.source && assets.files.source.blob && !assets.files.source.unreadable && (
+                  <ClipTrimmer key={sel.id} f={assets.files.source} clip={sel} name={nameOf(sel)}
+                    onSet={(srcIn, srcOut) => applyCut((c) => ({ ...c, clip: { ...(c.clip || {}), [sel.id]: { srcIn: fr(srcIn), srcOut: fr(srcOut) } } }))}
+                    onReset={(cut.clip || {})[sel.id] ? () => applyCut((c) => { const { [sel.id]: _x, ...rest } = c.clip || {}; return { ...c, clip: rest }; }) : null} />
+                )}
                 <FileSlot assets={assets} slot="source" label={assets.files.source ? "The source video" : "Add the source video"} sub={`every clip and the cold open are cut from it${items.filter((x) => x.type !== "vo").length > 1 ? ` (${items.filter((x) => x.type !== "vo").length} on this timeline)` : ""}`} accept={["video"]} askSource={false} />
                 {sel.sourceIn != null && (
                   <div className="grid gap-2.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>

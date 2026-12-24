@@ -190,10 +190,11 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     const t = cut && cut.clip && cut.clip[id];
     if (!t) return loc;
     const dIn = Number(t.in) || 0, dOut = Number(t.out) || 0;
-    const sourceIn = loc.sourceIn != null ? Math.max(0, loc.sourceIn + dIn) : null;
-    const sourceOut = loc.sourceOut != null ? loc.sourceOut + dOut : null;
+    // set against the video itself (srcIn/srcOut, seconds into the source), else moved from where it was found
+    const sourceIn = t.srcIn != null ? Math.max(0, Number(t.srcIn)) : loc.sourceIn != null ? Math.max(0, loc.sourceIn + dIn) : null;
+    const sourceOut = t.srcOut != null ? Number(t.srcOut) : loc.sourceOut != null ? loc.sourceOut + dOut : null;
     const seconds = sourceIn != null && sourceOut != null ? Math.max(0.5, sourceOut - sourceIn) : Math.max(0.5, loc.seconds - dIn + dOut);
-    return { ...loc, sourceIn, sourceOut, seconds, trimmed: true };
+    return { ...loc, sourceIn, sourceOut, seconds, trimmed: true, found: loc.found || (t.srcIn != null && t.srcOut != null) };
   };
   if (co && (co.startsWith || co.quote)) items.push({ id: "open", type: "open", label: "Cold open", ...co, ...trimmed("open", locateClip(clean, co)) });
   let n = { vo: 0, clip: 0 };

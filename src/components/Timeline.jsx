@@ -523,7 +523,7 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
       <div ref={boxRef} tabIndex={0} style={{ borderColor: COLORS.border, backgroundColor: rowBg }} className="relative rounded-2xl border overflow-x-auto outline-none focus-visible:ring-2 select-none" data-testid="tl-scroller">
         <div style={{ width: HEAD + lane }} className="relative flex flex-col">
           {/* the ruler */}
-          <div style={{ borderColor: COLORS.border }} className="flex border-b sticky top-0 z-30">
+          <div style={{ borderColor: COLORS.border }} className="flex border-b relative z-30">
             <span style={{ width: HEAD, backgroundColor: rowBg, borderColor: COLORS.border, color: COLORS.textMuted }} className="sticky left-0 z-30 shrink-0 px-3 py-2 text-[11px] border-r">Time</span>
             <div className="relative h-9 cursor-col-resize" style={{ width: lane, backgroundColor: "#111318" }} onPointerDown={scrub} data-testid="tl-ruler">
               {ticks.map((t) => <span key={t.s} aria-hidden={!t.major} style={{ position: "absolute", left: x(t.s), bottom: 0, height: t.major ? 12 : 5, width: 1, backgroundColor: t.major ? "#4A5160" : "#2A2F39" }} />)}

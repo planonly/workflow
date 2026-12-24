@@ -107,6 +107,63 @@ function Trimmer({ f, need, onSet }) {
   );
 }
 
+// A source clip (or the cold open): its in and out points set against the source video itself. Scrub, play,
+// set in and out; the clip's length follows and everything after it on the timeline moves with it.
+export function ClipTrimmer({ f, clip, name, onSet, onReset }) {
+  const vRef = useRef(null);
+  const [url, setUrl] = useState("");
+  const [t, setT] = useState(clip.sourceIn || 0);
+  const [playing, setPlaying] = useState(false);
+  const [dur, setDur] = useState(f.duration || 0);
+  const stopAt = useRef(null);
+  useEffect(() => { const u = URL.createObjectURL(f.blob); setUrl(u); return () => URL.revokeObjectURL(u); }, [f.blob]);
+  const inAt = clip.sourceIn != null ? clip.sourceIn : 0, outAt = clip.sourceOut != null ? clip.sourceOut : inAt + (clip.seconds || 5);
+  const go = (v) => { const x = Math.max(0, Math.min(dur || 1e9, v)); setT(x); if (vRef.current) vRef.current.currentTime = x; };
+  useEffect(() => { if (url) setTimeout(() => go(inAt), 50); }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pct = (v) => `${dur ? (v / dur) * 100 : 0}%`;
+  const fmt = (v) => { const s = Math.max(0, v); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
+  const setIn = () => { if (t < outAt - 0.3) onSet(t, outAt); else onSet(t, t + (outAt - inAt)); };
+  const setOut = () => { if (t > inAt + 0.3) onSet(inAt, t); };
+  const playPart = () => { const v = vRef.current; if (!v) return; stopAt.current = outAt; v.currentTime = inAt; v.muted = false; v.play().catch(() => {}); };
+  const onTime = (e) => { const v = e.currentTarget; setT(v.currentTime); if (stopAt.current != null && v.currentTime >= stopAt.current) { v.pause(); stopAt.current = null; } };
+  const onKey = (e) => {
+    const k = e.key;
+    if (k === "i" || k === "I") { e.preventDefault(); e.stopPropagation(); setIn(); }
+    else if (k === "o" || k === "O") { e.preventDefault(); e.stopPropagation(); setOut(); }
+    else if (k === " ") { e.preventDefault(); e.stopPropagation(); const v = vRef.current; if (v) { if (v.paused) { v.muted = false; v.play().catch(() => {}); } else v.pause(); } }
+    else if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); e.stopPropagation(); go(t + (k === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 1 : 1 / 30)); }
+  };
+  return (
+    <div style={{ ...card }} className="rounded-xl border px-3 py-3 flex flex-col gap-2" tabIndex={0} onKeyDown={onKey} data-testid="clip-trimmer">
+      <div className="flex gap-3 flex-wrap items-start">
+        <video ref={vRef} src={url} playsInline onTimeUpdate={onTime} onLoadedMetadata={(e) => setDur(e.currentTarget.duration || f.duration || 0)} onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)}
+          style={{ width: 400, maxWidth: "100%", aspectRatio: "16 / 9", background: "#000", borderRadius: 8 }} />
+        <div className="flex flex-col gap-1.5 min-w-[220px] flex-1 text-xs" style={{ color: COLORS.textMuted }}>
+          <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Where {name.toLowerCase()} starts and ends in the source</span>
+          <span>Now <b style={{ color: COLORS.textPrimary }}>{fmt(inAt)}</b> to <b style={{ color: COLORS.textPrimary }}>{fmt(outAt)}</b> · {(outAt - inAt).toFixed(1)}s on the timeline.</span>
+          <span>Find the first word, press <b>Set in</b>; find the last, press <b>Set out</b>. Everything after this clip moves with it.</span>
+          <span>Keys (click here first): <b>Space</b> play, <b>← →</b> a frame (Shift: a second), <b>I</b> in, <b>O</b> out.</span>
+        </div>
+      </div>
+      <div className="relative h-7 rounded-md" style={{ background: "rgba(255,255,255,0.06)" }}>
+        <div className="absolute top-0 bottom-0 rounded-md" style={{ left: pct(inAt), width: pct(outAt - inAt), background: "rgba(242,120,75,0.6)" }} title="the clip" />
+        <div className="absolute top-0 bottom-0" style={{ left: pct(t), width: 2, marginLeft: -1, background: "#3B8EF0" }} />
+        <input type="range" min="0" max={dur || 0} step="0.033" value={t} onChange={(e) => go(Number(e.target.value))} aria-label="Scrub the source video" className="absolute inset-0 w-full opacity-0 cursor-pointer" />
+      </div>
+      <div className="flex items-center gap-2 flex-wrap text-xs">
+        <button type="button" onClick={() => { const v = vRef.current; if (!v) return; if (v.paused) { v.muted = false; v.play().catch(() => {}); } else v.pause(); }} style={{ borderColor: COLORS.border, color: COLORS.textPrimary }} className="rounded-lg border px-2.5 py-1 font-semibold">{playing ? "Pause" : "Play"}</button>
+        <button type="button" onClick={playPart} style={{ borderColor: COLORS.border, color: COLORS.textPrimary }} className="rounded-lg border px-2.5 py-1 font-semibold" data-testid="clip-play-part">Play the clip</button>
+        <span style={{ color: COLORS.textPrimary }} className="font-mono tabular-nums">{fmt(t)}</span>
+        <button type="button" onClick={setIn} style={{ backgroundColor: "#F2784B", color: "#2A1200" }} className="rounded-lg px-2.5 py-1 font-bold" data-testid="clip-in">Set in · {fmt(inAt)}</button>
+        <button type="button" onClick={setOut} style={{ borderColor: "#F2784B", color: "#F7A27F" }} className="rounded-lg border px-2.5 py-1 font-bold" data-testid="clip-out">Set out · {fmt(outAt)}</button>
+        <button type="button" onClick={() => go(inAt)} style={{ color: COLORS.textMuted }} className="underline">go to in</button>
+        <button type="button" onClick={() => go(outAt)} style={{ color: COLORS.textMuted }} className="underline">go to out</button>
+        {onReset && <button type="button" onClick={onReset} style={{ color: COLORS.textMuted }} className="underline ml-auto">back to Clip Studio's points</button>}
+      </div>
+    </div>
+  );
+}
+
 export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look = null, verticalFor, setVertical, askSource = true, need = null }) {
   const { files, add, update, drop } = assets;
   const f = files[slot];
