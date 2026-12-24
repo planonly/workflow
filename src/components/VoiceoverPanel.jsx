@@ -641,6 +641,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
       </div>
       <FilesBar assets={assets} plan={plan} items={items} finish={{ busy: finishing, note: finishNote, make: makeFinished, cancel: () => finishAbort.current && finishAbort.current.abort() }} checks={finishChecks} onJump={(id) => { setSelected(id); setTimeout(() => { const el = document.querySelector('[data-testid="tl-selected-shot"], [data-testid="tl-selected-gfx"], [data-testid="tl-selected"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 50); }} />
       <Editor plan={plan} files={assets.files} under={under} compositorArgs={compositorArgs} voiceBlob={voiceBlob} title={title}
+        onDropFile={(slot, file) => { assets.add(slot, file, { accept: slot === "source" ? ["video"] : slot === "music" ? ["audio"] : ["photo", "video"], shot: slot !== "source" && slot !== "music" }); if (slot !== "music") setSelected(slot === "source" ? (items.find((x) => x.type !== "vo") || {}).id : slot); }}
         compKey={`${Object.entries(localDesigns).map(([k, v]) => `${k}:${(v && v.code ? v.code.length : 0)}`).join(",")}|${JSON.stringify(localVertical)}|${JSON.stringify(((serverPkg || {}).verticalShots) || {})}`}
         selectedId={selGfx ? selGfx.id : selShot ? selShot.id : selMorph ? selMorph.id : sel && sel.id} onSelect={setSelected}
         markers={markers} onMarkers={saveMarkers} edits={editsApi} />
@@ -681,6 +682,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
             </div>
             {sel.type === "vo" ? voBody(sel) : (
               <React.Fragment>
+                <FileSlot assets={assets} slot="source" label={assets.files.source ? "The source video" : "Add the source video"} sub={`every clip and the cold open are cut from it${items.filter((x) => x.type !== "vo").length > 1 ? ` (${items.filter((x) => x.type !== "vo").length} on this timeline)` : ""}`} accept={["video"]} askSource={false} />
                 {sel.sourceIn != null && (
                   <div className="grid gap-2.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
                     {[["In, in the source", srcClock(sel.sourceIn)], ["Out, in the source", srcClock(sel.sourceOut)], ["Length", len(sel.seconds)]].map(([l, v]) => (

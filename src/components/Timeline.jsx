@@ -95,7 +95,7 @@ function useSound({ plan, items, files, voiceBlob }) {
 }
 
 // ---- the editor ----
-export default function Editor({ plan, files, under, compositorArgs, compKey = "", voiceBlob, selectedId, onSelect, markers = [], onMarkers, edits, title }) {
+export default function Editor({ plan, files, under, compositorArgs, compKey = "", voiceBlob, onDropFile, selectedId, onSelect, markers = [], onMarkers, edits, title }) {
   const items = plan.items;
   const total = Math.max(1, plan.total);
   const clk = useClock();
@@ -245,7 +245,7 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
       {help && <ShortcutCard onClose={() => setHelp(false)} />}
       <Tracks plan={plan} files={files} under={under} clk={clk} onSeek={seek} playing={!!playing} selectedId={selectedId} onSelect={onSelect}
         zoom={zoom} setZoom={setZoom} hidden={hidden} toggleHidden={setHidden} muted={muted} toggleMuted={setMuted}
-        markers={markers} onMarkers={onMarkers} sound={sound} edits={edits} points={points} />
+        markers={markers} onMarkers={onMarkers} sound={sound} edits={edits} points={points} onDropFile={onDropFile} />
     </div>
   );
 }
@@ -317,7 +317,7 @@ function ShortcutCard({ onClose }) {
 }
 
 // ---- the tracks ----
-function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect, zoom, setZoom, hidden, toggleHidden, muted, toggleMuted, markers, onMarkers, sound, edits, points }) {
+function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect, zoom, setZoom, hidden, toggleHidden, muted, toggleMuted, markers, onMarkers, sound, edits, points, onDropFile }) {
   const items = plan.items;
   const boxRef = useRef(null);
   const [width, setWidth] = useState(1000);
@@ -481,7 +481,7 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
       title: sh.show, short: sh.from ? "Source" : "Photo", thumb: f ? thumbs[`${sh.id}:${f.at || f.name}`] : null,
       sub: f ? `${f.kind === "video" ? "Clip" : "Photo"}${f.source ? ` · ${f.source}` : " · needs its source"}` : sh.from ? "From the source" : "Empty: add a photo or clip",
       style: f ? { backgroundColor: TONE.vis.solid, color: TONE.vis.ink } : { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px dashed ${TONE.vis.border}` }, testid: `tl-vis-${sh.id}`, trim: trimFor("shot", sh) }); }) },
-    { code: "V1", name: "Source video", v: true, h: 48, blocks: items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
+    { code: "V1", name: files.source ? "Source video" : "Source video · drop it here", v: true, h: 48, blocks: items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
       title: `${it.speaker || (it.type === "open" ? "Cold open" : `Clip ${it.number}`)}`, short: it.type === "open" ? "Open" : `Clip ${it.number}`,
       sub: `${it.type === "open" ? "Cold open" : `Clip ${it.number}`} · ${len(it.seconds)}${it.sourceIn != null ? ` · from ${srcClock(it.sourceIn)}` : ""}${it.found === false ? " · not found" : ""}`,
       style: { backgroundColor: TONE[it.type].solid, color: TONE[it.type].ink }, testid: `tl-v1-${it.id}`, trim: trimFor("clip", it) })) },
@@ -491,10 +491,18 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
       style: it.estimated ? { backgroundColor: "rgba(45,212,196,0.08)", color: TONE.vo.text, border: `1px dashed ${TONE.vo.solid}` } : { backgroundColor: TONE.vo.solid, color: TONE.vo.ink }, testid: `tl-a1-${it.id}` })) },
     { code: "A2", name: "Source audio", h: 36, blocks: items.filter((it) => it.type !== "vo").map((it) => block({ key: `${it.id}-a`, id: it.id, at: it.at, seconds: it.seconds,
       title: it.speaker || "Source audio", short: "Audio", sub: len(it.seconds), style: { backgroundColor: "rgba(167,139,250,0.22)", color: TONE.clip.text }, testid: `tl-a2-${it.id}` })) },
-    { code: "A3", name: "Music", h: 32, blocks: music ? [block({ key: "music", id: "music", at: 0, seconds: total, title: `${music.name || "Music"} · level ${music.level == null ? 50 : music.level}`, short: "Music",
+    { code: "A3", name: files.music ? "Music" : "Music · drop it here", h: 32, blocks: music ? [block({ key: "music", id: "music", at: 0, seconds: total, title: `${music.name || "Music"} · level ${music.level == null ? 50 : music.level}`, short: "Music",
       sub: "ducks under speech", style: { backgroundColor: "rgba(242,178,92,0.2)", color: "#F2B25C" }, testid: "tl-a3-music" })] : [] },
   ];
 
+  // dropping a file from the computer onto a track: the source video on V1/A2, music on A3, a photo or clip on the V2 shot under it
+  const [dropOn, setDropOn] = useState(null);
+  const dropSlot = (code, clientX) => {
+    if (code === "V1" || code === "A2") return items.some((it) => it.type !== "vo") ? "source" : null;
+    if (code === "A3") return "music";
+    if (code === "V2") { const t = tAt(clientX); const sh = plan.shots.find((x) => t >= x.at && t < x.at + x.seconds); return sh ? sh.id : null; }
+    return null;
+  };
   const rowBg = "#0E1014";
   const grid = ticks.filter((t) => t.major || minor >= 1).map((t) => <span key={t.s} aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, left: x(t.s), width: 1, backgroundColor: t.major ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.02)" }} />);
   const z2slider = (z) => Math.log(z) / Math.log(48) * 100;
@@ -503,7 +511,7 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3">
-        <span style={{ color: COLORS.textMuted }} className="text-xs flex-1 min-w-[260px]">Drag the ruler to scrub. Click a block for its details, double-click to put the playhead on it. Drag edges to trim. <b>?</b> for the keys.</span>
+        <span style={{ color: COLORS.textMuted }} className="text-xs flex-1 min-w-[260px]">Drag the ruler to scrub. Click a block for its details, double-click to put the playhead on it. Drag edges to trim. Drop files from your computer onto V1, V2 or A3. <b>?</b> for the keys.</span>
         {edits && edits.count > 0 && <button type="button" onClick={edits.reset} style={{ color: COLORS.textMuted, borderColor: COLORS.border }} className="rounded-lg border px-2.5 py-1 text-xs font-semibold" title="Put every trim and move back to how Clip Studio made it">Reset {edits.count} edit{edits.count === 1 ? "" : "s"}</button>}
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => setZoom(zoom / 1.5)} style={{ color: COLORS.textMuted }} className="w-7 h-7 rounded-md text-base font-bold hover:bg-white/5" aria-label="Zoom out">−</button>
@@ -540,7 +548,11 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
                     <span style={{ color: COLORS.textMuted }} className="text-[10.5px] leading-tight truncate">{tr.name}</span>
                   </span>
                 </div>
-                <div className="relative py-1.5" style={{ width: lane, opacity: off ? 0.4 : 1 }} onPointerDown={(e) => { if (e.target === e.currentTarget || e.target.dataset.lane) scrub(e); }}>
+                <div className="relative py-1.5" style={{ width: lane, opacity: off ? 0.4 : 1, outline: dropOn === tr.code ? `2px dashed ${BLUE}` : "none", outlineOffset: -3 }}
+                  onPointerDown={(e) => { if (e.target === e.currentTarget || e.target.dataset.lane) scrub(e); }}
+                  onDragOver={(e) => { if (!onDropFile || !dropSlot(tr.code, e.clientX)) return; e.preventDefault(); if (dropOn !== tr.code) setDropOn(tr.code); }}
+                  onDragLeave={() => setDropOn(null)}
+                  onDrop={(e) => { setDropOn(null); const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; const slot = dropSlot(tr.code, e.clientX); if (!f || !slot || !onDropFile) return; e.preventDefault(); onDropFile(slot, f); }}>
                   <div className="absolute inset-0" data-lane="1">{grid}</div>
                   <div className="relative" style={{ height: tr.h }} data-lane="1">{tr.blocks}</div>
                 </div>
