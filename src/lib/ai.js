@@ -739,6 +739,16 @@ Return ONLY JSON:
   "splitReasoning": "two or three sentences: why these moments, and what was left out" }
 List the videos strongest first.`;
 
+// News Desk: is this one story, or a round-up of several (a newscast, "top stories")? One entry when it's one story.
+const SPLIT_STORIES = `You read the transcript of a news video and decide whether it is ONE news story or SEVERAL UNRELATED stories (a newscast, a round-up, "top stories", a headlines segment). Several angles on the same event are ONE story.
+For each separate story give where it starts and ends in the transcript: "startsWith" and "endsWith" are 6 to 12 words copied character for character from the transcript (one continuous run that really appears). Leave out the show's open, teases, ads and sign-offs. A story under about thirty seconds that is only a headline read in passing is left out.
+Return ONLY JSON: { "stories": [ { "label": "a few words: the story", "startsWith": "...", "endsWith": "..." } ] }`;
+export async function splitStories({ transcript, task, apiKey, model, signal, onStatus }) {
+  const head = task && task.title ? `Video title: ${task.title}\n\n` : "";
+  const { parsed } = await streamAndParse({ system: SPLIT_STORIES, messages: [{ role: "user", content: `${head}TRANSCRIPT:\n${cleanTranscript(transcript)}`.slice(0, 300000) }], model, apiKey, maxTokens: 3000, maxSearches: 0, signal, onStatus, stage: "Checking for several stories" });
+  return (parsed && Array.isArray(parsed.stories) ? parsed.stories : []).filter((x) => x && x.startsWith).map((x) => ({ segmentLabel: String(x.label || "Story"), segmentStartsWith: String(x.startsWith), segmentEndsWith: String(x.endsWith || ""), newsworthy: {} }));
+}
+
 export async function splitMoments({ transcript, task, apiKey, model, signal, onStatus, noSearch }) {
   const meter = startMeter();
   try {
@@ -1770,6 +1780,14 @@ export const NEWS_SEGMENT_FORMAT = `FORMAT: NEWS SEGMENT (the News Desk). The so
   2. THE SEGMENT, BEAT BY BEAT: follow the source from start to finish. Everything the source's anchors and reporters say becomes our narration, paraphrased: the same facts and points, in the same order, reworded for our anchor (never their sentences copied). Where the source plays a soundbite (an official, a witness, a guest, someone in the story), we play the same soundbite as a clip, at the same point.
   3. THE CLOSE: where the source ends, we end, on the same last point, said like an anchor signing off the story.
   THE SOURCE'S FRAMING STAYS: if its anchor or a guest gives a view, it is kept as theirs and said the way they said it. Add none of our own.
+  WHAT KIND OF SEGMENT IT IS decides how it's remade:
+  - Anchor and reporter talking live ("Jim, what are you hearing?"): fold the exchange into plain narration of what the reporter reported. Drop the questions, the thank-yous and the hand-backs.
+  - A guest interview: the guest's strongest answers play as clips; everything else they said is reported in narration with their name ("Senator Alan Reyes told the network the deal is dead"). The anchor's questions become the narration that sets up each answer.
+  - A panel or debate: clips from each side in the proportion the segment gave them, every view credited to whoever said it.
+  - Breaking news or live coverage: each fact once (live coverage repeats itself), anything unconfirmed said to be unconfirmed. If a fact has moved on since the broadcast (a toll, an arrest, a vote), your search finds the latest: use it and say it's the latest.
+  - Always cut: teases ("coming up"), "after the break", sponsor reads, "follow us on…", plugs for the outlet's other shows.
+  - AN OPINION SHOW (a host's commentary or monologue, not reporting): it becomes The Founding Press's own opinion segment. The host's argument is told as our view, in our words, said plainly as ours, never credited back to the host or the show ("Hannity argued" is never used). Facts in it are still checked and still credited where a viewer would want to know. Clips come from the newsmakers the host played, not from the host.
+  CLIPS: soundbites together stay at about a third of the running time at most (more and YouTube treats it as reused content); when the source has more, keep the strongest and report the rest in narration.
   FACT CHECK: your searches are only for checking what the segment says: names and titles, numbers, dates, places and claims. The transcript is made automatically and mishears numbers and names; where it or the segment is wrong, say it correctly (and record it in "misheard"). Never add a fact the segment didn't have, except a correction.
   LENGTH: about the source's own length; it covers what the source covers, no more.
   TONE: a network news anchor. Authoritative, clear, sentences that connect into a story (never a list of facts), active verbs, names and titles in full the first time. It's a YouTube video, watched any time: never "tonight" or "this evening".`;
