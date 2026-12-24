@@ -2672,6 +2672,14 @@ export const voFormatOf = (task) => (!task ? "explainer" : task.outputType === "
 const FORMAT_TEXT = { segment: () => NEWS_SEGMENT_FORMAT, article: () => ARTICLE_FORMAT, clipAnalysis: () => CLIP_ANALYSIS_FORMAT };
 const formatNote = (fmt) => (FORMAT_TEXT[fmt] ? `\n\nTHIS VIDEO'S FORMAT (it overrides the general rules where they differ):\n${FORMAT_TEXT[fmt]()}` : "");
 
+// What the run has made so far, for the live screen: the package, the script's outline, the visuals
+const thumbWords = (t) => (t && typeof t === "object" ? Object.entries(t).filter(([k, v]) => k !== "layout" && k !== "photos" && typeof v === "string" && v.trim()).map(([, v]) => v.trim()).join(" · ") : "");
+function shapeOf(vo) {
+  const blocks = (vo.blocks || []).map((b) => (b.type === "clip" ? { type: "clip", speaker: b.speaker || "", text: String(b.quote || b.startsWith || "").slice(0, 140) } : { type: "vo", text: String(b.text || "").slice(0, 160), words: wordsIn(b.text) }));
+  const words = blocks.filter((b) => b.type === "vo").reduce((t, b) => t + b.words, 0);
+  return { blocks, words, clips: blocks.filter((b) => b.type === "clip").length };
+}
+
 // Hill Desk: one pass that cuts the narration to its word budget, keeping the strongest facts and our view
 async function tightenNarration({ vo, budget, apiKey, model, signal }) {
   const vos = vo.blocks.filter((b) => b.type === "vo");
@@ -2706,6 +2714,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     } catch (e) { if (e && (e.cancelled || e.name === "AbortError")) throw e; packages = null; }
   }
   const pick = packages ? packages.candidates[packages.chosen] : null;
+  if (pick) onStatus && onStatus({ phase: "shape", key: "package", value: { title: pick.title || "", thumb: thumbWords(pick.thumb), layout: (pick.thumb && pick.thumb.layout) || "", promise: pick.promise || pick.story || "", others: packages.candidates.length - 1 } });
   if (pick && history.length) {
     const last = history[history.length - 1];
     history = [...history.slice(0, -1), { ...last, content: `${typeof last.content === "string" ? last.content : JSON.stringify(last.content)}${packageBrief(pick)}` }];
@@ -2741,6 +2750,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
       vo.wordBudget = hillBudget(transcript);
     }
     const fmtNote = formatNote(fmt) + (vo.wordBudget ? hillBudgetNote(vo.wordBudget) : "");
+    onStatus && onStatus({ phase: "shape", key: "script", value: { ...shapeOf(vo), searches: searchCount || 0 } });
     // a broadcast source opens on the intro the writer was given (picked from the transcript before writing)
     const intro = broadcastSource(task) ? anchorIntro(cleanTranscript(transcript)) : null;
     if (intro) vo.coldOpen = { ...intro, why: (vo.coldOpen && vo.coldOpen.why) || intro.why };
@@ -2821,6 +2831,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     // Second step: shots and animations for every sentence. If it fails, the
     // script still stands and the editor sees the blocks without visuals.
     let visualsNote = "";
+    onStatus && onStatus({ phase: "shape", key: "script", value: { ...shapeOf(vo), searches: searchCount || 0, final: true } });
     try {
       stage("visuals", "active");
       const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal, lean: plan.lean, free: plan.free, fmt, morph: !!(task && task.morph && (fmt === "article" || fmt === "explainer")) });
@@ -2903,6 +2914,10 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     if (task && task.morph && (fmt === "article" || fmt === "explainer")) {
       try { onStatus && onStatus({ phase: "writing", field: "Planning the morphing animation…", labels: [] }); vo.morph = await morphBeats({ vo, apiKey, model: plan.writer, signal, source: transcript }); }
       catch (e) { if (e && (e.cancelled || e.name === "AbortError")) throw e; vo.morph = null; }
+    }
+    {
+      const all = vo.blocks.flatMap((b) => b.graphics || []);
+      onStatus && onStatus({ phase: "shape", key: "visuals", value: { shots: vo.blocks.reduce((t, b) => t + ((b.shots || []).length), 0), custom: all.filter((g) => g && g.kind === "custom" && !g.pkg).length, house: all.filter((g) => g && g.pkg).length } });
     }
     onStatus && onStatus({ phase: "writing", field: "Writing the title, thumbnail and description…", labels: [] });
     stage("visuals", "done"); stage("animations", "done");

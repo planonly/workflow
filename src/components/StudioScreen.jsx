@@ -5,7 +5,7 @@ import { HomeIcon } from "./Icon";
 import { pickerGroups } from "../lib/taskOrder";
 import VoiceoverPanel from "./VoiceoverPanel";
 import { setProviderKeys } from "../lib/providers";
-import VoProgress from "./VoProgress";
+import VoProgress, { VoRail } from "./VoProgress";
 import { parseSources, composeSources, nameFromFile } from "../lib/sources";
 import SourceDialog from "./SourceDialog";
 import { getKeys, setKeys, generatePackage, generateVoiceover, splitMoments, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport, voPlanFor } from "../lib/ai";
@@ -399,6 +399,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const [voThought, setVoThought] = useState("");
   const [voPreview, setVoPreview] = useState(null);
   const [voSearches, setVoSearches] = useState([]);
+  const [voShape, setVoShape] = useState({});
   const thoughtRef = useRef("");
   const paintRef = useRef({ thought: 0, preview: 0 });
   const pushStep = (text, detail) => setLiveSteps((steps) => {
@@ -810,7 +811,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     runStartRef.current = Date.now();
     setShowHome(false);
     setLiveSteps([{ t: 0, text: "Started", detail: "" }]); setLiveLabels([]); setSavedPkgId(null);
-    setVoStages({}); setVoAnims([]); setVoThought(""); setVoPreview(null); setVoSearches([]); thoughtRef.current = "";
+    setVoStages({}); setVoAnims([]); setVoThought(""); setVoPreview(null); setVoSearches([]); setVoShape({}); thoughtRef.current = "";
     lastStatusAtRef.current = Date.now();
     lastQueryRef.current = null;
     sourcesCheckedRef.current = 0;
@@ -835,6 +836,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
             return;
           }
           if (voRun && s.phase === "anims") { setVoAnims(s.list.map((a) => ({ ...a, state: "waiting" }))); return; }
+          if (s.phase === "shape") { setVoShape((m) => ({ ...m, [s.key]: s.value })); if (s.key === "package" && s.value && s.value.title) pushStep("Package chosen", s.value.title); return; }
           if (voRun && s.phase === "anim") { setVoAnims((prev) => prev.map((a, i) => (i === s.i ? { ...a, state: s.state, note: s.note || a.note } : a))); return; }
           if (s.phase === "thought") {
             thoughtRef.current = (thoughtRef.current + s.text).slice(-2000);
@@ -1022,6 +1024,11 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   // analysis voice-over, timeline and animations. Each is saved as its own run
   // under this task (so the timeline's audio and files keep their own place),
   // linked to the package by parentPkgId and to its moment by momentKey.
+  // how long a run like this usually takes: the median of the last dozen saved voice-over runs
+  const typicalRunMs = useMemo(() => {
+    const t = (clipPackages || []).filter((p) => p.kind === "voiceover" && p.stats && p.stats.durationMs > 30000).slice(0, 12).map((p) => p.stats.durationMs).sort((a, b) => a - b);
+    return t.length >= 3 ? t[Math.floor(t.length / 2)] : null;
+  }, [clipPackages]);
   // the desk this task's run belongs to, by name
   const runDesk = selectedTask && selectedTask.outputType === "segment" ? "News Desk" : isVoTask ? "Explainer Desk" : "Hill Desk";
   const hillDesk = !isVoTask && !(taskContext && taskContext.contentFormat === "short") && !wantInterviewScript && !wantReactionScript;
@@ -1084,6 +1091,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
           return;
         }
         if (st.phase === "anims") { setHillVo((v) => ({ ...v, anims: st.list.map((a) => ({ ...a, state: "waiting" })) })); return; }
+        if (st.phase === "shape") { setHillVo((v) => ({ ...v, shape: { ...(v.shape || {}), [st.key]: st.value } })); return; }
         if (st.phase === "anim") { setHillVo((v) => ({ ...v, anims: v.anims.map((a, j) => (j === st.i ? { ...a, state: st.state, note: st.note || a.note } : a)) })); return; }
         if (st.phase === "thought") { thought = (thought + st.text).slice(-2000); if (Date.now() - lastPaint > 250) { lastPaint = Date.now(); const t = thought; setHillVo((v) => ({ ...v, thought: t })); } return; }
         if (st.phase === "writing" && st.preview) { setHillVo((v) => ({ ...v, preview: st.preview })); }
@@ -1796,7 +1804,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                           <p style={{ color: "rgba(255,255,255,0.85)" }} className="text-xs flex-1">Making {prog.n > 1 ? `video ${prog.i + 1} of ${prog.n}` : "the video"}: the packaging, the analysis script, then the animations. It appears here when it's done.</p>
                           <button onClick={() => hillAbortRef.current && hillAbortRef.current.abort()} className="rounded-lg px-3 py-1 text-xs font-semibold" style={{ border: `1px solid ${COLORS.danger}`, color: "#fff" }}>Cancel</button>
                         </div>
-                        <VoProgress stages={hillVo.stages} anims={hillVo.anims} thought={hillVo.thought} preview={hillVo.preview} searches={hillVo.searches} steps={[]} elapsedMs={Date.now() - (prog.t0 || Date.now())}
+                        <VoProgress stages={hillVo.stages} anims={hillVo.anims} thought={hillVo.thought} preview={hillVo.preview} searches={hillVo.searches} steps={[]} shape={hillVo.shape || {}} elapsedMs={Date.now() - (prog.t0 || Date.now())}
                           now={hillVo.anims.length && hillVo.stages.animations && hillVo.stages.animations.state === "active" ? `Drawing the animations · ${hillVo.anims.filter((x) => ["done", "warn"].includes(x.state)).length} of ${hillVo.anims.length} ready` : null} />
                       </div>
                     ) : hillProg && !aPkg ? (
@@ -2570,8 +2578,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
             <>
               {voBusy ? (
                 <>
-                  <p style={wsLabel} className="px-2 mb-2">{runDesk}</p>
-                  <p style={{ color: WS.muted }} className="text-xs px-2 leading-relaxed">One video, written in stages: research, the story and script, a read-through as a viewer, then the animations and shots, then the titles and thumbnail.</p>
+                  <VoRail stages={voStages} anims={voAnims} searches={voSearches} shape={voShape} elapsedMs={elapsedSeconds * 1000} desk={runDesk} typicalMs={typicalRunMs} />
                 </>
               ) : <p style={wsLabel} className="px-2 mb-2">{hillDesk ? "Hill Desk · splitting the session" : "Videos · listed as they are written"}</p>}
               {!voBusy && liveLabels.length === 0 && <p style={{ color: WS.muted }} className="text-xs px-2">None yet. It decides how to split the transcript before it writes the first one.</p>}
@@ -2678,7 +2685,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
           {(busy || (!atHome && result && result.parseFailed)) && <div style={{ height: 4 }} />}
           {busy && voBusy && (
             <div data-testid="ws-busy">
-              <VoProgress stages={voStages} anims={voAnims} thought={voThought} preview={voPreview} searches={voSearches} steps={liveSteps} elapsedMs={elapsedSeconds * 1000}
+              <VoProgress stages={voStages} anims={voAnims} thought={voThought} preview={voPreview} searches={voSearches} steps={liveSteps} elapsedMs={elapsedSeconds * 1000} shape={voShape}
                 now={voAnims.length && voStages.animations && voStages.animations.state === "active" ? `Drawing the animations · ${voAnims.filter((a) => ["done", "warn"].includes(a.state)).length} of ${voAnims.length} ready` : currentStatus && currentStatus.icon !== "think" ? currentStatus.text : null} />
             </div>
           )}
