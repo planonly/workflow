@@ -72,60 +72,81 @@ async function mixSound({ plan, items, files, voiceBlob, seconds, signal }) {
   return ctx.startRendering();
 }
 
+// Draws any moment of the edit, every layer, into a canvas of any size: the same picture the finished MP4
+// gets, so the viewer on the timeline shows exactly what the export makes. hidden: { V1..V5: true } leaves a
+// track out (viewer only). live: real-time playback (videos play on their own; the source's sound comes out).
+export async function makeCompositor({ plan, items, files, graphics, verticals = [], codeFor, dataFor, slug = "", w = W, h = H }) {
+  const { createRunner } = await import("./bespoke/sandbox");
+  const under = makeUnder({ plan, items, files });
+  const layers = [
+    ...graphics.filter((g) => !g.stripClock).map((g) => ({ g, z: 1, track: "V3" })),
+    ...verticals.map((g) => ({ g, z: 2, track: "V2" })),
+    ...graphics.filter((g) => g.stripClock).map((g) => ({ g, z: 3, track: "V5" })),
+  ].map((l) => ({ ...l, code: codeFor(l.g), dur: cardDur(l.g), from: l.g.at, to: l.g.at + Math.max(cardDur(l.g), l.g.seconds || 0) }))
+    .filter((l) => l.code && l.g.at != null).sort((a, b) => a.z - b.z || a.from - b.from);
+  const runners = new Map();
+  const tmp = Object.assign(document.createElement("canvas"), { width: w, height: h });
+  const tx = tmp.getContext("2d", { willReadFrequently: true });
+  const sx = w / W;
+  let bad = 0;
+  const runnerFor = (i) => {
+    if (!runners.has(i)) { const l = layers[i]; runners.set(i, dataFor(l.g).then((d) => createRunner(l.code, d, { timeout: 15000 })).catch(() => null)); }
+    return runners.get(i);
+  };
+  return {
+    get bad() { return bad; },
+    // the layers that play at T (to warm their runners before playback reaches them)
+    warm(T, ahead = 4) { layers.forEach((l, i) => { if (l.from < T + ahead && l.to > T) runnerFor(i); }); },
+    async draw(ctx, T, opt = {}) {
+      const hidden = opt.hidden || {};
+      ctx.save(); ctx.setTransform(sx, 0, 0, sx, 0, 0);
+      plate(ctx, T);
+      const mb = hidden.V4 ? null : (plan.morph || []).find((m) => T >= m.at && T < m.at + m.seconds);
+      const uopt = { live: !!opt.live, sound: !!opt.sound, volume: opt.volume, skip: { clips: !!hidden.V1, shots: !!hidden.V2 } };
+      let footage;
+      if (mb) { await drawMorph(ctx, T, { beats: plan.morph, slug }, (c, tt, ww, hh) => under.draw(c, tt, ww, hh, uopt)); footage = true; }
+      else footage = await under.draw(ctx, T, W, H, uopt);
+      ctx.restore();
+      let covered = false;
+      for (let i = 0; i < layers.length; i += 1) {
+        const l = layers[i];
+        if (T < l.from || T >= l.to) { if (!opt.keep && T >= l.to + 6 && runners.has(i)) { runners.get(i).then((r) => r && r.dispose()); runners.delete(i); } continue; }
+        if (hidden[l.track]) continue;
+        const r = await runnerFor(i);
+        if (!r) { bad += 1; continue; }
+        let b;
+        try { b = await r.frame(Math.min(T - l.from, l.dur + 1.9), l.dur); } catch (e) { if (/took too long|Stopped/.test((e && e.message) || "") && !opt.forgiving) throw e; bad += 1; continue; }
+        if (isKeyed(l.g, l.code)) {
+          tx.clearRect(0, 0, w, h); tx.drawImage(b, 0, 0, w, h);
+          tx.putImageData(keyGreen(tx.getImageData(0, 0, w, h)), 0, 0);
+          ctx.drawImage(tmp, 0, 0);
+        } else { ctx.drawImage(b, 0, 0, w, h); if (l.z === 1) covered = true; }
+        b.close();
+      }
+      if (footage && !covered) {
+        const s = plan.shots.filter((x) => T >= x.at && T < x.at + x.seconds).pop();
+        const f = s && files[s.id];
+        if (f && f.source) { ctx.save(); ctx.setTransform(sx, 0, 0, sx, 0, 0); credit(ctx, f.source); ctx.restore(); }
+      }
+    },
+    pause() { under.pauseAll(); },
+    still: (slot, ww, hh) => under.still(slot, ww, hh),
+    dispose() { for (const p of runners.values()) p.then((r) => r && r.dispose()); runners.clear(); under.dispose(); },
+  };
+}
+
 export async function renderFinished({ plan, items, files, graphics, codeFor, dataFor, voiceBlob, verticals = [], onProgress, onStage, signal, slug = "" }) {
-  const [{ encodeVideo }, { createRunner }] = await Promise.all([import("./motion"), import("./bespoke/sandbox")]);
+  const { encodeVideo } = await import("./motion");
   if (document.fonts && document.fonts.ready) await document.fonts.ready;
   const seconds = Math.max(1, plan.total);
   onStage && onStage("Mixing the sound…");
   const sound = await mixSound({ plan, items, files, voiceBlob, seconds, signal });
-  const under = makeUnder({ plan, items, files });
-  // every layer that draws on top: animations, vertical layouts, then the strip (last, on top)
-  const layers = [
-    ...graphics.filter((g) => !g.stripClock).map((g) => ({ g, z: 1 })),
-    ...verticals.map((g) => ({ g, z: 2 })),
-    ...graphics.filter((g) => g.stripClock).map((g) => ({ g, z: 3 })),
-  ].map((l) => ({ ...l, code: codeFor(l.g), dur: cardDur(l.g), from: l.g.at, to: l.g.at + Math.max(cardDur(l.g), l.g.seconds || 0) }))
-    .filter((l) => l.code && l.g.at != null).sort((a, b) => a.z - b.z || a.from - b.from);
-  const runners = new Map(); // layer index -> runner, started on first use, stopped once past
-  const tmp = Object.assign(document.createElement("canvas"), { width: W, height: H });
-  const tx = tmp.getContext("2d", { willReadFrequently: true });
-  let bad = 0;
+  const comp = await makeCompositor({ plan, items, files, graphics, verticals, codeFor, dataFor, slug });
   onStage && onStage("Making the video…");
   try {
-    const made = await encodeVideo(seconds, async (ctx, T) => {
-      // footage, or the plate where there's none
-      plate(ctx, T);
-      // over the voice-over, the morphing animation (when there is one) carries the footage in its window
-      const mb = (plan.morph || []).find((m) => T >= m.at && T < m.at + m.seconds);
-      let footage;
-      if (mb) { await drawMorph(ctx, T, { beats: plan.morph, slug }, (c, tt, w, h) => under.draw(c, tt, w, h)); footage = true; }
-      else footage = await under.draw(ctx, T, W, H);
-      let covered = false;
-      for (let i = 0; i < layers.length; i += 1) {
-        const l = layers[i];
-        if (T < l.from || T >= l.to) { if (T >= l.to && runners.has(i)) { runners.get(i).then((r) => r && r.dispose()); runners.delete(i); } continue; }
-        if (!runners.has(i)) runners.set(i, dataFor(l.g).then((d) => createRunner(l.code, d, { timeout: 15000 })).catch(() => null));
-        const r = await runners.get(i);
-        if (!r) { bad += 1; continue; }
-        let b;
-        try { b = await r.frame(Math.min(T - l.from, l.dur + 1.9), l.dur); } catch (e) { if (/took too long|Stopped/.test((e && e.message) || "")) throw e; bad += 1; continue; }
-        if (isKeyed(l.g, l.code)) {
-          tx.clearRect(0, 0, W, H); tx.drawImage(b, 0, 0, W, H);
-          tx.putImageData(keyGreen(tx.getImageData(0, 0, W, H)), 0, 0);
-          ctx.drawImage(tmp, 0, 0);
-        } else { ctx.drawImage(b, 0, 0, W, H); if (l.z === 1) covered = true; }
-        b.close();
-      }
-      // the credit for the footage on screen
-      if (footage && !covered) {
-        const s = plan.shots.filter((x) => T >= x.at && T < x.at + x.seconds).pop();
-        const f = s && files[s.id];
-        if (f && f.source) credit(ctx, f.source);
-      }
-    }, { width: W, height: H, audio: sound, onProgress, signal });
-    return made ? { ...made, bad } : null;
+    const made = await encodeVideo(seconds, (ctx, T) => comp.draw(ctx, T), { width: W, height: H, audio: sound, onProgress, signal });
+    return made ? { ...made, bad: comp.bad } : null;
   } finally {
-    for (const p of runners.values()) p.then((r) => r && r.dispose());
-    under.dispose();
+    comp.dispose();
   }
 }

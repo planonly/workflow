@@ -48,10 +48,11 @@ export function makeUnder({ plan, items, files }) {
     const done = () => { v.removeEventListener("seeked", done); res(); };
     v.addEventListener("seeked", done); v.currentTime = t; setTimeout(done, 1500);
   });
-  // what plays at moment T of the video: { slot, offset, span } or null
-  const at = (T) => {
-    const c = clips.find((it) => T >= it.at && T < it.at + it.seconds);
+  // what plays at moment T of the video: { slot, offset, span } or null (skip: { clips, shots } hidden tracks)
+  const at = (T, skip = {}) => {
+    const c = skip.clips ? null : clips.find((it) => T >= it.at && T < it.at + it.seconds);
     if (c) return { slot: "source", offset: c.sourceIn + (T - c.at), span: null };
+    if (skip.shots) return null;
     let s = null; for (const x of shots) if (T >= x.at && T < x.at + x.seconds) s = x;
     if (s) return { slot: s.id, offset: T - s.at, span: s.seconds };
     return null;
@@ -63,15 +64,38 @@ export function makeUnder({ plan, items, files }) {
     firstFilled(T0, T1) { for (let T = T0; T <= T1; T += 0.25) { const a = at(T); if (a && files[a.slot] && !files[a.slot].unreadable) return T; } return null; },
     // the shots under a stretch with no file yet (for the card's note)
     missing(T0, T1) { return shots.filter((s) => s.at < T1 && s.at + s.seconds > T0 && !files[s.id]); },
-    // draw moment T into ctx (w x h); false when there's nothing to draw there
-    async draw(ctx, T, w, h) {
-      const a = at(T); if (!a) return false;
+    // draw moment T into ctx (w x h); false when there's nothing to draw there.
+    // opt.live: playing in real time — videos play on their own and are only re-synced when they drift,
+    // every other video is paused; opt.sound: the source video's own sound is heard (A2), at opt.volume
+    async draw(ctx, T, w, h, opt = {}) {
+      const a = at(T, opt.skip || {});
+      if (opt.live) cache.forEach((m, slot) => { if (m && m.kind === "video" && (!a || slot !== a.slot) && !m.el.paused) m.el.pause(); });
+      if (!a) return false;
       const m = await media(a.slot); if (!m) return false;
       if (m.kind === "photo") { cover(ctx, m.el, m.w, m.h, w, h, 1 + 0.06 * Math.min(1, a.offset / Math.max(1, a.span || 6))); return true; }
-      const t = m.dur ? (a.slot === "source" ? Math.min(m.dur - 0.05, a.offset) : a.offset % Math.max(0.1, m.dur - 0.05)) : 0;
-      await seek(m.el, Math.max(0, t));
+      const t = Math.max(0, m.dur ? (a.slot === "source" ? Math.min(m.dur - 0.05, a.offset) : a.offset % Math.max(0.1, m.dur - 0.05)) : 0);
+      if (opt.live) {
+        const loud = a.slot === "source" && !!opt.sound;
+        m.el.muted = !loud; if (loud) m.el.volume = Math.max(0, Math.min(1, opt.volume == null ? 1 : opt.volume));
+        if (m.el.paused || Math.abs(m.el.currentTime - t) > 0.35) { m.el.currentTime = t; }
+        if (m.el.paused) m.el.play().catch(() => {});
+      } else {
+        if (!m.el.paused) m.el.pause();
+        m.el.muted = true;
+        await seek(m.el, t);
+      }
       cover(ctx, m.el, m.w, m.h, w, h, 1);
       return true;
+    },
+    // stop every video (playback stopped)
+    pauseAll() { cache.forEach((m) => { if (m && m.kind === "video" && !m.el.paused) m.el.pause(); }); },
+    // a still of a file, for its block on the timeline
+    async still(slot, w = 160, h = 90) {
+      const m = await media(slot); if (!m) return null;
+      const c = Object.assign(document.createElement("canvas"), { width: w, height: h });
+      if (m.kind === "video") await seek(m.el, Math.min(1, (m.dur || 2) / 3));
+      cover(c.getContext("2d"), m.el, m.w, m.h, w, h, 1);
+      return c.toDataURL("image/jpeg", 0.7);
     },
     dispose() { urls.forEach((u) => URL.revokeObjectURL(u)); cache.forEach((m) => { if (m && m.kind === "video") { m.el.removeAttribute("src"); m.el.load(); } }); cache.clear(); },
   };

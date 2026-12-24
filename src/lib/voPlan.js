@@ -174,18 +174,33 @@ export function locateClip(transcript, clip) {
 
 // The whole running order. audio: { [blockId]: { seconds, textHash, url } };
 // edits: { [blockId]: text }; speed: the voice's speaking speed (1 = normal).
-export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed = 1, voice = null } = {}) {
+// cut: the editor's trims and moves on the timeline, kept on the package:
+//   clip[id] = { in, out }  seconds taken off (+) or added (−) at the clip's start, added (+) at its end (ripples)
+//   cut[shotId] = s         where a shot starts, in seconds from its voice-over block's start (the cut before it)
+//   gfx[id] = { off, seconds }  an animation's start from its block's start, and its length
+//   strip[id] = { off }     where a headline change happens, from its block's start
+export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed = 1, voice = null, cut = null } = {}) {
   if (!voiceover) return null;
   const clean = cleanTranscript(transcript || "");
   const items = [];
   // a cold open never ends on the anchor's handoff to someone the video doesn't play (packages made before this rule too)
   const co = dropHandoff(voiceover.coldOpen);
-  if (co && (co.startsWith || co.quote)) items.push({ id: "open", type: "open", label: "Cold open", ...co, ...locateClip(clean, co) });
+  // a clip's trim: its in and out moved, its length with them
+  const trimmed = (id, loc) => {
+    const t = cut && cut.clip && cut.clip[id];
+    if (!t) return loc;
+    const dIn = Number(t.in) || 0, dOut = Number(t.out) || 0;
+    const sourceIn = loc.sourceIn != null ? Math.max(0, loc.sourceIn + dIn) : null;
+    const sourceOut = loc.sourceOut != null ? loc.sourceOut + dOut : null;
+    const seconds = sourceIn != null && sourceOut != null ? Math.max(0.5, sourceOut - sourceIn) : Math.max(0.5, loc.seconds - dIn + dOut);
+    return { ...loc, sourceIn, sourceOut, seconds, trimmed: true };
+  };
+  if (co && (co.startsWith || co.quote)) items.push({ id: "open", type: "open", label: "Cold open", ...co, ...trimmed("open", locateClip(clean, co)) });
   let n = { vo: 0, clip: 0 };
   (voiceover.blocks || []).forEach((b) => {
     if (b.type === "clip") {
       n.clip += 1;
-      items.push({ ...b, number: n.clip, ...locateClip(clean, b) });
+      items.push({ ...b, number: n.clip, ...trimmed(b.id, locateClip(clean, b)) });
     } else {
       n.vo += 1;
       const text = edits[b.id] != null ? edits[b.id] : b.text;
@@ -221,6 +236,8 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
         const spanOf = coverSpan(it.quote || "", g.covers);
         const from = spanOf ? spanOf.from : i / arr.length, to = spanOf ? spanOf.to : (i + 1) / arr.length;
         const seconds = Math.max(4, (to - from) * it.seconds);
+        const o = cut && cut.gfx && cut.gfx[`${it.id}-g${i + 1}`];
+        if (o) { const s2 = Math.max(1, Math.min(it.seconds, Number(o.seconds) || seconds)); return { ...g, half: true, id: `${it.id}-g${i + 1}`, blockId: it.id, at: it.at + Math.max(0, Math.min(it.seconds - s2, Number(o.off) || 0)), seconds: s2, found: !!spanOf, cues: estimateCues(g.covers, s2), cuesFrom: "estimate", moved: true }; }
         return { ...g, half: true, id: `${it.id}-g${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds, found: !!spanOf, cues: estimateCues(g.covers, seconds), cuesFrom: "estimate" };
       });
       graphics.push(...it.graphics);
@@ -254,6 +271,14 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
         else g.at = Math.min(prev.at + prev.seconds, it.at + it.seconds - 3);
       }
     });
+    // the editor's moves and trims, kept inside the block
+    it.graphics.forEach((g) => {
+      const o = cut && cut.gfx && cut.gfx[g.id];
+      if (!o) return;
+      const seconds = Math.max(1, Math.min(it.seconds, Number(o.seconds) || g.seconds));
+      g.at = it.at + Math.max(0, Math.min(it.seconds - seconds, Number(o.off) || 0)); g.seconds = seconds; g.moved = true;
+      if (g.cuesFrom !== "audio") g.cues = estimateCues(g.covers, seconds);
+    });
     graphics.push(...it.graphics);
     // Shots: footage or photos the editor puts in, each over its own line.
     // Older packages have one "visuals" line for the whole block instead.
@@ -276,6 +301,14 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
       if (start < sh.at - 0.05 || end > sh.at + sh.seconds + 0.05) sh.held = true;
       sh.wordsAt = sh.at; sh.at = start; sh.seconds = Math.max(1, end - start);
     });
+    // the editor's cuts: where each shot after the first starts (the shot before it ends there)
+    it.shots.forEach((sh, i, arr) => {
+      const c = cut && cut.cut && cut.cut[sh.id];
+      if (c == null || i === 0) return;
+      const prev = arr[i - 1], end = sh.at + sh.seconds;
+      const at = Math.max(prev.at + 0.5, Math.min(end - 0.5, it.at + Number(c)));
+      prev.seconds = at - prev.at; sh.seconds = end - at; sh.at = at; sh.moved = true;
+    });
     shots.push(...it.shots);
   });
   const vo = items.filter((i) => i.type === "vo");
@@ -291,6 +324,13 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     track.push({ ...x });
   });
   if (track.length && vo.length) track[0].at = Math.min(track[0].at, vo[0].at);
+  // the editor's moves of a headline change
+  track.forEach((x, i) => {
+    const o = i > 0 && cut && cut.strip && cut.strip[`strip-${i + 1}`];
+    const blk = o && items.find((y) => y.id === x.blockId);
+    if (o && blk) x.at = Math.max(track[i - 1].at + 1, blk.at + (Number(o.off) || 0));
+  });
+  for (let i = 1; i < track.length; i += 1) if (track[i].at <= track[i - 1].at + 1) track[i].at = track[i - 1].at + 1;
   const head = track.length ? track[0].g.fields || {} : {};
   const stripTrack = track.map((x, i) => {
     const end = i + 1 < track.length ? track[i + 1].at : at;

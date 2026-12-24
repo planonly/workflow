@@ -8,6 +8,7 @@ import { useAssets, FileSlot, FilesBar, ThumbSection, LookNote } from "./Assembl
 import { makeUnder } from "../lib/footage";
 import { mapData } from "./CustomCard";
 import MorphCard from "./MorphCard";
+import Editor from "./Timeline";
 import { deskOf } from "../lib/thumbTemplates";
 import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
@@ -152,6 +153,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
   // A different package on screen starts clean.
   const pkgKey = packageId || (result && result.createdAt) || "live";
   useEffect(() => {
+    setLocalCut(null); setLocalMarkers(null); cutPast.current = []; cutFuture.current = [];
     setLocalAudio({}); setLocalEdits({}); setLocalTone({}); setLocalVertical({}); setErrors({}); setNotSaved({}); setEditing(null); setSelected(null);
     if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
     setPlaying(null);
@@ -171,7 +173,17 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
   // the settings this model's audio is made with: when they change, existing audio is out of date
   const voiceKey = JSON.stringify([(opts[familyOf(MODEL)] || null), opts.vary]);
   const voice = { speed, voiceId: cfg.elevenVoiceId || "", model: MODEL, voiceKey };
-  const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed, voice }), [vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), speed, voice.voiceId, voice.model, JSON.stringify(localTone), JSON.stringify(server.voTone || {}), voiceKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the editor's trims and moves on the timeline (kept on the package), with undo and redo
+  const [localCut, setLocalCut] = useState(null);
+  const cut = localCut || ((serverPkg || result || {}).timelineEdit) || {};
+  const cutPast = useRef([]), cutFuture = useRef([]);
+  const saveCut = (next) => { setLocalCut(next); if (packageId && onUpdatePackage) onUpdatePackage(packageId, { timelineEdit: next }); };
+  const applyCut = (fn) => { const next = fn(cut); cutPast.current.push(cut); cutFuture.current = []; saveCut(next); };
+  // markers: the editor's notes at points in the video
+  const [localMarkers, setLocalMarkers] = useState(null);
+  const markers = localMarkers || ((serverPkg || result || {}).timelineMarkers) || [];
+  const saveMarkers = (list) => { setLocalMarkers(list); if (packageId && onUpdatePackage) onUpdatePackage(packageId, { timelineMarkers: list }); };
+  const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed, voice, cut }), [vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), JSON.stringify(cut), speed, voice.voiceId, voice.model, JSON.stringify(localTone), JSON.stringify(server.voTone || {}), voiceKey]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan) return null;
   const items = plan.items;
   // the editor's files under the graphics, for footage in their green
@@ -210,6 +222,60 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
     } catch (e) { if (!e.cancelled) setFinishNote((e && e.message) || "Couldn't make the video."); }
     setFinishing(null);
   };
+  // the edits model the timeline drags against: what each block's edges and body can do
+  const fr = (v) => Math.round(v * 30) / 30;
+  const cutCount = ["clip", "cut", "gfx", "strip"].reduce((n, k) => n + Object.keys(cut[k] || {}).length, 0);
+  const editsApi = {
+    count: cutCount, canUndo: cutPast.current.length > 0, canRedo: cutFuture.current.length > 0,
+    undo: () => { if (!cutPast.current.length) return; cutFuture.current.push(cut); saveCut(cutPast.current.pop()); },
+    redo: () => { if (!cutFuture.current.length) return; cutPast.current.push(cut); saveCut(cutFuture.current.pop()); },
+    reset: () => { if (window.confirm("Put every trim and move back to how Clip Studio made it?")) applyCut(() => ({})); },
+    handles: (kind, o, ghost) => {
+      const done = (fn) => (v) => { ghost(null); if (v != null) applyCut(fn(fr(v))); };
+      if (kind === "shot") {
+        const it = items.find((x) => x.id === o.blockId); if (!it) return null;
+        const sib = plan.shots.filter((x) => x.blockId === o.blockId); const i = sib.findIndex((x) => x.id === o.id);
+        const prev = sib[i - 1], next = sib[i + 1];
+        const set = (id) => (v) => (c) => ({ ...c, cut: { ...(c.cut || {}), [id]: fr(v - it.at) } });
+        return {
+          left: prev ? { value: o.at, min: prev.at + 0.5, max: o.at + o.seconds - 0.5, ignore: [o.at], preview: (v) => ghost(v == null ? null : { [prev.id]: { at: prev.at, seconds: v - prev.at }, [o.id]: { at: v, seconds: o.at + o.seconds - v } }), commit: done(set(o.id)) } : null,
+          right: next ? { value: next.at, min: o.at + 0.5, max: next.at + next.seconds - 0.5, ignore: [next.at], preview: (v) => ghost(v == null ? null : { [o.id]: { at: o.at, seconds: v - o.at }, [next.id]: { at: v, seconds: next.at + next.seconds - v } }), commit: done(set(next.id)) } : null,
+        };
+      }
+      if (kind === "gfx") {
+        const it = items.find((x) => x.id === o.blockId); if (!it) return null;
+        const end = o.at + o.seconds, bEnd = it.at + it.seconds;
+        const set = (at, seconds) => (c) => ({ ...c, gfx: { ...(c.gfx || {}), [o.id]: { off: fr(at - it.at), seconds: fr(seconds) } } });
+        return {
+          left: { value: o.at, min: it.at, max: end - 1, ignore: [o.at], preview: (v) => ghost(v == null ? null : { [o.id]: { at: v, seconds: end - v } }), commit: done((v) => set(v, end - v)) },
+          right: { value: end, min: o.at + 1, max: bEnd, ignore: [end], preview: (v) => ghost(v == null ? null : { [o.id]: { at: o.at, seconds: v - o.at } }), commit: done((v) => set(o.at, v - o.at)) },
+          move: { value: o.at, min: it.at, max: Math.max(it.at, bEnd - o.seconds), ignore: [o.at, end], preview: (v) => ghost(v == null ? null : { [o.id]: { at: v, seconds: o.seconds } }), commit: done((v) => set(v, o.seconds)) },
+        };
+      }
+      if (kind === "clip") {
+        const end = o.at + o.seconds, prior = (cut.clip || {})[o.id] || {};
+        const set = (dIn, dOut) => (c) => ({ ...c, clip: { ...(c.clip || {}), [o.id]: { in: fr((Number(prior.in) || 0) + dIn), out: fr((Number(prior.out) || 0) + dOut) } } });
+        return {
+          left: { value: o.at, min: o.at - (o.sourceIn != null ? Math.min(30, o.sourceIn) : 10), max: end - 0.5, ignore: [o.at], preview: (v) => ghost(v == null ? null : { [o.id]: { at: o.at, seconds: o.seconds - (v - o.at) } }), commit: done((v) => set(v - o.at, 0)) },
+          right: { value: end, min: o.at + 0.5, max: end + 30, ignore: [end], preview: (v) => ghost(v == null ? null : { [o.id]: { at: o.at, seconds: v - o.at } }), commit: done((v) => set(0, v - end)) },
+        };
+      }
+      if (kind === "strip") {
+        const list = plan.strips || []; const i = list.findIndex((x) => x.id === o.id);
+        const prev = list[i - 1], next = list[i + 1];
+        const offOf = (g, v) => { const b = items.find((x) => x.id === g.blockId); return fr(v - (b ? b.at : 0)); };
+        const set = (g) => (v) => (c) => ({ ...c, strip: { ...(c.strip || {}), [g.id]: { off: offOf(g, v) } } });
+        return {
+          left: prev ? { value: o.at, min: prev.at + 1, max: o.at + o.seconds - 1, ignore: [o.at], preview: (v) => ghost(v == null ? null : { [prev.id]: { at: prev.at, seconds: v - prev.at }, [o.id]: { at: v, seconds: o.at + o.seconds - v } }), commit: done(set(o)) } : null,
+          right: next ? { value: next.at, min: o.at + 1, max: next.at + next.seconds - 1, ignore: [next.at], preview: (v) => ghost(v == null ? null : { [o.id]: { at: o.at, seconds: v - o.at }, [next.id]: { at: v, seconds: next.at + next.seconds - v } }), commit: done(set(next)) } : null,
+        };
+      }
+      return null;
+    },
+  };
+  const verticalsNow = () => plan.shots.filter((x) => verticalFor(x.id) && assets.files[x.id]).map((x) => ({ ...verticalGraphic(x, verticalFor(x.id), story), at: x.at, seconds: x.seconds }));
+  const slugNow = `EXPLAINER DESK${title ? ` · ${String(title).slice(0, 24)}` : ""}`;
+  const compositorArgs = () => ({ plan, items, files: assets.files, graphics: [...plan.graphics, ...(plan.strips || [])], verticals: verticalsNow(), codeFor: (g) => ((designFor(g.id) || {}).code) || g.code || "", dataFor: (g) => mapData(g), slug: slugNow });
   // what's left before the video can be finished, in the order an editor works through it
   const finishChecks = (() => {
     const f = assets.files, out = [];
@@ -574,7 +640,10 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
         <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, border: `1px dashed ${TONE.vo.solid}` }} />Voice-over with no audio yet (length estimated)</span>
       </div>
       <FilesBar assets={assets} plan={plan} items={items} finish={{ busy: finishing, note: finishNote, make: makeFinished, cancel: () => finishAbort.current && finishAbort.current.abort() }} checks={finishChecks} onJump={(id) => { setSelected(id); setTimeout(() => { const el = document.querySelector('[data-testid="tl-selected-shot"], [data-testid="tl-selected-gfx"], [data-testid="tl-selected"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 50); }} />
-      <Tracks plan={plan} files={assets.files} selectedId={selGfx ? selGfx.id : selShot ? selShot.id : sel && sel.id} onSelect={setSelected} />
+      <Editor plan={plan} files={assets.files} under={under} compositorArgs={compositorArgs} voiceBlob={voiceBlob} title={title}
+        compKey={`${Object.entries(localDesigns).map(([k, v]) => `${k}:${(v && v.code ? v.code.length : 0)}`).join(",")}|${JSON.stringify(localVertical)}|${JSON.stringify(((serverPkg || {}).verticalShots) || {})}`}
+        selectedId={selGfx ? selGfx.id : selShot ? selShot.id : selMorph ? selMorph.id : sel && sel.id} onSelect={setSelected}
+        markers={markers} onMarkers={saveMarkers} edits={editsApi} />
       {selMorph && (
         <div style={{ ...box, borderColor: "#F5F3EE" }} className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-3" data-testid="tl-selected-morph">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -645,151 +714,5 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
       {header}
       {view === "timeline" ? timelineView : packageView}
     </section>
-  );
-}
-
-
-// The edit as tracks on one time scale. Zoomable; labels shrink to fit their
-// block; the selected stretch is highlighted down every track.
-const ZOOMS = [["fit", 1, "Fit"], ["2x", 2, "2×"], ["4x", 4, "4×"]];
-const HEAD = 124;
-function Tracks({ plan, selectedId, onSelect, files = {} }) {
-  const items = plan.items;
-  const [zoom, setZoomState] = useState(() => { try { return Number(localStorage.getItem("vo-zoom")) || 1; } catch (e) { return 1; } });
-  const setZoom = (z) => { setZoomState(z); try { localStorage.setItem("vo-zoom", String(z)); } catch (e) { /* ignore */ } };
-  const boxRef = useRef(null);
-  const [width, setWidth] = useState(1000);
-  useEffect(() => {
-    const el = boxRef.current;
-    if (!el) return;
-    const measure = () => setWidth(el.clientWidth || 1000);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure); ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const total = Math.max(1, plan.total);
-  const lane = Math.max(640, width - HEAD - 2) * zoom;
-  const pps = lane / total;
-  const x = (sec) => sec * pps;
-
-  // Ruler: minor ticks at least ~22px apart, labels at least ~80px apart.
-  const minor = [1, 2, 5, 10, 15, 30, 60].find((s) => s * pps >= 22) || 60;
-  const major = [5, 10, 15, 30, 60, 120, 300].find((s) => s * pps >= 80 && s % minor === 0) || 300;
-  const ticks = [];
-  for (let s = 0; s <= total; s += minor) ticks.push({ s, major: s % major === 0 });
-
-  const selItem = items.find((i) => i.id === selectedId);
-  const selG = plan.graphics.find((g) => g.id === selectedId) || (plan.strips || []).find((g) => g.id === selectedId) || plan.shots.find((sh) => sh.id === selectedId);
-  const band = selG ? { at: selG.at, seconds: selG.seconds } : selItem ? { at: selItem.at, seconds: selItem.seconds } : null;
-
-  const block = ({ key, at, seconds, id, title, short, sub, style, testid }) => {
-    const w = Math.max(3, x(seconds) - 3);
-    const mode = w >= 96 ? "full" : w >= 40 ? "short" : "none";
-    const active = selectedId === id;
-    return (
-      <button key={key} type="button" onClick={() => onSelect(id)} title={`${title} · ${clock(at)}–${clock(at + seconds)} (${len(seconds)})`}
-        aria-label={`${title}, ${clock(at)} to ${clock(at + seconds)}`} aria-pressed={active} data-testid={testid}
-        style={{ position: "absolute", top: 0, bottom: 0, left: x(at) + 1.5, width: w, ...style, boxShadow: active ? `0 0 0 2px ${COLORS.textPrimary}` : "none" }}
-        className="rounded-md text-left overflow-hidden px-2 flex flex-col justify-center hover:brightness-110 transition-[filter]">
-        {mode === "full" && <React.Fragment>
-          <span className="text-[13px] font-bold truncate leading-tight">{title}</span>
-          {sub && <span className="text-[11px] font-medium truncate leading-tight opacity-75 mt-0.5" style={{ fontVariantNumeric: "tabular-nums" }}>{sub}</span>}
-        </React.Fragment>}
-        {mode === "short" && <span className="text-[12px] font-bold truncate">{short}</span>}
-      </button>
-    );
-  };
-
-  const voStyle = (it) => it.estimated
-    ? { backgroundColor: "rgba(45,212,196,0.08)", color: TONE.vo.text, border: `1px dashed ${TONE.vo.solid}` }
-    : { backgroundColor: TONE.vo.solid, color: TONE.vo.ink };
-  const tracks = [
-    ...((plan.strips || []).length ? [["V5", "Headline strip", plan.strips.map((g, i) => block({ key: g.id, id: g.id, at: g.at, seconds: g.seconds,
-      title: (g.fields && g.fields.headline) || g.title, short: `Strip ${i + 1}`, sub: `${i === 0 ? "Builds in" : "Headline changes"}${g.stripClock && g.stripClock.last ? " · wipes out" : ""} · ${len(g.seconds)}`,
-      style: { backgroundColor: "#FF5A26", color: "#0B0B0C" }, testid: `tl-strip-${g.id}` }))]] : []),
-    ...((plan.morph || []).length ? [["V4", "Morphing animation", plan.morph.map((m) => block({ key: m.id, id: m.id, at: m.at, seconds: m.seconds,
-      title: m.label || ({ count: "Count", oneOf: "One of many", window: "Part of a whole", timeline: "Timeline", steps: "Steps", compare: "Compare", sides: "Two sides", flow: "Flow", none: "Resting" })[m.shape] || "Beat", short: m.big || "Beat", sub: `${({ column: "Column", overprint: "Overprint", letterbox: "Letterbox" })[m.layout] || ""} · ${len(m.seconds)}`,
-      style: { backgroundColor: "#F5F3EE", color: "#0B0B0C" }, testid: `tl-morph-${m.id}` }))]] : []),
-    ...(plan.graphics.length ? [["V3", "Animations", plan.graphics.map((g) => block({ key: g.id, id: g.id, at: g.at, seconds: g.seconds,
-      title: gfxName(g), short: ({ map: "Map", number: "Number", bars: "Chart", timeline: "Timeline", card: "Fact", scene: "Anim.", custom: "Custom" })[g.kind] || "Anim.", sub: len(g.seconds),
-      style: { backgroundColor: GFX.solid, color: GFX.ink }, testid: `tl-gfx-${g.id}` }))]] : []),
-    ["V2", "Footage & photos", plan.shots.map((sh) => block({ key: sh.id, id: sh.id, at: sh.at, seconds: sh.seconds,
-      title: sh.show, short: sh.from ? "Source" : "Photo", sub: files[sh.id] ? `Added${files[sh.id].source ? ` · ${files[sh.id].source}` : " · needs its source"}` : sh.from ? `From the source · ${sh.from.replace(/^source\s*/i, "")}` : (sh.searches && sh.searches[0]) ? `Find: ${sh.searches[0].q}` : "",
-      style: files[sh.id] ? { backgroundColor: TONE.vis.solid, color: TONE.vis.ink || "#0B0B0C", border: `1px solid ${TONE.vis.solid}` } : { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px dashed ${TONE.vis.border}` }, testid: `tl-vis-${sh.id}` }))],
-    ["V1", "Source video", items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
-      title: `${it.speaker || nameOf(it)}${it.source ? ` · ${it.source}` : ""}`, short: it.type === "open" ? "Open" : `Clip ${it.number}`,
-      sub: `${it.type === "open" ? "Cold open" : `Clip ${it.number}`} · ${len(it.seconds)}${it.sourceIn != null ? ` · from ${srcClock(it.sourceIn)}` : ""}${it.found === false ? " · not found" : ""}`,
-      style: { backgroundColor: TONE[it.type].solid, color: TONE[it.type].ink }, testid: `tl-v1-${it.id}` }))],
-    ["A1", "Voice-over", items.filter((it) => it.type === "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
-      title: `VO ${it.number}${it.label ? ` · ${it.label}` : ""}`, short: `VO ${it.number}`,
-      sub: `${it.estimated ? "~" : ""}${len(it.seconds)} · ${it.audio && !it.stale ? "audio ready" : "no audio yet"}`,
-      style: voStyle(it), testid: `tl-a1-${it.id}` }))],
-    ["A2", "Source audio", items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
-      title: it.speaker || "Source audio", short: "Audio", sub: len(it.seconds),
-      style: { backgroundColor: "rgba(167,139,250,0.22)", color: TONE.clip.text }, testid: `tl-a2-${it.id}` }))],
-  ];
-
-  // Left/right arrows step through the running order.
-  const order = items.map((i) => i.id);
-  const onKey = (e) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    const cur = selG ? selG.blockId : selectedId;
-    const i = order.indexOf(cur);
-    const n = e.key === "ArrowRight" ? Math.min(order.length - 1, i + 1) : Math.max(0, i - 1);
-    if (n !== i && n >= 0) { e.preventDefault(); onSelect(order[n]); }
-  };
-  // keep the selected block in view when zoomed in
-  useEffect(() => {
-    const el = boxRef.current;
-    if (!el || !band || zoom === 1) return;
-    const left = HEAD + x(band.at), right = HEAD + x(band.at + band.seconds);
-    if (left < el.scrollLeft + HEAD || right > el.scrollLeft + el.clientWidth) el.scrollTo({ left: Math.max(0, left - HEAD - 40), behavior: "smooth" });
-  }, [selectedId, zoom]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const rowBg = "#0E1014";
-  const grid = ticks.map((t) => <span key={t.s} aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, left: x(t.s), width: 1, backgroundColor: t.major ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.025)" }} />);
-  const bandEl = band && <span aria-hidden="true" style={{ position: "absolute", top: 0, bottom: 0, left: x(band.at), width: x(band.seconds), backgroundColor: "rgba(255,255,255,0.045)", borderLeft: "1px solid rgba(255,255,255,0.25)", borderRight: "1px solid rgba(255,255,255,0.25)" }} />;
-
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span style={{ color: COLORS.textMuted }} className="text-xs">Click a block for details. Use ← → to step through.</span>
-        <div role="group" aria-label="Zoom" style={{ backgroundColor: COLORS.bg, borderColor: COLORS.border }} className="inline-flex rounded-lg border p-0.5">
-          {ZOOMS.map(([k, z, l]) => (
-            <button key={k} type="button" onClick={() => setZoom(z)} aria-pressed={zoom === z} data-testid={`tl-zoom-${k}`}
-              style={zoom === z ? { backgroundColor: "#262B35", color: COLORS.textPrimary } : { color: COLORS.textMuted }}
-              className="px-3 py-1.5 rounded-md text-xs font-bold">{l}</button>
-          ))}
-        </div>
-      </div>
-      <div ref={boxRef} tabIndex={0} onKeyDown={onKey} style={{ borderColor: COLORS.border, backgroundColor: rowBg }} className="rounded-2xl border overflow-x-auto outline-none focus-visible:ring-2" data-testid="tl-scroller">
-        <div style={{ width: HEAD + lane }} className="flex flex-col">
-          <div style={{ borderColor: COLORS.border }} className="flex border-b">
-            <span style={{ width: HEAD, backgroundColor: rowBg, borderColor: COLORS.border, color: COLORS.textMuted }} className="sticky left-0 z-20 shrink-0 px-3 py-2 text-[11px] border-r">Time</span>
-            <div className="relative h-8" style={{ width: lane }}>
-              {ticks.map((t) => (
-                <span key={t.s} aria-hidden={!t.major} style={{ position: "absolute", left: x(t.s), bottom: 0, height: t.major ? 12 : 6, width: 1, backgroundColor: t.major ? "#4A5160" : "#2A2F39" }} />
-              ))}
-              {ticks.filter((t) => t.major).map((t) => (
-                <span key={`l${t.s}`} style={{ position: "absolute", left: x(t.s) + 4, top: 6, color: COLORS.textMuted, fontVariantNumeric: "tabular-nums" }} className="text-[11px]">{clock(t.s)}</span>
-              ))}
-            </div>
-          </div>
-          {tracks.map(([code, name, blocks]) => (
-            <div key={code} style={{ borderColor: "#1C2028" }} className="flex border-b last:border-b-0" data-testid={`tl-track-${code}`}>
-              <div style={{ width: HEAD, backgroundColor: rowBg, borderColor: COLORS.border }} className="sticky left-0 z-20 shrink-0 px-3 py-2 border-r flex flex-col justify-center">
-                <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-bold">{code}</span>
-                <span style={{ color: COLORS.textMuted }} className="text-[11px] leading-tight">{name}</span>
-              </div>
-              <div className="relative py-2" style={{ width: lane }}>
-                <div className="absolute inset-0">{grid}{bandEl}</div>
-                <div className="relative h-12">{blocks}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
   );
 }
