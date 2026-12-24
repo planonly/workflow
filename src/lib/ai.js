@@ -1764,15 +1764,15 @@ export const CLIP_ANALYSIS_FORMAT = `FORMAT: CLIP ANALYSIS (the Hill Desk). The 
   TONE: an anchor's analysis, not a legal brief. Spoken sentences that connect into one line of thought, never a list of facts. No hedging phrases ("one reading is", "that is not a finding in the record", "the record shows"). Never reveal early what a later sentence is built to land. Name the strongest case of each side, not only the critics'. Attribute facts to the outlet or official who reported them, and never cite Wikipedia or another encyclopedia on air.`;
 
 // NEWS DESK: our own anchored news segment, built on another outlet's segment.
-export const NEWS_SEGMENT_FORMAT = `FORMAT: NEWS SEGMENT (the News Desk). The source is a segment from another news channel. Make The Founding Press's OWN segment on the story, the way a network newscast runs it, with the channel's point of view.
-  SHAPE, in order:
+export const NEWS_SEGMENT_FORMAT = `FORMAT: NEWS SEGMENT (the News Desk). The source is a segment from another news channel. REMAKE IT AS IT IS: the same story, told the same way, in the same order, with the same soundbites, read by our anchor in our own words, with the facts checked. This overrides the story-arc, research, insight and analysis rules: add no background, no analysis, no "why it matters" of our own and no view of our own.
+  SHAPE, the source's own:
   1. COLD OPEN: the source anchor's own introduction of this story (their opening lines that set it up, from the first sentence where they introduce it, usually ten to twenty-five seconds), ending before they hand off to a soundbite, reporter or guest. The segment starts the way the news did.
-  2. OUR ANCHOR, then THE PACKAGE: our first narration picks up from that intro without repeating it: the newest fact, then why it matters. Then narration reported like a correspondent's package, carrying the facts in order of importance, with soundbites cut in where they prove a point: the newsmakers (officials, witnesses, the people in the story) first; the other outlet's anchor or reporter whenever their reporting is the point or they are the only voice in the source, named once with their outlet ("Euronews's correspondent in Paris reported..."). Every claim is attributed: "the senator said", "according to the Justice Department", "Reuters reported".
-  3. OUR TAKE: The Founding Press has a point of view, the way every network does. State it plainly as the channel's view, built on the facts just reported: who is right, what is being missed, what should happen, who should be held to account. Make it clearly opinion ("Our view:", "Here is what we think is being missed:") and never present an opinion as a reported fact. Fair to the facts, firm in the judgment.
-  4. THE CLOSE (one or two sentences): what happens next and when, said like an anchor signing off the story.
-  TONE: a network news anchor. Authoritative, clear, sentences that connect into a story (never a list of facts), present tense, active verbs, names and titles in full the first time. No explainer devices: no question to the viewer as a hook, no "let's break it down", no "here's the thing", no withheld answer. The news first, always.
-  LENGTH (hard limits): the narration is 300 to 480 words in all (about two to three minutes); over that, it is cut. Use the segment's own soundbites: at least three, six to twenty-five seconds each, together about a third of the running time (more than that and YouTube treats it as reused content).
-  It is a YouTube video, watched any time: never "tonight", "this evening", "good evening", "this morning".`;
+  2. THE SEGMENT, BEAT BY BEAT: follow the source from start to finish. Everything the source's anchors and reporters say becomes our narration, paraphrased: the same facts and points, in the same order, reworded for our anchor (never their sentences copied). Where the source plays a soundbite (an official, a witness, a guest, someone in the story), we play the same soundbite as a clip, at the same point.
+  3. THE CLOSE: where the source ends, we end, on the same last point, said like an anchor signing off the story.
+  THE SOURCE'S FRAMING STAYS: if its anchor or a guest gives a view, it is kept as theirs and said the way they said it. Add none of our own.
+  FACT CHECK: your searches are only for checking what the segment says: names and titles, numbers, dates, places and claims. The transcript is made automatically and mishears numbers and names; where it or the segment is wrong, say it correctly (and record it in "misheard"). Never add a fact the segment didn't have, except a correction.
+  LENGTH: about the source's own length; it covers what the source covers, no more.
+  TONE: a network news anchor. Authoritative, clear, sentences that connect into a story (never a list of facts), active verbs, names and titles in full the first time. It's a YouTube video, watched any time: never "tonight" or "this evening".`;
 
 // EXPLAINER DESK with an article as the source: no footage to cut from.
 export const ARTICLE_FORMAT = `FORMAT: ARTICLE (the Explainer Desk). The source is a news article (text), not a broadcast. The article already is the story: the job is to turn it into a voice-over script, not to report or research it again.
@@ -1919,7 +1919,7 @@ async function planPackages({ source, fmt, apiKey, model, signal, onStatus, noSe
   return { candidates: cands, chosen, why: String(parsed.why || ""), searchCount: searchCount || 0 };
 }
 // the chosen package as the script's brief
-const packageBrief = (p) => `\n\nTHE PACKAGE IS DECIDED. This video is this story; write it from here, and only it:
+const packageBrief = (p, fmt) => (fmt === "segment" ? `\n\nTHE PACKAGE IS DECIDED (the title and thumbnail this video goes out under): ${p.title} · thumbnail ${JSON.stringify(Object.fromEntries(Object.entries(p.thumb || {}).filter(([k]) => k !== "photos")))}. The remake still follows the source segment as it is; the cold open and first lines simply have to deliver what the title and thumbnail promise.` : `\n\nTHE PACKAGE IS DECIDED. This video is this story; write it from here, and only it:
   STORY: ${p.story}
   QUESTION IT ANSWERS: ${p.question}
   PROMISE (what the viewer will know by the end): ${p.promise}
@@ -1927,7 +1927,7 @@ const packageBrief = (p) => `\n\nTHE PACKAGE IS DECIDED. This video is this stor
   THE THUMBNAIL THEY CLICKED: ${JSON.stringify(Object.fromEntries(Object.entries(p.thumb || {}).filter(([k]) => k !== "photos")))}
   THE TITLE BESIDE IT: ${p.title}
   THE OPENING MUST: ${p.opening}
-The first ten seconds confirm what the thumbnail and title promised. Every block moves this same story forward, toward its answer; anything that belongs to a different story is left out. The ending pays off the promise. Use this as the video's angle, question and promise.`;
+The first ten seconds confirm what the thumbnail and title promised. Every block moves this same story forward, toward its answer; anything that belongs to a different story is left out. The ending pays off the promise. Use this as the video's angle, question and promise.`);
 
 const PACKAGING_LAYOUTS = new Set(["faceoff", "quote", "photo", "number", "document", "custom"]);
 const pnorm = (t) => String(t || "").toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9$%' ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -2752,14 +2752,14 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
   if (pick) onStatus && onStatus({ phase: "shape", key: "package", value: { title: pick.title || "", thumb: thumbWords(pick.thumb), layout: (pick.thumb && pick.thumb.layout) || "", promise: pick.promise || pick.story || "", others: packages.candidates.length - 1 } });
   if (pick && history.length) {
     const last = history[history.length - 1];
-    history = [...history.slice(0, -1), { ...last, content: `${typeof last.content === "string" ? last.content : JSON.stringify(last.content)}${packageBrief(pick)}` }];
+    history = [...history.slice(0, -1), { ...last, content: `${typeof last.content === "string" ? last.content : JSON.stringify(last.content)}${packageBrief(pick, fmt)}` }];
   }
   const { parsed, text, truncated, searchCount, cacheInfo, stats } = plan.steps
     ? await stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, transcript, fixedAngle: pick })
     : await streamAndParse({
       system: VO_SYSTEM, messages: history, model: plan.script, apiKey,
       // research is where the depth comes from: up to ten searches (about a cent each)
-      maxTokens: 64000, maxSearches: noSearch ? 0 : 10, onStatus, signal, stage: "Script draft",
+      maxTokens: 64000, maxSearches: noSearch ? 0 : fmt === "segment" ? 5 : 10, onStatus, signal, stage: "Script draft",
     });
   if (parsed && parsed.voiceover && Array.isArray(parsed.voiceover.blocks)) {
     const vo = parsed.voiceover;
@@ -2787,7 +2787,6 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
       }
       vo.wordBudget = hillBudget(transcript);
     }
-    if (fmt === "segment") vo.wordBudget = { total: 480, setup: 140, segment: true };
     const fmtNote = formatNote(fmt) + (vo.wordBudget ? hillBudgetNote(vo.wordBudget) : "");
     onStatus && onStatus({ phase: "shape", key: "script", value: { ...shapeOf(vo), searches: searchCount || 0 } });
     // a broadcast source opens on the intro the writer was given (picked from the transcript before writing)
