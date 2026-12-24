@@ -28,6 +28,30 @@ async function isShort(videoId) {
   } catch (e) { return false; }
 }
 
+// A channel's latest uploads. The free RSS feed first (no quota); it often refuses Google's own servers
+// (503), so it's tried twice, then YouTube's API reads the channel's uploads playlist instead (1 unit of the
+// 10,000-a-day quota). allowApi false: feed only (the every-minute run limits how often it falls back).
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function latestUploads(ch, key, { allowApi = true } = {}) {
+  let feedErr = "";
+  for (let k = 0; k < 2; k += 1) {
+    try {
+      const r = await fetch(W.FEED(ch.channelId));
+      if (r.ok) return { entries: W.parseFeed(await r.text()), via: "feed" };
+      feedErr = `YouTube's feed answered ${r.status}`;
+    } catch (e) { feedErr = `YouTube's feed couldn't be reached`; }
+    if (k === 0) await wait(700 + Math.random() * 600);
+  }
+  if (!allowApi || !key) throw new Error(feedErr);
+  const uploads = "UU" + String(ch.channelId).slice(2);
+  const j = await getJson(`${W.API}/playlistItems?part=snippet,contentDetails&maxResults=15&playlistId=${uploads}&key=${key}`);
+  const entries = (j.items || []).map((it) => {
+    const id = it.contentDetails && it.contentDetails.videoId;
+    return id ? { videoId: id, title: (it.snippet && it.snippet.title) || "", published: (it.contentDetails && it.contentDetails.videoPublishedAt) || (it.snippet && it.snippet.publishedAt) || "", link: `https://www.youtube.com/watch?v=${id}` } : null;
+  }).filter(Boolean).sort((a, b) => String(b.published).localeCompare(String(a.published)));
+  return { entries, via: "api" };
+}
+
 async function resolveChannel(ch, key) {
   const p = W.parseChannelInput(ch.input || ch.handle || ch.channelId);
   if (!p) throw new Error("That doesn't look like a YouTube channel link.");
@@ -61,9 +85,7 @@ async function testRun(cfgRef, cfg) {
     const label = () => ch.name || ch.handle || ch.input;
     try {
       if (!ch.channelId) { const r = await resolveChannel(ch, key); patch[ch.id] = { ...(patch[ch.id] || {}), ...r }; ch = { ...ch, ...r }; }
-      const fr = await fetch(W.FEED(ch.channelId));
-      if (!fr.ok) throw new Error(`YouTube's feed answered ${fr.status}`);
-      const entries = W.parseFeed(await fr.text());
+      const { entries } = await latestUploads(ch, key);
       if (!entries.length) { items.push({ channel: label(), result: "no videos" }); continue; }
       const j = await getJson(`${W.API}/videos?part=snippet,contentDetails,liveStreamingDetails&id=${entries.map((e) => e.videoId).join(",")}&key=${key}`);
       const det = {};
@@ -137,19 +159,27 @@ async function run() {
   }
   const active = channels.map((c) => ({ ...c, ...(patch[c.id] || {}) })).filter((c) => c.on !== false && c.channelId);
 
-  // 2. every feed, at once
-  const feeds = await Promise.all(active.map(async (ch) => {
-    try {
-      const r = await fetch(W.FEED(ch.channelId));
-      if (!r.ok) throw new Error(`YouTube's feed answered ${r.status}`);
-      return { ch, entries: W.parseFeed(await r.text()) };
-    } catch (e) { return { ch, error: e.message }; }
-  }));
+  // 2. every channel's latest uploads, a few at a time. When the feed refuses, the API stands in, at most
+  // once every 3 minutes a channel (about 7,000 of the 10,000 daily quota units if every feed kept failing)
+  const API_EVERY = 3 * 60 * 1000;
+  const feeds = [];
+  for (let i = 0; i < active.length; i += 4) {
+    feeds.push(...await Promise.all(active.slice(i, i + 4).map(async (ch) => {
+      const allowApi = !ch.apiAt || Date.now() - Date.parse(ch.apiAt) >= API_EVERY;
+      try {
+        const r = await latestUploads(ch, key, { allowApi });
+        if (r.via === "api") put(ch.id, { apiAt: now });
+        return { ch, entries: r.entries, via: r.via };
+      } catch (e) { return { ch, error: e.message, waiting: !allowApi }; }
+    })));
+  }
 
   // 3. what's new: not seen before. A channel's first look only remembers
   // what's already there, so adding a channel never floods Tasks.
   const candidates = [];
   for (const f of feeds) {
+    // a refused feed while the API's turn hasn't come round isn't a failure: the next run reads it
+    if (f.error && f.waiting) continue;
     if (f.error) { put(f.ch.id, { error: f.error, lastCheckedAt: now }); continue; }
     put(f.ch.id, { lastCheckedAt: now, error: "" });
     if (!f.ch.primedAt) {

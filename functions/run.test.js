@@ -120,3 +120,34 @@ global.__first = (async () => {
   const r2 = await _run();
   assert(Object.values(store).filter((d) => d.autoSource && d.autoSource.test).length === 1, "the same test isn't run twice");
 })();
+
+// ---- the feed refuses (503): the API's uploads playlist stands in, at most every 3 minutes a channel ----
+(async () => {
+  await new Promise((r) => setTimeout(r, 4000));
+  let apiCalls = 0;
+  global.fetch = ((orig) => async (url, init) => {
+    const u = String(url);
+    if (u.includes("/feeds/videos.xml") && u.includes("UCabc")) return { ok: false, status: 503, text: async () => "" };
+    if (u.includes("/youtube/v3/playlistItems")) {
+      apiCalls += 1;
+      assert(u.includes("playlistId=UUabc"), "the API reads the channel's uploads playlist");
+      const items = feedVideos.UCabc.map((v, i) => ({ snippet: { title: v, publishedAt: `2026-12-2${4 - i}T10:00:00Z` }, contentDetails: { videoId: v, videoPublishedAt: `2026-12-2${4 - i}T10:00:00Z` } }));
+      return { ok: true, status: 200, json: async () => ({ items }), text: async () => "" };
+    }
+    return orig(url, init);
+  })(global.fetch);
+  feedVideos.UCabc = ["abcOld"];
+  vids.abcNew = { id: "abcNew", snippet: { title: "ABC new", liveBroadcastContent: "none" }, contentDetails: { duration: "PT5M" } };
+  const cfg = store["meta/youtubeWatch"];
+  cfg.enabled = true; delete cfg.testRequest;
+  cfg.channels = [{ id: "c9", channelId: "UCabc", name: "ABC News", on: true }];
+  await _run(); // primes through the API
+  const c0 = store["meta/youtubeWatch"].channels[0];
+  assert(apiCalls === 1 && store["ytSeen/abcOld"] && c0.apiAt && !c0.error, "a refused feed falls back to the API");
+  feedVideos.UCabc = ["abcNew", "abcOld"];
+  let r = await _run(); // within 3 minutes: no API call, no error shown
+  assert(apiCalls === 1 && r.created === 0 && !store["meta/youtubeWatch"].channels[0].error, "the API isn't asked again within 3 minutes, and that's not shown as a failure");
+  store["meta/youtubeWatch"].channels[0].apiAt = new Date(Date.now() - 4 * 60 * 1000).toISOString();
+  r = await _run();
+  assert(apiCalls === 2 && r.created === 1 && Object.values(store).some((d) => d.autoSource && d.autoSource.videoId === "abcNew"), "after 3 minutes the API is read again and the new video becomes a task");
+})();
