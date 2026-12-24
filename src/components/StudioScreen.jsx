@@ -8,7 +8,7 @@ import { setProviderKeys } from "../lib/providers";
 import VoProgress, { VoRail } from "./VoProgress";
 import { parseSources, composeSources, nameFromFile } from "../lib/sources";
 import SourceDialog from "./SourceDialog";
-import { getKeys, setKeys, generatePackage, generateVoiceover, splitMoments, splitStories, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport, voPlanFor } from "../lib/ai";
+import { getKeys, setKeys, generatePackage, generateVoiceover, splitMoments, readNewsVideo, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport, voPlanFor } from "../lib/ai";
 
 // "00:14:22 - 00:14:51" -> 29. Returns null if the range can't be parsed.
 function parseTimecodeSeconds(range) {
@@ -318,7 +318,7 @@ const errorText = (e, isSupervisor) => {
   return isSupervisor && e && e.detail ? `${base}\n\nAdmin detail: ${e.detail}` : base;
 };
 
-export default function StudioScreen({ loading = false, packagesLoading = false, tasks, channels, workflows, aiConfig, aiConfigReady = true, clipPackages, onSavePackage, onSaveTranscript, onFetchTranscript, onFetchTaskTranscript, onFetchTaskPackages, isSupervisor, onBack, profiles, onCreateShortsTask, onCreateScriptTask, onCreateAnalysisTask, layoutPref, onSetLayoutPref, onSetVideoDone, onStudioBeat, onUpdatePackage, onUploadVoAudio, onUploadAsset, onFetchPackageBody, onSaveTaskSources, getSaveError }) {
+export default function StudioScreen({ loading = false, packagesLoading = false, tasks, channels, workflows, aiConfig, aiConfigReady = true, clipPackages, onSavePackage, onSaveTranscript, onFetchTranscript, onFetchTaskTranscript, onFetchTaskPackages, isSupervisor, onBack, profiles, onCreateShortsTask, onCreateScriptTask, onCreateAnalysisTask, layoutPref, onSetLayoutPref, onSetVideoDone, onStudioBeat, onUpdatePackage, onUploadVoAudio, onUploadAsset, onFetchPackageBody, onSaveTaskSources, onUpdateTask, getSaveError }) {
   // Two layouts over the same logic: "classic" is the original two-column
   // screen; "workspace" puts the videos in a list down the left. Everything
   // underneath — generating, saving, history, regenerating — is shared, so a
@@ -920,7 +920,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
           })
           .catch(() => { setSaveStatus("failed"); return null; });
         // Hill Desk: the same Generate goes on to make every moment's video (the clip, then our analysis)
-        if (!voRun && (hillDesk || out.desk === "news") && Array.isArray(out.videos) && out.videos.length) savedP.then((pid) => makeAllAnalyses(out, pid));
+        if (!voRun && out.kind === "hill" && Array.isArray(out.videos) && out.videos.length) savedP.then((pid) => makeAllAnalyses(out, pid));
       }
       return;
     } catch (e) {
@@ -1036,16 +1036,26 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const hillSplit = async ({ signal, onStatus }) => {
     const words = cleanTranscript(transcript).split(/\s+/).filter(Boolean).length;
     const t0 = Date.now();
-    if (words < 1200 || !wantMultipleVideos) {
+    if (!isSegment && (words < 1200 || !wantMultipleVideos)) {
       return { kind: "hill", videos: [{ segmentLabel: (taskContext && taskContext.title) || "This clip", segmentStartsWith: "", segmentEndsWith: "", newsworthy: {} }], notUsed: [], splitReasoning: "", raw: "",
         stats: { model: keys.model, usage: { input: 0, output: 0, searches: 0, cacheRead: 0, cacheWrite: 0 }, cost: { usd: 0 }, steps: [], totalMs: Date.now() - t0 } };
     }
     if (isSegment) {
-      // News Desk: a newscast or round-up becomes one video per story; one story stays one video
-      const stories = await splitStories({ transcript, task: taskContext, apiKey: keys.anthropic, model: keys.model, signal, onStatus }).catch((e) => { if (e && e.cancelled) throw e; return []; });
-      const videos = stories.length > 1 ? stories : [{ segmentLabel: (taskContext && taskContext.title) || "This story", segmentStartsWith: "", segmentEndsWith: "", newsworthy: {} }];
-      return { kind: "hill", desk: "news", videos, notUsed: [], splitReasoning: stories.length > 1 ? `${stories.length} separate stories in this video: each is its own video.` : "", raw: "",
-        stats: { model: keys.model, usage: { input: 0, output: 0, searches: 0, cacheRead: 0, cacheWrite: 0 }, cost: { usd: 0 }, steps: [], totalMs: Date.now() - t0 } };
+      // News Desk reads the transcript first: an anchored segment stays here (a round-up splits into its stories);
+      // a press conference or speech carried live is Hill Desk work, so the task moves there and is made as Hill Desk
+      const read = await readNewsVideo({ transcript, task: taskContext, apiKey: keys.anthropic, model: keys.model, signal, onStatus }).catch((e) => { if (e && e.cancelled) throw e; return { kind: "anchored", why: "", stories: [] }; });
+      const stat = { model: keys.model, usage: { input: 0, output: 0, searches: 0, cacheRead: 0, cacheWrite: 0 }, cost: { usd: 0 }, steps: [], totalMs: Date.now() - t0 };
+      if (read.kind === "event") {
+        if (onUpdateTask && taskId) onUpdateTask(taskId, { outputType: "package" });
+        const note = `Moved to Hill Desk: ${read.why || "this is a press conference or speech carried live, not an anchored segment."}`;
+        if (words < 1200 || !wantMultipleVideos) return { kind: "hill", desk: "hill", switchedFrom: "news", videos: [{ segmentLabel: (taskContext && taskContext.title) || "This clip", segmentStartsWith: "", segmentEndsWith: "", newsworthy: {} }], notUsed: [], splitReasoning: note, raw: "", stats: stat };
+        const sp = await splitMoments({ transcript, task: taskContext, apiKey: keys.anthropic, model: keys.model, signal, onStatus, noSearch });
+        if (!sp.videos.length) throw new Error("The split found no moments in this transcript.");
+        return { kind: "hill", desk: "hill", switchedFrom: "news", videos: sp.videos, notUsed: sp.notUsed, splitReasoning: `${note} ${sp.splitReasoning || ""}`.trim(), raw: "", stats: stat };
+      }
+      const many = wantMultipleVideos && read.stories.length > 1;
+      const videos = many ? read.stories : [{ segmentLabel: (taskContext && taskContext.title) || "This story", segmentStartsWith: "", segmentEndsWith: "", newsworthy: {} }];
+      return { kind: "hill", desk: "news", videos, notUsed: [], splitReasoning: many ? `${read.stories.length} separate stories in this video: each is its own video.` : "", raw: "", stats: stat };
     }
     const sp = await splitMoments({ transcript, task: taskContext, apiKey: keys.anthropic, model: keys.model, signal, onStatus, noSearch });
     if (!sp.videos.length) throw new Error("The split found no moments in this transcript. Check it's the full session, or switch Split off in Options to make it one video.");
@@ -1080,9 +1090,10 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const hillAbortRef = useRef(null);
   const makeAnalysis = async (video, parentId, forResult, signal, i, n, forced) => {
     const key = momentKeyOf(video);
+    const news = !!(forResult && forResult.desk === "news");
     const nw = video.newsworthy || {};
     const excerpt = momentExcerpt(transcript, video.segmentStartsWith, video.segmentEndsWith);
-    const ctx = isSegment ? { ...(taskContext || {}), title: video.segmentLabel && video.segmentStartsWith ? video.segmentLabel : (taskContext && taskContext.title) || "", verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions, ...(forced || {}) }
+    const ctx = news ? { ...(taskContext || {}), title: video.segmentLabel && video.segmentStartsWith ? video.segmentLabel : (taskContext && taskContext.title) || "", verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions, ...(forced || {}) }
       : { ...(taskContext || {}), outputType: "voiceover", voFormat: "clipAnalysis", voAngle: nw.angle || "", momentWhy: nw.why || "",
       title: video.titleDescriptive || video.titleQuote || (taskContext && taskContext.title) || "", verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions, ...(forced || {}) };
     setHillProg({ key, i, n, stage: "Starting", t0: Date.now() });
@@ -1108,7 +1119,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
       },
     });
     if (!out || out.parseFailed) throw new Error("The analysis video came back unusable. Try this moment again.");
-    const pkg = { ...out, parentPkgId: parentId || null, momentKey: key, voFormat: isSegment ? "segment" : "clipAnalysis", momentExcerpt: excerpt };
+    const pkg = { ...out, parentPkgId: parentId || null, momentKey: key, voFormat: news ? "segment" : "clipAnalysis", momentExcerpt: excerpt };
     setAnalyses((m) => ({ ...m, [key]: { forResult, out: pkg, id: null } }));
     if (onSavePackage) {
       const id = await Promise.resolve(onSavePackage(taskId || null, pkg)).catch(() => null);
@@ -1133,7 +1144,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     if (!transcript.trim()) return;
     setLiveHistory([]);
     // News Desk: a long video may be a round-up of several stories; split it, one video per story
-    if (isSegment && wantMultipleVideos && cleanTranscript(transcript).split(/\s+/).filter(Boolean).length >= 1200) { hillRunRef.current = true; run("News Desk", [], false); return; }
+    if (isSegment) { hillRunRef.current = true; run("News Desk", [], false); return; }
     if (isVoTask) {
       run(buildVoiceoverPrompt(transcript, { ...(taskContext || {}), verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions }), [], true);
       return;
@@ -1792,7 +1803,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 </div>
               )}
 
-              {(hillDesk || (isSegment && result && result.kind === "hill")) && activeVideo && (() => {
+              {(hillDesk || (result && result.kind === "hill")) && activeVideo && (() => {
+                const newsRes = !!(result && result.desk === "news");
                 const nw = activeVideo.newsworthy || {};
                 const { key, pkgId, server, aId, aPkg } = analysisFor(activeVideo);
                 if (server && server.bodyPath && !bodies[server.id] && onFetchPackageBody && !bodyAsked.current.has(server.id)) bodyAsked.current.add(server.id), onFetchPackageBody(server).then((full) => setBodies((b) => ({ ...b, [server.id]: full }))).catch(() => {});
@@ -1800,6 +1812,12 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 const err = hillErr[key];
                 return (
                   <div className="flex flex-col gap-3" data-testid="moment-video">
+                    {result.switchedFrom === "news" && (
+                      <div className="cs-glass rounded-xl p-3" style={{ borderColor: "rgba(53,214,196,0.45)" }} data-testid="desk-switched">
+                        <p style={{ color: COLORS.teal }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-1">Moved from News Desk to Hill Desk</p>
+                        <p style={{ color: "rgba(255,255,255,0.78)" }} className="text-xs leading-relaxed">{(String(result.splitReasoning || "").split(". ")[0].replace(/^Moved to Hill Desk:\s*/, "").replace(/\.?\s*$/, ".") )} So it's made the Hill Desk way: the best moments in full, with a short analysis around each. The task is now a Hill Desk task.</p>
+                      </div>
+                    )}
                     {(nw.why || nw.angle) && (
                       <div className="cs-glass rounded-xl p-3 cs-rise" style={{ borderColor: "rgba(255,90,38,0.45)" }}>
                         <p style={{ color: "#FF5A26" }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-1.5">Why this moment is news{Number.isFinite(Number(nw.strength)) && nw.strength ? ` · strength ${nw.strength}/10` : ""}</p>
@@ -1811,24 +1829,24 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       <div className="flex flex-col gap-3" data-testid="moment-video-progress">
                         <div className="cs-glass rounded-xl p-3 flex items-center gap-3" style={{ borderColor: "rgba(255,90,38,0.45)" }}>
                           <span className="cs-spin" style={{ width: 12, height: 12, borderRadius: 6, border: "2px solid #FF5A26", borderTopColor: "transparent", display: "inline-block" }} />
-                          <p style={{ color: "rgba(255,255,255,0.85)" }} className="text-xs flex-1">Making {prog.n > 1 ? `video ${prog.i + 1} of ${prog.n}` : "the video"}: the packaging, {isSegment ? "the remake script" : "the analysis script"}, then the animations. It appears here when it's done.</p>
+                          <p style={{ color: "rgba(255,255,255,0.85)" }} className="text-xs flex-1">Making {prog.n > 1 ? `video ${prog.i + 1} of ${prog.n}` : "the video"}: the packaging, {newsRes ? "the remake script" : "the analysis script"}, then the animations. It appears here when it's done.</p>
                           <button onClick={() => hillAbortRef.current && hillAbortRef.current.abort()} className="rounded-lg px-3 py-1 text-xs font-semibold" style={{ border: `1px solid ${COLORS.danger}`, color: "#fff" }}>Cancel</button>
                         </div>
                         <VoProgress stages={hillVo.stages} anims={hillVo.anims} thought={hillVo.thought} preview={hillVo.preview} searches={hillVo.searches} steps={[]} shape={hillVo.shape || {}} elapsedMs={Date.now() - (prog.t0 || Date.now())}
                           now={hillVo.anims.length && hillVo.stages.animations && hillVo.stages.animations.state === "active" ? `Drawing the animations · ${hillVo.anims.filter((x) => ["done", "warn"].includes(x.state)).length} of ${hillVo.anims.length} ready` : null} />
                       </div>
                     ) : hillProg && !aPkg ? (
-                      <p style={{ color: "rgba(255,255,255,0.55)" }} className="text-xs">{isSegment ? "Waiting: the videos are made one story at a time." : "Waiting: the videos are made one moment at a time."}</p>
+                      <p style={{ color: "rgba(255,255,255,0.55)" }} className="text-xs">{newsRes ? "Waiting: the videos are made one story at a time." : "Waiting: the videos are made one moment at a time."}</p>
                     ) : null}
                     {aPkg && aPkg.voiceover && !prog && (
-                      <VoiceoverPanel result={aPkg} onUsePackage={hillProg ? null : (pkgPick, all) => makeAllAnalyses(result, pkgId, key, { forcedPackage: pkgPick, packageCandidates: all })} sharedFilesId={taskId ? `hill:${taskId}` : null} transcript={aPkg.momentExcerpt || transcript} title={activeVideo.titleDescriptive || (taskContext && taskContext.title) || ""} clipAnalysis={!isSegment} format={isSegment ? "segment" : ""}
+                      <VoiceoverPanel result={aPkg} onUsePackage={hillProg ? null : (pkgPick, all) => makeAllAnalyses(result, pkgId, key, { forcedPackage: pkgPick, packageCandidates: all })} sharedFilesId={taskId ? `hill:${taskId}` : null} transcript={aPkg.momentExcerpt || transcript} title={activeVideo.titleDescriptive || (taskContext && taskContext.title) || ""} clipAnalysis={!newsRes} format={newsRes ? "segment" : ""}
                         packageId={aId} serverPkg={(aId && (clipPackages || []).find((p) => p.id === aId)) || null}
                         aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
                         onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript: aPkg.momentExcerpt || transcript, outlet: (selectedTask && selectedTask.event && selectedTask.event.organization) || "", apiKey: keys.anthropic, ...(() => { const p = voPlanFor(keys.voMode); return { model: p.design, lean: p.lean, free: keys.designFree }; })() })) : null} />
                     )}
                     {!aPkg && !prog && !busy && (
                       <div className="cs-glass rounded-xl p-3 flex flex-wrap items-center gap-3" style={{ borderColor: "rgba(255,90,38,0.45)" }}>
-                        <p style={{ color: "rgba(255,255,255,0.75)" }} className="text-xs flex-1 min-w-[240px]">{err ? <span style={{ color: COLORS.danger }}>{err}</span> : isSegment ? "This story's video (the remake, with the timeline and animations) isn't made yet." : "This moment's video (the clip, then our analysis voice-over, with the timeline and animations) isn't made yet."}</p>
+                        <p style={{ color: "rgba(255,255,255,0.75)" }} className="text-xs flex-1 min-w-[240px]">{err ? <span style={{ color: COLORS.danger }}>{err}</span> : newsRes ? "This story's video (the remake, with the timeline and animations) isn't made yet." : "This moment's video (the clip, then our analysis voice-over, with the timeline and animations) isn't made yet."}</p>
                         <button disabled={!!hillProg || missingKey || !transcript.trim()} onClick={() => makeAllAnalyses(result, pkgId, key)} data-testid="moment-video-make"
                           className="rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-40" style={{ background: "#FF5A26", color: "#0B0B0C", border: "1px solid #FF5A26" }}>{err ? "Try again" : "Make it here"}</button>
                       </div>
@@ -2590,7 +2608,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 <>
                   <VoRail stages={voStages} anims={voAnims} searches={voSearches} shape={voShape} elapsedMs={elapsedSeconds * 1000} desk={runDesk} typicalMs={typicalRunMs} />
                 </>
-              ) : <p style={wsLabel} className="px-2 mb-2">{hillDesk ? "Hill Desk · splitting the session" : isSegment ? "News Desk · checking for separate stories" : "Videos · listed as they are written"}</p>}
+              ) : <p style={wsLabel} className="px-2 mb-2">{hillDesk ? "Hill Desk · splitting the session" : isSegment ? "News Desk · reading the video" : "Videos · listed as they are written"}</p>}
               {!voBusy && liveLabels.length === 0 && <p style={{ color: WS.muted }} className="text-xs px-2">None yet. It decides how to split the transcript before it writes the first one.</p>}
               {liveLabels.map((label, i) => {
                 const now = i === liveLabels.length - 1;

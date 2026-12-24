@@ -739,14 +739,24 @@ Return ONLY JSON:
   "splitReasoning": "two or three sentences: why these moments, and what was left out" }
 List the videos strongest first.`;
 
-// News Desk: is this one story, or a round-up of several (a newscast, "top stories")? One entry when it's one story.
-const SPLIT_STORIES = `You read the transcript of a news video and decide whether it is ONE news story or SEVERAL UNRELATED stories (a newscast, a round-up, "top stories", a headlines segment). Several angles on the same event are ONE story.
-For each separate story give where it starts and ends in the transcript: "startsWith" and "endsWith" are 6 to 12 words copied character for character from the transcript (one continuous run that really appears). Leave out the show's open, teases, ads and sign-offs. A story under about thirty seconds that is only a headline read in passing is left out.
-Return ONLY JSON: { "stories": [ { "label": "a few words: the story", "startsWith": "...", "endsWith": "..." } ] }`;
-export async function splitStories({ transcript, task, apiKey, model, signal, onStatus }) {
+// News Desk reads the transcript before anything is written: what kind of video is it, and how many stories?
+const READ_NEWS = `You read the transcript of a video that a news outlet posted, before anything is made from it. Decide two things.
+
+1. KIND, from what is actually in the transcript (not the title):
+- "anchored": the outlet's own anchors, hosts or reporters tell the story (a news segment, a reporter's package, an interview or panel the host runs, an opinion monologue). Their own voice carries it.
+- "event": a press conference, briefing, speech, statement, hearing or rally carried as it happened. Almost all of it is the newsmakers themselves, and the outlet's own voice is little or none (a short intro or sign-off at most, under about a sixth of the words).
+- "raw": footage with little or no speech that tells the story (an arrest, a crash, a launch, crowd sound, a few shouted words). Under about 150 words of meaningful speech in total.
+
+2. STORIES, only for "anchored": is it ONE news story or SEVERAL UNRELATED ones (a newscast, a round-up, "top stories")? Several angles on one event are ONE story. For each separate story: where it starts and ends, as "startsWith" and "endsWith", 6 to 12 words copied character for character from the transcript (one continuous run that really appears). Leave out the show's open, teases, ads and sign-offs, and a story that is only a headline read in passing. For one story return an empty list.
+
+Return ONLY JSON: { "kind": "anchored" | "event" | "raw", "why": "one short plain sentence an editor reads", "stories": [ { "label": "a few words: the story", "startsWith": "...", "endsWith": "..." } ] }`;
+export async function readNewsVideo({ transcript, task, apiKey, model, signal, onStatus }) {
   const head = task && task.title ? `Video title: ${task.title}\n\n` : "";
-  const { parsed } = await streamAndParse({ system: SPLIT_STORIES, messages: [{ role: "user", content: `${head}TRANSCRIPT:\n${cleanTranscript(transcript)}`.slice(0, 300000) }], model, apiKey, maxTokens: 3000, maxSearches: 0, signal, onStatus, stage: "Checking for several stories" });
-  return (parsed && Array.isArray(parsed.stories) ? parsed.stories : []).filter((x) => x && x.startsWith).map((x) => ({ segmentLabel: String(x.label || "Story"), segmentStartsWith: String(x.startsWith), segmentEndsWith: String(x.endsWith || ""), newsworthy: {} }));
+  const { parsed } = await streamAndParse({ system: READ_NEWS, messages: [{ role: "user", content: `${head}TRANSCRIPT:\n${cleanTranscript(transcript)}`.slice(0, 300000) }], model, apiKey, maxTokens: 3000, maxSearches: 0, signal, onStatus, stage: "Reading what kind of video this is" });
+  const p = parsed || {};
+  const kind = ["anchored", "event", "raw"].includes(p.kind) ? p.kind : "anchored";
+  const stories = (Array.isArray(p.stories) ? p.stories : []).filter((x) => x && x.startsWith).map((x) => ({ segmentLabel: String(x.label || "Story"), segmentStartsWith: String(x.startsWith), segmentEndsWith: String(x.endsWith || ""), newsworthy: {} }));
+  return { kind, why: String(p.why || ""), stories: kind === "anchored" ? stories : [] };
 }
 
 export async function splitMoments({ transcript, task, apiKey, model, signal, onStatus, noSearch }) {

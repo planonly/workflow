@@ -2280,7 +2280,7 @@ function WorkflowController({ user }) {
           loading={!synced.tasks} packagesLoading={!synced.clipPackages}
           tasks={isSupervisor ? tasks : tasks.filter((t) => t.assignedToUid === user.uid)}
           channels={scopedChannels} workflows={scopedWorkflows} aiConfig={aiConfig} aiConfigReady={aiConfigSynced}
-          clipPackages={clipPackages} onSavePackage={saveClipPackage} onSaveTranscript={saveTranscript} onFetchPackageBody={fetchPackageBody} onSaveTaskSources={saveTaskSources} getSaveError={() => pkgSaveErrRef.current}
+          clipPackages={clipPackages} onSavePackage={saveClipPackage} onSaveTranscript={saveTranscript} onFetchPackageBody={fetchPackageBody} onSaveTaskSources={saveTaskSources} onUpdateTask={updateTask} getSaveError={() => pkgSaveErrRef.current}
           onFetchTranscript={fetchTranscript} onFetchTaskTranscript={fetchTaskTranscript} onFetchTaskPackages={fetchPackagesForTask} isSupervisor={isSupervisor} onBack={goHome}
           profiles={profiles} onCreateShortsTask={createShortsTask} onCreateScriptTask={createScriptTask} onCreateAnalysisTask={createAnalysisTask}
           layoutPref={(profiles[user.uid] && profiles[user.uid].studioLayout) || "classic"} onSetLayoutPref={setStudioLayout}
