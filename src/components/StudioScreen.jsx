@@ -8,7 +8,8 @@ import { setProviderKeys } from "../lib/providers";
 import VoProgress, { VoRail } from "./VoProgress";
 import { parseSources, composeSources, nameFromFile } from "../lib/sources";
 import SourceDialog from "./SourceDialog";
-import { getKeys, setKeys, generatePackage, generateVoiceover, splitMoments, readNewsVideo, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport, voPlanFor } from "../lib/ai";
+import Transcriber, { isMedia } from "./Transcriber";
+import { getKeys, setKeys, generatePackage, generateVoiceover, splitMoments, readNewsVideo, suggestSpeakers, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport, voPlanFor } from "../lib/ai";
 
 // "00:14:22 - 00:14:51" -> 29. Returns null if the range can't be parsed.
 function parseTimecodeSeconds(range) {
@@ -632,8 +633,31 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     const l = linkForFile(fileName);
     return { fileName, text, outlet: base.outlet != null ? base.outlet : taskOutlet, name: l ? l.label : nameFromFile(fileName), link: l ? l.url : (base.link || "") };
   };
+  // a video or audio file dropped where a transcript goes: transcribe it here, then name its speakers
+  const [transFile, setTransFile] = useState(null);
+  const transKeyterms = () => {
+    const t = taskContext || {};
+    const txt = [t.title, t.description, t.aiContext, t.voAngle, verifiedPeople].filter(Boolean).join("\n");
+    const names = txt.match(/\b[A-Z][a-zA-Z'’.-]+(?:\s+(?:[A-Z][a-zA-Z'’.-]+|de|van|von|al|bin)){1,3}\b/g) || [];
+    const lines = String(verifiedPeople || "").split(/\n|;/).map((x) => x.split(/[,(—–-]/)[0].trim()).filter((x) => x && x.split(" ").length <= 5);
+    return [...new Set([...lines, ...names, ...(t.event && t.event.organization ? [t.event.organization] : [])])].slice(0, 200);
+  };
+  const doneTranscribing = async (text, name, file) => {
+    setTransFile(null);
+    const clean = cleanTranscript(text);
+    setTranscript(clean); setFileName(name); setTranscriptTaskId(taskId || "");
+    // the same video is this task's source video on the timeline
+    if (taskId && file) {
+      try {
+        const { putAsset, describeFile } = await import("../lib/assetStore");
+        const d = await describeFile(file);
+        if (d.kind === "video") await putAsset(`hill:${taskId}`, "source", { ...d, name: file.name, type: file.type, size: file.size, blob: file, at: Date.now(), source: "" });
+      } catch (e) { /* the editor can still add it on the timeline */ }
+    }
+  };
   const loadFile = async (file, mode = "replace") => {
     if (!file) return;
+    if (isMedia(file)) { setTransFile(file); return; }
     const text = cleanTranscript(await file.text());
     // the first transcript (or a replacement) just loads, as always
     if (mode === "replace" || !transcript.trim()) {
@@ -1709,7 +1733,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
               )}
 
               {result.kind === "voiceover" && result.voiceover && (
-                <VoiceoverPanel onUsePackage={isVoTask ? usePackage : null} result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""} clipAnalysis={!!(taskContext && taskContext.voFormat === "clipAnalysis")} format={taskContext && taskContext.outputType === "segment" ? "segment" : taskContext && taskContext.sourceKind === "article" ? "article" : ""}
+                <VoiceoverPanel onUsePackage={isVoTask ? usePackage : null} sharedFilesId={taskId ? `hill:${taskId}` : null} result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""} clipAnalysis={!!(taskContext && taskContext.voFormat === "clipAnalysis")} format={taskContext && taskContext.outputType === "segment" ? "segment" : taskContext && taskContext.sourceKind === "article" ? "article" : ""}
                   packageId={viewedPkg ? viewedPkg.id : savedPkgId}
                   serverPkg={(clipPackages || []).find((p) => p.id === (viewedPkg ? viewedPkg.id : savedPkgId)) || viewedPkg || null}
                   aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
@@ -2396,6 +2420,11 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     wantAnchorScript ? "Anchor" : null, wantInterviewScript ? "Interview" : null, wantReactionScript ? "Reaction" : null,
   ].filter(Boolean).join(" · ");
   const WS = { bg: "#0A0B0E", bar: "#121419", rail: "#0E1014", card: "#161920", line: "#262B34", text: "#F4F5F7", soft: "#C9CED8", muted: "#9BA2B0" };
+  const transcriberEl = transFile ? createPortal(
+    <Transcriber file={transFile} elevenKey={(aiConfig && aiConfig.elevenKey) || ""} keyterms={transKeyterms()} moreTerms={() => import("../lib/congressId").then(({ loadPeople }) => loadPeople()).then((ps) => ps.map((x) => x.name).filter(Boolean))}
+      suggest={keys.anthropic ? (lines, signal) => suggestSpeakers({ lines, task: taskContext, apiKey: keys.anthropic, model: voPlanFor("lean").think, signal }) : null}
+      onDone={(text, name) => doneTranscribing(text, name, transFile)} onCancel={() => setTransFile(null)} />, document.body
+  ) : null;
   const sourceDialogEl = pendingSource ? <SourceDialog initial={pendingSource} adding={pendingSource.mode === "add"} onCancel={() => setPendingSource(null)} onConfirm={confirmSource} /> : null;
   const wsBtn = { minHeight: 44, padding: "0 14px", background: WS.card, color: WS.text, borderWidth: 1, borderStyle: "solid", borderColor: WS.line, borderRadius: 10, fontSize: 13, fontWeight: 600 };
   const wsLabel = { fontSize: 11, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: WS.muted };
@@ -2486,6 +2515,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
 
       {/* bar 1: everything needed to start a run */}
       {sourceDialogEl}
+      {transcriberEl}
       <header className="flex flex-wrap items-center gap-3 px-5 py-3" style={{ background: WS.bar, borderBottom: `1px solid ${WS.line}` }}>
         <button onClick={onBack} aria-label="Home" style={{ ...wsBtn, width: 44, padding: 0 }} className="flex items-center justify-center"><HomeIcon size={18} color="#fff" /></button>
         <button onClick={() => setShowHome(true)} disabled={busy} data-testid="ws-home-link" title="Studio home"
@@ -2499,7 +2529,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         <div className="flex-1" style={{ minWidth: 240 }}>{taskSelectEl}</div>
         <label style={{ ...wsBtn, color: COLORS.teal, borderStyle: transcript ? "solid" : "dashed", borderColor: transcript ? WS.line : COLORS.teal, opacity: busy ? 0.5 : 1 }}
           className="flex items-center cursor-pointer" title={fileName || undefined}>
-          <input type="file" accept=".txt,.srt,.vtt,text/plain" className="hidden" disabled={busy} data-testid="ws-file"
+          <input type="file" accept=".txt,.srt,.vtt,text/plain,video/*,audio/*" className="hidden" disabled={busy} data-testid="ws-file"
             onChange={(e) => loadFile(e.target.files && e.target.files[0])} />
           {transcript ? `${isArticle ? "Article" : "Transcript"} · ${wordCount.toLocaleString("en-US")} words` : isArticle ? "Upload article" : "Upload transcript"}
         </label>
@@ -2889,7 +2919,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   className="flex flex-col gap-2.5 p-4" data-testid="ws-step-transcript"
                   onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
                   onDrop={(e) => { e.preventDefault(); setDragOver(false); loadFile(e.dataTransfer.files && e.dataTransfer.files[0]); }}>
-                  <input type="file" accept=".txt,.srt,.vtt,text/plain" className="hidden" data-testid="ws-home-file"
+                  <input type="file" accept=".txt,.srt,.vtt,text/plain,video/*,audio/*" className="hidden" data-testid="ws-home-file"
                     onChange={(e) => loadFile(e.target.files && e.target.files[0])} />
                   <div className="flex items-center gap-2.5">{stepNum(2, !!transcript.trim())}<span style={wsLabel}>{isArticle ? "Article" : "Transcript"}</span></div>
                   {transcript.trim() ? (
@@ -2910,8 +2940,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                     </>
                   ) : (
                     <>
-                      <p className="text-[15px] font-semibold leading-snug">Drop the transcript here</p>
-                      <p style={{ color: WS.muted }} className="text-xs leading-relaxed">or click to choose a file. .txt, .srt or .vtt — a Premiere export with timecodes gives each video its time range.</p>
+                      <p className="text-[15px] font-semibold leading-snug">{isArticle ? "Drop the transcript here" : "Drop the video, or its transcript"}</p>
+                      <p style={{ color: WS.muted }} className="text-xs leading-relaxed">{isArticle ? "or click to choose a file. .txt, .srt or .vtt — a Premiere export with timecodes gives each video its time range." : "A video is transcribed here (ElevenLabs), then you name the speakers while watching it. A transcript (.txt, .srt or .vtt from Premiere) works too."}</p>
                     </>
                   )}
                 </label>
@@ -3122,6 +3152,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
 
           <div className="cs-glass rounded-2xl p-5">
             {sourceDialogEl}
+            {transcriberEl}
             <Label>{isArticle ? "Article" : "Transcript"}</Label>
             <label
               style={{ background: "rgba(255,255,255,0.08)", borderColor: transcript ? COLORS.teal : "rgba(255,255,255,0.22)" }}

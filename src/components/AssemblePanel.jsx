@@ -34,7 +34,8 @@ export function useAssets(packageId, verticalFor, setVertical, sharedId) {
     Promise.all([listAssets(pkg), sharedId ? listAssets(sharedId) : Promise.resolve({})]).then(([f, sh]) => {
       if (!on) return;
       const all = { ...(f || {}) };
-      if (sharedId) { delete all.source; if (sh && sh.source) all.source = sh.source; }
+      // the task's shared source video wins; a package that kept its own (made before sharing) still has it
+      if (sharedId && sh && sh.source) all.source = sh.source;
       setFiles(all);
     }).catch(() => {});
     return () => { on = false; };

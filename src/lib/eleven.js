@@ -298,3 +298,32 @@ export function audioSeconds(blob) {
     }
   });
 }
+
+// Transcribe a video or audio file with Scribe v3: speakers told apart, every word timed. keyterms are names
+// and terms it should spell right (Congress members, the people in the story). The file goes up as it is (up to
+// 5 GB); onProgress(0..1) follows the upload. Returns ElevenLabs' result: { text, words: [{ text, start, end, type, speaker_id }] }.
+export function transcribe({ key, file, keyterms = [], signal, onProgress }) {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData();
+    fd.append("model_id", "scribe_v3");
+    fd.append("file", file, file.name || "video.mp4");
+    fd.append("diarize", "true");
+    fd.append("timestamps_granularity", "word");
+    fd.append("tag_audio_events", "false");
+    const terms = [...new Set(keyterms.map((t) => String(t).replace(/[<>{}[\]\\]/g, "").replace(/\s+/g, " ").trim()).filter((t) => t && t.length < 50 && t.split(" ").length <= 5))].slice(0, 1000);
+    terms.forEach((t) => fd.append("keyterms", t));
+    const x = new XMLHttpRequest();
+    x.open("POST", BASE + "/speech-to-text");
+    x.setRequestHeader("xi-api-key", key);
+    x.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+    x.onload = () => {
+      let body = null; try { body = JSON.parse(x.responseText); } catch (e) { /* not JSON */ }
+      if (x.status >= 200 && x.status < 300 && body) { resolve({ ...body, keyterms: terms.length }); return; }
+      const msg = body && body.detail ? (typeof body.detail === "string" ? body.detail : body.detail.message || JSON.stringify(body.detail)) : x.statusText;
+      reject(Object.assign(new Error(x.status === 401 ? "The ElevenLabs key was refused. Check it in Profile → Voice-over audio." : `ElevenLabs couldn't transcribe this (${x.status}${msg ? `: ${msg}` : ""}).`), { status: x.status }));
+    };
+    x.onerror = () => reject(new Error("The upload to ElevenLabs failed. Check the connection and try again."));
+    if (signal) signal.addEventListener("abort", () => { x.abort(); reject(Object.assign(new Error("Stopped"), { cancelled: true })); });
+    x.send(fd);
+  });
+}

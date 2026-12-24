@@ -3012,3 +3012,18 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
   if (truncated) throw new Error("Clip Studio ran out of output room before the voice-over was complete. Try again; a retry usually completes.");
   return { raw: text, parseFailed: true, description: text, searchCount, cacheInfo, stats };
 }
+
+// Who each speaker in a fresh transcript probably is, from what's said: who is introduced, thanked, asked by
+// name, or says who they are. The editor checks each one against the video.
+const WHO_SPEAKS = `You read the opening of a news video's transcript. Speakers are numbered by the transcription ("Speaker 1"...). For each numbered speaker, work out who they are from the words only: who was just introduced or handed to ("joining us now is...", "Senator, thanks for being here"), who is thanked or addressed by name, who says who they are, or who signs off ("I'm Lester Holt"). Use the video's title and the task's notes for context.
+- "anchor": true only for the outlet's own anchor, host or reporter (the person running the show or reporting for the outlet).
+- "name": full name, as the person's name is spelled; "title": their job as it would read on a nameplate ("House Speaker", "NBC News correspondent"), empty if unknown.
+- "why": a few words and the timecode of the line that shows it ("introduced as 'Chairman Arrington' at 00:00:38").
+- If the words don't show who it is, leave name empty. Never guess a name.
+Return ONLY JSON: { "speakers": { "<speaker number>": { "anchor": false, "name": "", "title": "", "why": "" } } }`;
+export async function suggestSpeakers({ lines, task, apiKey, model, signal }) {
+  const head = [task && task.title ? `Video title: ${task.title}` : "", task && task.description ? `Notes: ${task.description}` : "", task && task.event && task.event.organization ? `Outlet: ${task.event.organization}` : ""].filter(Boolean).join("\n");
+  const body = lines.slice(0, 220).map((l) => `[${l.tc}] Speaker ${l.n}: ${l.text}`).join("\n").slice(0, 60000);
+  const { parsed } = await streamAndParse({ system: WHO_SPEAKS, messages: [{ role: "user", content: `${head}\n\nTRANSCRIPT:\n${body}` }], model, apiKey, maxTokens: 2000, maxSearches: 0, signal, stage: "Working out who is speaking" });
+  return (parsed && parsed.speakers) || {};
+}
