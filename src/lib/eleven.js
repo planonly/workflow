@@ -45,6 +45,24 @@ export async function listVoices(key) {
   }));
 }
 
+// ElevenLabs' Voice Library: every shared voice, not just the ones on this account
+export async function searchLibrary(key, q, signal) {
+  const params = new URLSearchParams({ page_size: "30", ...(q ? { search: q } : { sort: "trending" }) });
+  const res = await call(`/shared-voices?${params}`, key, { signal });
+  const j = await res.json();
+  return (j.voices || []).map((v) => ({
+    id: v.voice_id, owner: v.public_owner_id, name: v.name, preview: v.preview_url || "", category: v.category || "library", library: true,
+    desc: [v.accent, v.gender, v.age, v.use_case || v.category, v.descriptive].filter(Boolean).map((x) => String(x).replace(/_/g, " ")).join(" · "),
+    users: v.cloned_by_count || v.usage_character_count_1y || 0,
+  }));
+}
+// adds a Voice Library voice to this account (needed before it can speak); returns its id on the account
+export async function addLibraryVoice(key, owner, id, name) {
+  const res = await call(`/voices/add/${encodeURIComponent(owner)}/${encodeURIComponent(id)}`, key, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ new_name: name }) });
+  const j = await res.json();
+  return j.voice_id || id;
+}
+
 export async function listModels(key) {
   const res = await call("/models", key);
   const j = await res.json();

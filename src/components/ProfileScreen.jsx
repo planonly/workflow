@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { COLORS, displayNameFor } from "../lib/core";
 import { LogOut, Plus, X } from "./Icon";
 import firebase from "../lib/firebase";
-import { listVoices, listModels, credits, speak, familyOf, FIELDS, voiceOwnSettings } from "../lib/eleven";
+import { listVoices, listModels, credits, speak, familyOf, FIELDS, voiceOwnSettings, searchLibrary, addLibraryVoice } from "../lib/eleven";
 import YouTubeWatch from "./YouTubeWatch";
 import ArticleWatch from "./ArticleWatch";
 
@@ -621,6 +621,30 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
   const [voices, setVoices] = useState(null);
   const [voiceQuery, setVoiceQuery] = useState("");
   const [usableOnly, setUsableOnly] = useState(true);
+  const [lib, setLib] = useState({ q: "", list: null, busy: false, err: "" });
+  const [adding, setAdding] = useState("");
+  useEffect(() => {
+    const q = voiceQuery.trim();
+    if (!showVoices && voices && voices.some((v) => v.id === voiceId)) return undefined;
+    if (!key.trim() || q.length < 2) { setLib({ q, list: null, busy: false, err: "" }); return undefined; }
+    const ac = new AbortController();
+    const t = setTimeout(() => {
+      setLib((l) => ({ ...l, q, busy: true, err: "" }));
+      searchLibrary(key.trim(), q, ac.signal).then((list) => setLib({ q, list, busy: false, err: "" }))
+        .catch((e) => { if (!e.cancelled) setLib({ q, list: [], busy: false, err: `${e.message}${e.detail ? ` (${e.detail})` : ""}` }); });
+    }, 400);
+    return () => { clearTimeout(t); ac.abort(); };
+  }, [voiceQuery, key, showVoices]); // eslint-disable-line react-hooks/exhaustive-deps
+  const addAndUse = async (v) => {
+    setAdding(v.id); setErr("");
+    try {
+      const id = await addLibraryVoice(key.trim(), v.owner, v.id, v.name);
+      const all = await listVoices(key.trim());
+      setVoices([...all].sort((a, b) => (a.category === "premade" ? 0 : 1) - (b.category === "premade" ? 0 : 1)));
+      touched.current = true; setVoiceId(id); setVoiceName(v.name);
+    } catch (e) { setErr(`Couldn't add ${v.name}: ${e.message}${e.detail ? ` (${e.detail})` : ""}`); }
+    setAdding("");
+  };
   const [models, setModels] = useState(null);
   const [credit, setCredit] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -691,6 +715,7 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
   const chosen = voices && voices.find((v) => v.id === voiceId);
   const chosenLocked = freePlan && chosen && chosen.category !== "premade";
   const words = voiceQuery.toLowerCase().split(/\s+/).filter(Boolean);
+  // the Voice Library: searched as the admin types (the website's search), for voices not on the account yet
   const shown = (voices || []).filter((v) => v.id !== voiceId && (!freePlan || !usableOnly || v.category === "premade")
     && words.every((w) => (v.search || `${v.name} ${v.desc}`.toLowerCase()).includes(w)));
   const left = credit && credit.limit > 0 ? Math.max(0, credit.limit - credit.used) : null;
@@ -753,7 +778,8 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
             {freePlan && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed" data-testid="eleven-free-note">On ElevenLabs' free plan only the default voices work through the API. Voices added from the Voice Library are marked and won't work until the plan is upgraded.</span>}
             <div style={{ borderColor: COLORS.border }} className="rounded-xl border divide-y max-h-[420px] overflow-y-auto" data-testid="eleven-voices">
               {voices.length === 0 && <p style={{ color: COLORS.textMuted }} className="px-4 py-5 text-sm">No voices on this account yet.</p>}
-              {voices.length > 1 && shown.length === 0 && <p style={{ color: COLORS.textMuted }} className="px-4 py-5 text-sm">No voice matches{voiceQuery ? ` "${voiceQuery}"` : ""}{freePlan && usableOnly ? " among the ones this plan can use" : ""}.</p>}
+              {voices.length > 1 && shown.length === 0 && <p style={{ color: COLORS.textMuted }} className="px-4 py-5 text-sm">No voice on your account matches{voiceQuery ? ` "${voiceQuery}"` : ""}{freePlan && usableOnly ? " among the ones this plan can use" : ""}.</p>}
+              {voiceQuery.trim().length >= 2 && shown.length > 0 && <p style={{ color: COLORS.textMuted, backgroundColor: COLORS.bg }} className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider">On your account</p>}
               {shown.map((v) => {
                 const locked = freePlan && v.category !== "premade", on = voiceId === v.id;
                 return (
@@ -772,7 +798,32 @@ export function VoiceSettings({ isAdmin, aiConfig, aiConfigReady = true, onSave 
                   </div>
                 );
               })}
+              {voiceQuery.trim().length >= 2 && (() => {
+                const mine = new Set((voices || []).map((v) => v.id));
+                const list = (lib.list || []).filter((v) => !mine.has(v.id));
+                return (
+                  <div data-testid="eleven-library">
+                    <p style={{ color: COLORS.textMuted, backgroundColor: COLORS.bg }} className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider">From the ElevenLabs Voice Library{lib.busy ? " · searching…" : lib.list ? ` · ${list.length}` : ""}</p>
+                    {lib.err && <p style={{ color: COLORS.danger }} className="px-4 py-3 text-xs">{lib.err}</p>}
+                    {lib.list && !lib.busy && !list.length && !lib.err && <p style={{ color: COLORS.textMuted }} className="px-4 py-4 text-sm">Nothing in the Voice Library matches "{lib.q}".</p>}
+                    {list.map((v) => (
+                      <div key={v.id} style={{ borderColor: COLORS.border }} className="px-3 py-2.5 flex items-center gap-3 border-t">
+                        <button type="button" onClick={() => preview(v)} disabled={!v.preview} aria-label={playing === v.id ? "Stop" : `Play a sample of ${v.name}`}
+                          style={{ backgroundColor: COLORS.bgElevated, color: COLORS.textPrimary, borderColor: COLORS.border }} className="w-10 h-10 rounded-full border flex items-center justify-center shrink-0 disabled:opacity-30 text-xs">{playing === v.id ? "■" : "▶"}</button>
+                        <span className="flex-1 min-w-0 flex flex-col">
+                          <span style={{ color: COLORS.textPrimary }} className="text-sm font-semibold truncate">{v.name}</span>
+                          <span style={{ color: COLORS.textMuted }} className="text-xs truncate">{v.desc}{v.users ? ` · used by ${v.users.toLocaleString("en-US")}` : ""}</span>
+                          {freePlan && <span style={{ color: COLORS.orange }} className="text-xs font-semibold">Needs a paid plan</span>}
+                        </span>
+                        <button type="button" onClick={() => addAndUse(v)} disabled={!!adding} data-testid={`eleven-lib-use-${v.id}`}
+                          style={quietBtn} className="rounded-xl border px-3 min-h-[38px] text-[13px] font-bold shrink-0 disabled:opacity-40">{adding === v.id ? "Adding…" : "Add and use"}</button>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
+            {voiceQuery.trim().length < 2 && <span style={{ color: COLORS.textMuted }} className="text-xs">Type at least two letters to search the whole ElevenLabs Voice Library too, not just the voices on this account.</span>}
           </>
         )}
           </div>
