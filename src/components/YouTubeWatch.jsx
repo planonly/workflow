@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { COLORS, displayNameFor } from "../lib/core";
 import firebase from "../lib/firebase";
+import { WatchHeader, TestPanel, SetupCard, Pills, Switch, testChip, field, sel, ago } from "./WatchKit";
 
 // Settings → Watch YouTube: the channels whose new uploads become tasks on
 // their own. The watcher itself is a Firebase function (functions/index.js)
@@ -17,14 +18,6 @@ export const STARTER_CHANNELS = [
 const ref = () => firebase.firestore().collection("meta").doc("youtubeWatch");
 const cid = () => Math.random().toString(36).slice(2, 10);
 const handleOf = (input) => { const m = String(input || "").match(/@([\w.-]+)/); return m ? m[1] : ""; };
-const ago = (iso) => {
-  if (!iso) return "";
-  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
-  if (s < 90) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return `${Math.round(s / 86400)} d ago`;
-};
 // a channel link -> its name and picture, straight from YouTube (when a key is set)
 async function lookUp(input, key) {
   const id = (String(input).match(/(UC[\w-]{22})/) || [])[1];
@@ -40,15 +33,16 @@ async function lookUp(input, key) {
   return { channelId: it.id, name: it.snippet.title, handle: (it.snippet.customUrl || "").replace(/^@/, "") || h, thumb: (t.medium || t.default || {}).url || "", error: "" };
 }
 
-const field = { backgroundColor: COLORS.bg, borderColor: COLORS.border, color: COLORS.textPrimary };
-const sel = "rounded-lg border px-2.5 min-h-[36px] text-[13px] outline-none focus:ring-2 focus:ring-[rgba(45,212,196,0.35)] min-w-0";
 
-export default function YouTubeWatch({ profiles, channels, Card, Field, Secret, StatusLine }) {
+export default function YouTubeWatch({ profiles, channels, Card, Field, Secret }) {
   const [cfg, setCfg] = useState(null);
   const [keyDraft, setKeyDraft] = useState(null);
   const [adding, setAdding] = useState("");
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [hiddenTest, setHiddenTest] = useState(() => { try { return localStorage.getItem("yt-test-hidden") || ""; } catch (e) { return ""; } });
+  useEffect(() => { try { localStorage.setItem("yt-test-hidden", hiddenTest); } catch (e) { /* private mode */ } }, [hiddenTest]);
 
   useEffect(() => ref().onSnapshot((s) => setCfg(s.exists ? s.data() : { enabled: false, apiKey: "", overrideUid: "", defaultOurChannelId: "", channels: [] }), () => setCfg({ error: true })), []);
 
@@ -87,39 +81,82 @@ export default function YouTubeWatch({ profiles, channels, Card, Field, Secret, 
   const running = cfg.lastRunAt && Date.now() - Date.parse(cfg.lastRunAt) < 5 * 60 * 1000;
   const key = keyDraft == null ? cfg.apiKey || "" : keyDraft;
 
+  const onList = list.filter((c) => c.on !== false);
+  const problems = list.filter((c) => c.error);
+  const newest = list.map((c) => c.lastVideoAt).filter(Boolean).sort().pop();
+  const shownTest = lastTest && hiddenTest !== lastTest.id ? lastTest : null;
+  const testedIds = testPending ? (cfg.testRequest.channelIds || list.filter((c) => c.on !== false).map((c) => c.id)) : [];
+  const itemFor = (c) => (shownTest ? shownTest.items.find((i) => i.channel === (c.name || c.handle || c.input)) : null);
+  const view = list.filter((c) => (filter === "on" ? c.on !== false : filter === "problems" ? !!c.error : true));
+  const setupDone = !!cfg.apiKey && !!cfg.defaultOurChannelId;
+
   return (
     <>
-      <Card title="Watch YouTube channels" testid="yt-watch"
-        sub="Checked every minute. Each new regular video on these channels (not Shorts or livestreams) becomes a task, with its link and thumbnail. Videos already up when a channel is added are skipped."
-        right={<StatusLine ok={!!cfg.enabled && running} okText={`Watching · checked ${ago(cfg.lastRunAt)}`} noText={!cfg.enabled ? "Switched off" : cfg.lastRunAt ? `Not running · last check ${ago(cfg.lastRunAt)}` : "Waiting for the watcher to start"} compact />}>
-        {cfg.lastRunError && <p style={{ color: COLORS.danger }} className="text-[13px]">The last check failed: {cfg.lastRunError}</p>}
-        {testPending && <p style={{ color: COLORS.violet }} className="text-[13px]" data-testid="yt-test-pending">Test run asked for. The watcher does it at its next check, within about a minute. Tasks it makes are labelled "Test run".</p>}
-        {lastTest && !testPending && (
-          <div style={{ borderColor: COLORS.border, backgroundColor: COLORS.bg }} className="rounded-xl border px-4 py-3 flex flex-col gap-1.5" data-testid="yt-test-result">
-            <span style={{ color: COLORS.violet }} className="text-[13px] font-bold">
-              Test run {ago(lastTest.at)} · {lastTest.items.filter((i) => i.result === "task").length} task{lastTest.items.filter((i) => i.result === "task").length === 1 ? "" : "s"} made, labelled "Test run"
-            </span>
-            {lastTest.items.map((i, k) => (
-              <span key={k} style={{ color: i.result === "error" ? COLORS.danger : i.result === "task" ? COLORS.textPrimary : COLORS.textMuted }} className="text-xs leading-relaxed">
-                <b>{i.channel}</b>: {i.result === "task" ? `made a task: ${i.title}` : i.result === "already a task" ? `its latest video is already a task (${i.title})` : i.result === "error" ? i.error : i.result}
-              </span>
-            ))}
+      <WatchHeader testid="yt-watch" title="Watch YouTube channels"
+        what="New regular videos (not Shorts or livestreams) on the channels below become News Desk tasks, with the video's link and thumbnail."
+        enabled={!!cfg.enabled} canEnable={!!cfg.apiKey}
+        // switching on after a break starts fresh: videos posted while it was off don't all arrive at once
+        onToggle={() => save(cfg.enabled ? { enabled: false } : { enabled: true, channels: list.map((c) => ({ ...c, primedAt: null })) }, cfg.enabled ? "Switched off" : "Switched on: new uploads from now")}
+        running={running} lastRunAt={cfg.lastRunAt} lastRunError={cfg.lastRunError} everyMin={1}
+        stats={[{ n: onList.length, label: `of ${list.length} channels on` }, { n: newest ? ago(newest).replace(" ago", "") : "–", label: "since the last task" }, ...(problems.length ? [{ n: problems.length, label: problems.length === 1 ? "problem" : "problems", tone: COLORS.danger }] : [])]}
+        testLabel="Test run" onTest={() => { setHiddenTest(""); testRun(null); }} testDisabled={!cfg.apiKey || !list.length} testDisabledWhy={!cfg.apiKey ? "Add the YouTube API key in Setup first." : "Add a channel first."}
+        testPending={testPending} msg={msg} />
+
+      <TestPanel testid="yt-test" pending={testPending} askedAt={cfg.testRequest && cfg.testRequest.at} everyMin={1} result={shownTest}
+        sourceOf={(i) => i.channel} onClear={() => setHiddenTest(lastTest.id)} />
+
+      <section style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-2xl border p-5 sm:p-6 flex flex-col gap-4" data-testid="yt-channels">
+        <div className="flex items-center gap-3 flex-wrap">
+          <h3 style={{ color: COLORS.textPrimary }} className="text-base font-bold mr-auto">Channels</h3>
+          {list.length > 0 && <Pills value={filter} onChange={setFilter} options={[{ id: "all", label: "All", n: list.length }, { id: "on", label: "On", n: onList.length }, ...(problems.length ? [{ id: "problems", label: "Problems", n: problems.length, tone: COLORS.danger }] : [])]} />}
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          <input value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && adding.trim()) add([adding]); }}
+            placeholder="Paste a channel link: https://www.youtube.com/@channel" style={field} className="flex-1 min-w-[240px] rounded-xl border px-3.5 min-h-[40px] text-sm outline-none" data-testid="yt-add-input" />
+          <button type="button" onClick={() => adding.trim() && add([adding])} disabled={!!busy || !adding.trim()} style={{ borderColor: COLORS.border, color: COLORS.textPrimary }} className="rounded-xl border px-4 min-h-[40px] text-sm font-semibold disabled:opacity-40">{busy || "Add"}</button>
+          {list.length === 0 && <button type="button" onClick={() => add(STARTER_CHANNELS)} disabled={!!busy} style={{ borderColor: COLORS.teal, color: COLORS.teal }} className="rounded-xl border px-4 min-h-[40px] text-sm font-bold">Add the 14 news channels</button>}
+        </div>
+        {list.length > 0 && (
+          <div className="flex flex-col">
+            {view.map((c) => {
+              const chip = testChip(itemFor(c), testedIds.includes(c.id));
+              const it = itemFor(c);
+              return (
+                <div key={c.id} style={{ borderColor: COLORS.border }} className="border-t py-2.5 flex items-center gap-3 flex-wrap group" data-testid={`yt-row-${c.id}`}>
+                  <Switch size="sm" on={c.on !== false} onChange={(v) => setChannel(c.id, { on: v, ...(v ? { primedAt: null } : {}) })} label={`Watch ${c.name || c.handle}`} />
+                  {c.thumb ? <img src={c.thumb} alt="" className="w-8 h-8 rounded-full shrink-0" style={{ opacity: c.on === false ? 0.4 : 1 }} /> : <span style={{ backgroundColor: COLORS.bgElevated }} className="w-8 h-8 rounded-full shrink-0" />}
+                  <div className="flex flex-col min-w-0 flex-1" style={{ opacity: c.on === false ? 0.5 : 1 }}>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <a href={c.channelId ? `https://www.youtube.com/channel/${c.channelId}/videos` : c.input} target="_blank" rel="noreferrer" style={{ color: COLORS.textPrimary }} className="text-sm font-semibold truncate hover:underline">{c.name || (c.handle ? `@${c.handle}` : c.input)}</a>
+                      {chip && <span title={it ? (it.error || it.title || it.result) : ""} style={{ color: chip.c, borderColor: `${chip.c}55` }} className="rounded-full border px-2 py-px text-[11px] font-semibold whitespace-nowrap">{chip.t}</span>}
+                    </div>
+                    <span style={{ color: c.error ? COLORS.danger : COLORS.textMuted }} className="text-xs truncate">
+                      {c.error ? c.error : c.on === false ? "Not watched" : c.lastVideoAt ? `${ago(c.lastVideoAt)} · ${c.lastVideoTitle || "last task"}` : c.primedAt ? "No task yet · watching for the next upload" : c.channelId ? "Starts at the next check" : "Found at the next check"}
+                    </span>
+                  </div>
+                  <select value={c.assignToUid || ""} onChange={(e) => setChannel(c.id, { assignToUid: e.target.value })} style={{ ...field, color: c.assignToUid ? COLORS.textPrimary : COLORS.textMuted }} className={`${sel} w-[150px]`} aria-label="Assign its tasks to">
+                    <option value="">Unassigned</option>
+                    {editors.map((e) => <option key={e.uid} value={e.uid}>{e.name}</option>)}
+                  </select>
+                  {(channels || []).length > 1 && (
+                    <select value={c.ourChannelId || ""} onChange={(e) => setChannel(c.id, { ourChannelId: e.target.value })} style={field} className={`${sel} w-[150px]`} aria-label="Our channel">
+                      <option value="">Default channel</option>
+                      {(channels || []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                    </select>
+                  )}
+                  <button type="button" onClick={() => { setHiddenTest(""); testRun([c.id]); }} disabled={!cfg.apiKey || testPending} title="Make a task from this channel's latest video now"
+                    style={{ color: COLORS.violet, borderColor: "rgba(167,139,250,0.35)" }} className="rounded-lg border px-2.5 min-h-[32px] text-xs font-semibold disabled:opacity-40" data-testid={`yt-test-${c.id}`}>Test</button>
+                  <button type="button" aria-label={`Stop watching ${c.name || c.handle}`} title="Remove this channel" onClick={() => { if (window.confirm(`Stop watching ${c.name || c.handle || "this channel"}?`)) save({ channels: list.filter((x) => x.id !== c.id) }, "Removed"); }}
+                    style={{ color: COLORS.textFaint }} className="w-7 min-h-[32px] text-lg leading-none opacity-40 group-hover:opacity-100 hover:!text-red-400">×</button>
+                </div>
+              );
+            })}
+            {!view.length && <p style={{ color: COLORS.textMuted }} className="border-t pt-3 text-[13px]">Nothing here.</p>}
           </div>
         )}
-        <div className="flex items-center gap-3 flex-wrap">
-          <button type="button" role="switch" aria-checked={!!cfg.enabled} data-testid="yt-enabled"
-            // switching on after a break starts fresh: videos posted while it was off don't all arrive at once
-            onClick={() => save(cfg.enabled ? { enabled: false } : { enabled: true, channels: list.map((c) => ({ ...c, primedAt: null })) }, cfg.enabled ? "Switched off" : "Switched on: new uploads from now")}
-            disabled={!cfg.enabled && !cfg.apiKey}
-            style={{ backgroundColor: cfg.enabled ? COLORS.teal : COLORS.bg, borderColor: cfg.enabled ? COLORS.teal : COLORS.border, color: cfg.enabled ? "#0B0A0D" : COLORS.textPrimary }}
-            className="rounded-xl border px-4 min-h-[44px] text-sm font-bold disabled:opacity-40">{cfg.enabled ? "On: making tasks" : "Off: switch on"}</button>
-          <button type="button" onClick={() => testRun(null)} disabled={!cfg.apiKey || !list.length || testPending} data-testid="yt-test-all"
-            style={{ borderColor: COLORS.violet, color: COLORS.violet }} className="rounded-xl border px-4 min-h-[44px] text-sm font-bold disabled:opacity-40">
-            {testPending ? "Test run in progress…" : "Test run: latest video from each channel"}
-          </button>
-          {!cfg.apiKey && <span style={{ color: COLORS.textMuted }} className="text-[13px]">Add the YouTube API key first.</span>}
-          {msg && <span style={{ color: COLORS.teal }} className="text-[13px] font-semibold">{msg}</span>}
-        </div>
+      </section>
+
+      <SetupCard testid="yt-setup" done={setupDone}>
         <Field label="YouTube API key" hint="From Google Cloud: YouTube Data API v3 → Credentials. Restrict it to the YouTube Data API.">
           <div className="flex gap-2 flex-wrap">
             <div className="flex-1 min-w-[240px]"><Secret value={key} onChange={(e) => setKeyDraft(e.target.value.trim())} placeholder="AIza…" testid="yt-key" /></div>
@@ -129,70 +166,20 @@ export default function YouTubeWatch({ profiles, channels, Card, Field, Secret, 
           </div>
         </Field>
         <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))" }}>
-          <Field label="Send every new task to" hint={cfg.overrideUid ? `Every channel's tasks go to ${nameOf(cfg.overrideUid)} until you switch this back.` : "Each channel's own choice, below."}>
-            <select value={cfg.overrideUid || ""} onChange={(e) => save({ overrideUid: e.target.value })} style={{ ...field, borderColor: cfg.overrideUid ? COLORS.orange : COLORS.border }} className={sel} data-testid="yt-override">
-              <option value="">Each channel's choice</option>
-              {editors.map((e) => <option key={e.uid} value={e.uid}>{e.name}</option>)}
-            </select>
-          </Field>
           <Field label="Put the tasks in" hint="Which of our channels the tasks belong to.">
             <select value={cfg.defaultOurChannelId || ""} onChange={(e) => save({ defaultOurChannelId: e.target.value })} style={field} className={sel} data-testid="yt-our-channel">
               <option value="">Choose a channel</option>
               {(channels || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </Field>
+          <Field label="Send every new task to" hint={cfg.overrideUid ? `Every channel's tasks go to ${nameOf(cfg.overrideUid)}, whatever its row says, until you switch this back.` : "Off: each channel's row decides."}>
+            <select value={cfg.overrideUid || ""} onChange={(e) => save({ overrideUid: e.target.value })} style={{ ...field, borderColor: cfg.overrideUid ? COLORS.orange : COLORS.border }} className={sel} data-testid="yt-override">
+              <option value="">Each channel's choice</option>
+              {editors.map((e) => <option key={e.uid} value={e.uid}>{e.name}</option>)}
+            </select>
+          </Field>
         </div>
-      </Card>
-
-      <Card title={`Channels (${list.length})`} testid="yt-channels"
-        right={list.length === 0 ? <button type="button" onClick={() => add(STARTER_CHANNELS)} disabled={!!busy} style={{ borderColor: COLORS.teal, color: COLORS.teal }} className="rounded-xl border px-3.5 min-h-[40px] text-[13px] font-bold">Add the 14 news channels</button> : null}>
-        <div className="flex gap-2 flex-wrap">
-          <input value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && adding.trim()) add([adding]); }}
-            placeholder="https://www.youtube.com/@channel" style={field} className="flex-1 min-w-[240px] rounded-xl border px-3.5 min-h-[44px] text-sm outline-none" data-testid="yt-add-input" />
-          <button type="button" onClick={() => adding.trim() && add([adding])} disabled={!!busy || !adding.trim()} style={{ borderColor: COLORS.border, color: COLORS.textPrimary }} className="rounded-xl border px-4 min-h-[44px] text-sm font-semibold disabled:opacity-40">{busy || "Add channel"}</button>
-        </div>
-        {list.length > 0 && (
-          <div className="flex flex-col">
-            {list.map((c) => (
-              <div key={c.id} style={{ borderColor: COLORS.border, opacity: c.on === false ? 0.55 : 1 }} className="border-t py-3 grid gap-3 items-center"
-                // channel · assign to · task type · on · remove
-                data-testid={`yt-row-${c.id}`}>
-                <div className="flex items-center gap-3 min-w-0">
-                  {c.thumb ? <img src={c.thumb} alt="" className="w-9 h-9 rounded-full shrink-0" /> : <span style={{ backgroundColor: COLORS.bgElevated }} className="w-9 h-9 rounded-full shrink-0" />}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <a href={c.channelId ? `https://www.youtube.com/channel/${c.channelId}/videos` : c.input} target="_blank" rel="noreferrer" style={{ color: COLORS.textPrimary }} className="text-sm font-semibold truncate hover:underline">{c.name || (c.handle ? `@${c.handle}` : c.input)}</a>
-                      {c.handle && c.name && <span style={{ color: COLORS.textFaint }} className="text-xs">@{c.handle}</span>}
-                    </div>
-                    <span style={{ color: c.error ? COLORS.danger : COLORS.textMuted }} className="text-xs">
-                      {c.error ? c.error : c.lastVideoAt ? `Last task: ${ago(c.lastVideoAt)}${c.lastVideoTitle ? ` · ${c.lastVideoTitle.slice(0, 60)}` : ""}` : c.primedAt ? "Watching for the next upload" : c.channelId ? "Starts at the next check" : "Found at the next check"}
-                    </span>
-                  </div>
-                  <button type="button" aria-label={`Stop watching ${c.name || c.handle}`} onClick={() => { if (window.confirm(`Stop watching ${c.name || c.handle || "this channel"}?`)) save({ channels: list.filter((x) => x.id !== c.id) }, "Removed"); }}
-                    style={{ color: COLORS.textFaint }} className="px-2 min-h-[36px] text-lg leading-none hover:opacity-80">×</button>
-                </div>
-                <div className="flex gap-2 flex-wrap items-center">
-                  <select value={c.assignToUid || ""} onChange={(e) => setChannel(c.id, { assignToUid: e.target.value })} style={field} className={`${sel} flex-1`} aria-label="Assign its tasks to">
-                    <option value="">Unassigned</option>
-                    {editors.map((e) => <option key={e.uid} value={e.uid}>{e.name}</option>)}
-                  </select>
-                  {(channels || []).length > 1 && (
-                    <select value={c.ourChannelId || ""} onChange={(e) => setChannel(c.id, { ourChannelId: e.target.value })} style={field} className={`${sel} flex-1`} aria-label="Our channel">
-                      <option value="">Default channel</option>
-                      {(channels || []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                    </select>
-                  )}
-                  <button type="button" onClick={() => testRun([c.id])} disabled={!cfg.apiKey || testPending} title="Make a task from this channel's latest video now"
-                    style={{ color: COLORS.violet }} className="text-[13px] font-semibold px-1 disabled:opacity-40" data-testid={`yt-test-${c.id}`}>Test</button>
-                  <label style={{ color: COLORS.textMuted }} className="flex items-center gap-1.5 text-[13px] px-1">
-                    <input type="checkbox" checked={c.on !== false} onChange={(e) => setChannel(c.id, { on: e.target.checked, ...(e.target.checked ? { primedAt: null } : {}) })} /> Watch
-                  </label>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
+      </SetupCard>
     </>
   );
 }
