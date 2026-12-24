@@ -443,6 +443,12 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
               {vo.flaws.slice(0, 6).map((f, i) => <span key={i}>“{f.line}” — {f.why}</span>)}
             </div>
           )}
+          {Array.isArray(vo.misheard) && vo.misheard.length > 0 && (
+            <div style={{ color: COLORS.orange }} className="text-xs leading-relaxed flex flex-col gap-0.5" data-testid="vo-misheard">
+              <span className="font-bold">The transcript probably misheard these (it's made automatically). The script uses what the sources say; check what the clip really says:</span>
+              {vo.misheard.map((m, i) => <span key={i}>“{m.heard}” → <b>{m.actual}</b>{m.source ? ` (${m.source})` : ""}</span>)}
+            </div>
+          )}
           {vo.retention && vo.retention.verdict && <span style={{ color: COLORS.textMuted }} className="text-xs leading-relaxed"><span className="font-bold">Retention check:</span> {vo.retention.verdict}{vo.retention.rewrote && vo.retention.rewrote.length ? ` · ${vo.retention.rewrote.length} block${vo.retention.rewrote.length > 1 ? "s" : ""} rewritten to hold viewers` : ""}</span>}
         </div>
       )}

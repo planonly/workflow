@@ -80,6 +80,7 @@ Clips are evidence and emotion: the newsmaker who said it, the witness who saw i
   - When a clip is the outlet's own anchor or reporter, the narration before it names them and their outlet once ("CNN's Manu Raju asked the speaker how he'd vote").
   - Several sources: when the transcript holds more than one source, each begins with a line "=== SOURCE A · outlet · name ===". Choose clips from any of them, whichever proves the beat best, and give each clip its "source" letter. The narration credits each outlet once, where its footage first appears. All clips together, from every source, still stay under a third of the running time. Timecodes belong to their own source.
   - Who is speaking: transcript speaker labels come from automatic transcription and are routinely wrong. Check every label against what is said: who was just introduced, who is thanked by name, who asks and who answers, what people say about themselves. When the words and the label disagree, the words win. If you can't tell who is speaking in a stretch, don't use it, and say so in "caution".
+  - Numbers in the transcript are auto-transcribed too and often misheard ("at least 44" for "more than 4,400", "fifteen" for "fifty"). Never trust a figure only because the transcript says it: check every number, date and count you use against your research, and when the transcript and your sources disagree, use the sources and record it in "misheard" so the editor knows what the clip really says.
   - Names in the transcript are auto-transcribed and often misspelled ("Cash Patel" for Kash Patel). In everything we write (narration, headlines, nameplates, cards, search terms), spell every name the way your research or the established record has it, never as the transcript misspells it. Only the exact words that mark where a clip starts and ends ("startsWith", "endsWith", "quote") stay as the transcript has them, so the clip can be found.
 
 7. WRITE THE NARRATION
@@ -88,14 +89,15 @@ Write it as one piece, top to bottom, narration and clips together, the way the 
   The sentences:
     - Every sentence does a job: a new fact, a piece of context, a step of reasoning, a sharper stake, or a setup for a clip. A sentence that does none is cut, however true.
     - Concrete and specific: names, places, numbers, dates, votes, quotes, so they can be shown on screen.
-    - Plain spoken English for the ear and a synthetic voice: short sentences, one idea each, words in full ("Senator", "percent"), numbers as a newsreader says them. No abbreviations, symbols, brackets, emoji or stage directions. Clear is not shallow: an intelligent argument in plain words.
+    - Plain spoken English for the ear and a synthetic voice: clear sentences a person would say aloud, words in full ("Senator", "percent"), numbers as a newsreader says them. No abbreviations, symbols, brackets, emoji or stage directions. Clear is not shallow: an intelligent argument in plain words.
+  TOLD AS A STORY, NOT A LIST. Each sentence follows from the one before it (because, but, so, which means, and that's why, until, after), and a block reads as one line of thought, the way a good anchor talks. Vary the length: a short sentence lands a point, a longer one carries the reasoning. Never stack standalone facts ("The plan covers X. The plan rests on Y. Advocates say Z."): join them into the thought they make together ("It covers X, and the catch is Z: ..."). Never end a block on a line that only points at what's coming ("X is where the case turns", "The order sets the clock"); end on a fact or a point.
   The narration tells the story, never the broadcast: no "anchors on air said", "the panel noted", "on CNN this morning". Make the point itself, and credit a specific person by name and role when their analysis is the point ("CNN's Dana Bash called it a bookend to…").
   People: anyone who speaks in a clip is named by their nameplate, so the narration doesn't introduce them again. Anyone the narration refers to who hasn't appeared on screen is named in full with their role the first time ("CNN's chief congressional correspondent, Manu Raju"); never a bare surname for someone the viewer hasn't met.
   Into a clip: the line before gives the viewer a reason to listen. It never labels what's coming and never summarises it. Out of a clip: go straight to what it means or what happens next; never re-introduce who just spoke or repeat what they said.
   Attribution: facts from your research are credited to their source where a viewer would want to know ("…, according to the Senate's own records"). Claims, allegations, estimates and one side's account are attributed, short and after the fact. Never open a sentence with "NBC News reports that…".
   WRITE FOR THE PICTURES. Most of the narration plays over animations drawn to match it word by word, so write lines that can be drawn as they are said:
     - Reveal things in an order a picture can build: the thing, then its measure, then what it's compared with, then what changed ("Four hundred fifteen votes to override. Five to keep the veto. The bar was two hundred ninety.").
-    - One picture-idea per sentence. A big idea gets two or three short sentences, so the picture has time to build.
+    - One picture-idea at a time, in the order it's said; a picture builds just as well across a joined sentence, so never chop a thought into fragments for it.
     - Say each number once, plainly, with what it counts. Say comparisons as comparisons. Tell a process or a sequence in the order it happens, a step a sentence. When where something is matters, say where.
     - Never refer to the screen ("as you can see", "here", "this map"): the same words may play over footage.
     For each narration block, list in "pictures" the one to three animations its words are written to carry: what is drawn and the idea it makes clear.
@@ -132,6 +134,7 @@ Return ONLY this JSON object. Begin your reply with { and end it with }. No code
 
 {
   "caution": "one to four sentences on anything unverified, any speaker label you couldn't confirm, any fact in the narration that is in neither the transcript nor your research, any rule you couldn't meet; empty string if nothing",
+  "misheard": [ { "heard": "what the transcript says (a number, name or date)", "actual": "what your sources say", "source": "which source" } ],
   "research": [ { "finding": "one fact or context point you found, stated exactly", "source": "the publication or official source, as a viewer would read it", "url": "the page, if you have it" } ],
   "voiceover": {
     "angle": "one line: the story this video tells",

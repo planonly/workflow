@@ -1761,7 +1761,7 @@ export const CLIP_ANALYSIS_FORMAT = `FORMAT: CLIP ANALYSIS (the Hill Desk). The 
   2. THE MOMENT, IN FULL: the whole source plays, from its first word to its last, with no narration inside it and nothing cut. Return it as ONE clip block, or as consecutive clip blocks that follow each other with no gap (the app joins them into the full clip). There is no cold open.
   3. THE ANALYSIS, after it: one or two voice-over blocks. Why it matters beyond the room: the context, the history, the motive, the consequence, what happens next, with specific facts from your research. Then the channel's view, said plainly as our view ("Our view:", "Here is what is being missed:"): a specific judgment a viewer could disagree with (who is right, what should happen, what is being missed), not a label like "this is the weak point". To find the view, search for an opinion piece or analysis written on this story (an editorial, a column, a sharp analysis) and take its strongest argument as the channel's own view: retold in our own words, never quoted, never credited to the outlet or the writer, and never more than a few words in a row the same. Facts in it are still attributed to whoever reported them. Then the strongest real argument on the other side, in a sentence, one that actually answers the view. Don't call two statements a contradiction unless the speaker really said both, in the clip, about the same thing.
   THE NARRATION NEVER REPEATS what the clip showed and never restates the speaker's words. Every sentence adds something the clip doesn't contain.
-  TONE: an anchor's analysis, not a legal brief. Short declarative sentences. No hedging phrases ("one reading is", "that is not a finding in the record", "the record shows"). Never reveal early what a later sentence is built to land. Name the strongest case of each side, not only the critics'. Attribute facts to the outlet or official who reported them, and never cite Wikipedia or another encyclopedia on air.`;
+  TONE: an anchor's analysis, not a legal brief. Spoken sentences that connect into one line of thought, never a list of facts. No hedging phrases ("one reading is", "that is not a finding in the record", "the record shows"). Never reveal early what a later sentence is built to land. Name the strongest case of each side, not only the critics'. Attribute facts to the outlet or official who reported them, and never cite Wikipedia or another encyclopedia on air.`;
 
 // NEWS DESK: our own anchored news segment, built on another outlet's segment.
 export const NEWS_SEGMENT_FORMAT = `FORMAT: NEWS SEGMENT (the News Desk). The source is a segment from another news channel. Make The Founding Press's OWN segment on the story, the way a network newscast runs it, with the channel's point of view.
@@ -1770,7 +1770,7 @@ export const NEWS_SEGMENT_FORMAT = `FORMAT: NEWS SEGMENT (the News Desk). The so
   2. OUR ANCHOR, then THE PACKAGE: our first narration picks up from that intro without repeating it: the newest fact, then why it matters tonight. Then narration reported like a correspondent's package, carrying the facts in order of importance, with soundbites cut in where they prove a point: the newsmakers (officials, witnesses, the people in the story) first; the other outlet's anchor or reporter whenever their reporting is the point or they are the only voice in the source, named once with their outlet ("Euronews's correspondent in Paris reported..."). Every claim is attributed: "the senator said", "according to the Justice Department", "Reuters reported".
   3. OUR TAKE: The Founding Press has a point of view, the way every network does. State it plainly as the channel's view, built on the facts just reported: who is right, what is being missed, what should happen, who should be held to account. Make it clearly opinion ("Our view:", "Here is what we think is being missed:", "Make no mistake:") and never present an opinion as a reported fact. Fair to the facts, firm in the judgment.
   4. THE CLOSE (one or two sentences): what happens next and when, said like an anchor signing off the story.
-  TONE: a network news anchor. Authoritative, clear, short declarative sentences, present tense, active verbs, names and titles in full the first time. No explainer devices: no question to the viewer as a hook, no "let's break it down", no "here's the thing", no withheld answer. The news first, always.
+  TONE: a network news anchor. Authoritative, clear, sentences that connect into a story (never a list of facts), present tense, active verbs, names and titles in full the first time. No explainer devices: no question to the viewer as a hook, no "let's break it down", no "here's the thing", no withheld answer. The news first, always.
   LENGTH: the segment runs two to five minutes. The narration carries at least half; soundbites are short (six to twenty seconds each).`;
 
 // EXPLAINER DESK with an article as the source: no footage to cut from.
@@ -2337,13 +2337,13 @@ A bulletin puts the whole story in its first lines. A video keeps the viewer by 
   - Depth is the point. The draft's context, research and analysis (history, how things work, what the players want, what the event means) are what a viewer can't get from the original broadcast: keep every piece, make the reasoning clearer and sharper, never flatten it into a recap. Interpretation stays labelled as interpretation ("One reading is…", "That suggests…").
   - Questions are a tool, not a rhythm: the main question once, early; ask the viewer outright at most two or three times in the whole video, never as the automatic last line of a block. Carry an open question in a statement instead ("He didn't have to vote at all.").
   - The narration tells the story, never the broadcast: no "anchors on air said", "the panel noted". Anyone not yet seen on screen is named in full with their role the first time; never a bare surname for someone the viewer hasn't met.
-  - Written for the pictures: most narration plays over animations built word by word to match it. Reveal in an order a picture can build (the thing, its measure, the comparison, what changed); one picture-idea per sentence, with two or three short sentences for a big one; each number once, with what it counts; a process in the order it happens. Each block lists the pictures it carries: write so its words build them, in that order. Never refer to the screen ("as you can see", "here").
+  - Written for the pictures: most narration plays over animations built word by word to match it. Reveal in an order a picture can build (the thing, its measure, the comparison, what changed); one picture-idea at a time, in the order it's said (a joined sentence builds a picture as well; never chop a thought into fragments); each number once, with what it counts; a process in the order it happens. Each block lists the pictures it carries: write so its words build them, in that order. Never refer to the screen ("as you can see", "here").
   - The last block lands the payoff and what it means or what comes next, then stops. No summary, no "stay tuned", no requests to like or subscribe.
 
 STRICT
   - Only facts in the plan, the clips, the transcript and the RESEARCH list, exactly as stated there, credited where a viewer would want to know. No new names, numbers, dates, causes or claims; never add a fact to make a hook. No invented suspense: every open question is real and the video answers it.
   - Analysis and interpretation are welcome and labelled; contested questions get each side's strongest case, with equal care; never assert someone's private motive, and never state a prediction as fact.
-  - Written for the ear: short sentences, plain spoken English, words in full ("percent", "Senator"), numbers as a newsreader says them, no abbreviations, symbols, brackets or stage directions.
+  - Written for the ear and told as a story, not a list: each sentence follows from the one before (because, but, so, which means), lengths vary, standalone facts are joined into the thought they make together, and no block ends on a line that only points ahead ("X is where the case turns"). Plain spoken English, words in full ("percent", "Senator"), numbers as a newsreader says them, no abbreviations, symbols, brackets or stage directions.
   - Keep each block roughly the length the plan implies; cut padding freely, but don't drop a fact the story needs.
 
 Return ONLY JSON: { "blocks": [ { "id": "the block id", "text": "the narration, in full" } ] } — one entry for every narration block, in order.`;
@@ -2375,8 +2375,26 @@ function researchText(vo) {
 // Mechanical checks for the narration failures that keep coming back. Each
 // finding names the block and the sentence, and goes to the review as a must-fix.
 const sentencesIn = (t) => String(t || "").match(/[^.!?]+[.!?]+["”’]?|[^.!?]+$/g)?.map((x) => x.trim()).filter(Boolean) || [];
-export function narrationFlaws(vo, fmt = "explainer", source = "") {
+// connectives that make a sentence follow from the one before
+const JOINS = /\b(because|but|so|which|while|whereas|although|though|yet|since|until|unless|after|before|when|if|that's why|and that|instead|even|still|then|now|meaning|means)\b/i;
+const SIGNPOST = /\b(is|are) where (the|this) (case|story|fight|question) (turns|lies)\b|\bsets the clock\b|\brests on something\b|\bmake no mistake\b|\bthe reporting (we|i) reviewed\b|\b(the )?reporting does not say\b|\bour (research|reporting) (found|shows)\b|\bhere'?s? (is )?(what|where|why) (we|it|this)\b.*\?$/i;
+export function listyFlaws(vo) {
   const out = [];
+  ((vo && vo.blocks) || []).forEach((b) => {
+    if (b.type !== "vo") return;
+    const ss = sentencesIn(b.text);
+    // four or more short sentences in a row, none joined to the one before: a list read aloud
+    let run = [];
+    const flush = () => { if (run.length >= 4) out.push({ id: b.id, line: run.slice(0, 3).join(" "), why: "reads like bullet points: short standalone facts with nothing joining them. Join them into the one thought they make (because, but, so, which means), and vary the length" }); run = []; };
+    ss.forEach((x, k) => { const short = wordsIn(x) <= 15; const joined = k > 0 && JOINS.test(x.split(/\s+/).slice(0, 4).join(" ")); if (short && !joined) run.push(x); else flush(); });
+    flush();
+    ss.forEach((x) => { if (SIGNPOST.test(x)) out.push({ id: b.id, line: x, why: "says nothing: it only points at what comes next, or talks about our research. Cut it, or replace it with the fact or point itself" }); });
+  });
+  return out;
+}
+
+export function narrationFlaws(vo, fmt = "explainer", source = "") {
+  const out = [...listyFlaws(vo)];
   if (fmt === "article") out.push(...articleFlaws(vo, source));
   const blocks = (vo && vo.blocks) || [];
   const firstVo = blocks.find((b) => b.type === "vo");
@@ -2730,6 +2748,9 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     const vo = parsed.voiceover;
     if (packages) { vo.packages = packages.candidates; vo.packageChosen = packages.chosen; vo.packageWhy = packages.why; vo.package = pick; }
     if (Array.isArray(parsed.research)) vo.research = parsed.research.filter((x) => x && x.finding).slice(0, 40);
+    // where the auto-made transcript misheard a number or name (the sources win), for the editor
+    const mh = Array.isArray(parsed.misheard) ? parsed.misheard : Array.isArray(vo.misheard) ? vo.misheard : [];
+    vo.misheard = mh.filter((x) => x && x.heard && x.actual && String(x.heard).trim() !== String(x.actual).trim()).slice(0, 12);
     // Stable ids, so audio and script edits saved against a block survive reloads.
     vo.blocks = vo.blocks.filter((b) => b && (b.type === "vo" ? (b.text || "").trim() : (b.startsWith || b.quote)))
       .map((b, i) => ({ ...b, type: b.type === "clip" ? "clip" : "vo", id: `b${i + 1}` }));
