@@ -122,7 +122,7 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
   }, [plan, files, compKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // drawing: one frame at a time, always the newest asked for
-  const drawing = useRef(false), want = useRef(null);
+  const drawing = useRef(false), want = useRef(null), offRef = useRef(null);
   const paint = useCallback((T, live) => {
     want.current = { T, live };
     if (drawing.current) return;
@@ -132,7 +132,14 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
         const job = want.current; want.current = null;
         const c = compRef.current, cv = canvasRef.current;
         if (!c || !cv) break;
-        try { await c.draw(cv.getContext("2d"), job.T, { live: job.live, sound: job.live && !muted.A2, hidden, forgiving: true, keep: true }); } catch (e) { /* a frame that fails is skipped */ }
+        // the frame is built off screen, every layer, and only then shown: the screen never shows half a frame
+        if (!offRef.current) offRef.current = Object.assign(document.createElement("canvas"), { width: VW, height: VH });
+        const off = offRef.current, ox = off.getContext("2d");
+        try {
+          ox.setTransform(1, 0, 0, 1, 0, 0); ox.clearRect(0, 0, VW, VH);
+          await c.draw(ox, job.T, { live: job.live, sound: job.live && !muted.A2, hidden, forgiving: true, keep: true });
+          cv.getContext("2d").drawImage(off, 0, 0);
+        } catch (e) { /* a frame that fails is skipped; the last good one stays up */ }
       }
       drawing.current = false;
     };
