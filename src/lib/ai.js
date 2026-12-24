@@ -743,8 +743,8 @@ List the videos strongest first.`;
 const READ_NEWS = `You read the transcript of a video that a news outlet posted, before anything is made from it. Decide two things.
 
 1. KIND, from what is actually in the transcript (not the title):
-- "anchored": the outlet's own anchors, hosts or reporters tell the story (a news segment, a reporter's package, an interview or panel the host runs, an opinion monologue). Their own voice carries it.
-- "event": a press conference, briefing, speech, statement, hearing or rally carried as it happened. Almost all of it is the newsmakers themselves, and the outlet's own voice is little or none (a short intro or sign-off at most, under about a sixth of the words).
+- "anchored": the outlet's own people are part of it: anchors, hosts or reporters telling the story (a news segment, a reporter's package, a live shot from a field reporter, an anchor-to-reporter two-way, an opinion monologue), OR a host talking WITH guests (an interview, a panel, a debate). An interview is anchored however little the host speaks: a host asking a guest questions is the outlet's show, not an event.
+- "event": a press conference, briefing, speech, statement, hearing or rally carried as it happened, where the outlet only shows it. Nobody from the outlet is asking the speakers questions or reporting; at most a short intro or sign-off from the outlet. Reporters' questions from the floor of a press conference don't make it anchored.
 - "raw": footage with little or no speech that tells the story (an arrest, a crash, a launch, crowd sound, a few shouted words). Under about 150 words of meaningful speech in total.
 
 2. STORIES, only for "anchored": is it ONE news story or SEVERAL UNRELATED ones (a newscast, a round-up, "top stories")? Several angles on one event are ONE story. For each separate story: where it starts and ends, as "startsWith" and "endsWith", 6 to 12 words copied character for character from the transcript (one continuous run that really appears). Leave out the show's open, teases, ads and sign-offs, and a story that is only a headline read in passing. For one story return an empty list.
