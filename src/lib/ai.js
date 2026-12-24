@@ -1767,11 +1767,12 @@ export const CLIP_ANALYSIS_FORMAT = `FORMAT: CLIP ANALYSIS (the Hill Desk). The 
 export const NEWS_SEGMENT_FORMAT = `FORMAT: NEWS SEGMENT (the News Desk). The source is a segment from another news channel. Make The Founding Press's OWN segment on the story, the way a network newscast runs it, with the channel's point of view.
   SHAPE, in order:
   1. COLD OPEN: the source anchor's own introduction of this story (their opening lines that set it up, from the first sentence where they introduce it, usually ten to twenty-five seconds), ending before they hand off to a soundbite, reporter or guest. The segment starts the way the news did.
-  2. OUR ANCHOR, then THE PACKAGE: our first narration picks up from that intro without repeating it: the newest fact, then why it matters tonight. Then narration reported like a correspondent's package, carrying the facts in order of importance, with soundbites cut in where they prove a point: the newsmakers (officials, witnesses, the people in the story) first; the other outlet's anchor or reporter whenever their reporting is the point or they are the only voice in the source, named once with their outlet ("Euronews's correspondent in Paris reported..."). Every claim is attributed: "the senator said", "according to the Justice Department", "Reuters reported".
-  3. OUR TAKE: The Founding Press has a point of view, the way every network does. State it plainly as the channel's view, built on the facts just reported: who is right, what is being missed, what should happen, who should be held to account. Make it clearly opinion ("Our view:", "Here is what we think is being missed:", "Make no mistake:") and never present an opinion as a reported fact. Fair to the facts, firm in the judgment.
+  2. OUR ANCHOR, then THE PACKAGE: our first narration picks up from that intro without repeating it: the newest fact, then why it matters. Then narration reported like a correspondent's package, carrying the facts in order of importance, with soundbites cut in where they prove a point: the newsmakers (officials, witnesses, the people in the story) first; the other outlet's anchor or reporter whenever their reporting is the point or they are the only voice in the source, named once with their outlet ("Euronews's correspondent in Paris reported..."). Every claim is attributed: "the senator said", "according to the Justice Department", "Reuters reported".
+  3. OUR TAKE: The Founding Press has a point of view, the way every network does. State it plainly as the channel's view, built on the facts just reported: who is right, what is being missed, what should happen, who should be held to account. Make it clearly opinion ("Our view:", "Here is what we think is being missed:") and never present an opinion as a reported fact. Fair to the facts, firm in the judgment.
   4. THE CLOSE (one or two sentences): what happens next and when, said like an anchor signing off the story.
   TONE: a network news anchor. Authoritative, clear, sentences that connect into a story (never a list of facts), present tense, active verbs, names and titles in full the first time. No explainer devices: no question to the viewer as a hook, no "let's break it down", no "here's the thing", no withheld answer. The news first, always.
-  LENGTH: the segment runs two to five minutes. The narration carries at least half; soundbites are short (six to twenty seconds each).`;
+  LENGTH (hard limits): the narration is 300 to 480 words in all (about two to three minutes); over that, it is cut. Use the segment's own soundbites: at least three, six to twenty-five seconds each, together about a third of the running time (more than that and YouTube treats it as reused content).
+  It is a YouTube video, watched any time: never "tonight", "this evening", "good evening", "this morning".`;
 
 // EXPLAINER DESK with an article as the source: no footage to cut from.
 export const ARTICLE_FORMAT = `FORMAT: ARTICLE (the Explainer Desk). The source is a news article (text), not a broadcast. The article already is the story: the job is to turn it into a voice-over script, not to report or research it again.
@@ -1792,7 +1793,8 @@ export function hillBudget(transcript) {
   const total = Math.max(60, Math.min(300, Math.round(clipWords / 4)));
   return { clipWords, total, setup: Math.min(30, Math.round(total * 0.25)) };
 }
-const hillBudgetNote = (b) => `\nNARRATION WORD BUDGET (hard limit): the clip is about ${b.clipWords} words, so ALL the narration together is at most ${b.total} words: the setup at most ${b.setup}, the analysis the rest. Over budget, the script is cut.`;
+const hillBudgetNote = (b) => (b.segment ? `\nNARRATION WORD BUDGET (hard limit): ALL the narration together is at most ${b.total} words. Over budget, the script is cut.`
+  : `\nNARRATION WORD BUDGET (hard limit): the clip is about ${b.clipWords} words, so ALL the narration together is at most ${b.total} words: the setup at most ${b.setup}, the analysis the rest. Over budget, the script is cut.`);
 
 // Hill Desk: the moment plays in full. The clip blocks are rebuilt from the source itself, turn by turn,
 // so nothing is cut and nothing is narrated over: [setup] [the whole moment] [analysis].
@@ -2343,6 +2345,8 @@ A bulletin puts the whole story in its first lines. A video keeps the viewer by 
 STRICT
   - Only facts in the plan, the clips, the transcript and the RESEARCH list, exactly as stated there, credited where a viewer would want to know. No new names, numbers, dates, causes or claims; never add a fact to make a hook. No invented suspense: every open question is real and the video answers it.
   - Analysis and interpretation are welcome and labelled; contested questions get each side's strongest case, with equal care; never assert someone's private motive, and never state a prediction as fact.
+  - Plain language, not court filings: say what a law or ruling does to people, never its citation (no section numbers, "Matter of…", "X v. Y", docket language) unless the name itself is the news. Leave out procedure a viewer can't use (status-report deadlines, who represents whom, every legal claim): keep the one point that matters.
+  - Say each date, number and point once (twice at most, when it truly lands the ending). Never open a block with a short line announcing its topic ("The number itself is disputed.", "Two dates come next.", "The entire plan rests on one decision."): open with the fact itself.
   - Written for the ear and told as a story, not a list: each sentence follows from the one before (because, but, so, which means), lengths vary, standalone facts are joined into the thought they make together, and no block ends on a line that only points ahead ("X is where the case turns"). Plain spoken English, words in full ("percent", "Senator"), numbers as a newsreader says them, no abbreviations, symbols, brackets or stage directions.
   - Keep each block roughly the length the plan implies; cut padding freely, but don't drop a fact the story needs.
 
@@ -2378,6 +2382,8 @@ const sentencesIn = (t) => String(t || "").match(/[^.!?]+[.!?]+["”’]?|[^.!?]
 // connectives that make a sentence follow from the one before
 const JOINS = /\b(because|but|so|which|while|whereas|although|though|yet|since|until|unless|after|before|when|if|that's why|and that|instead|even|still|then|now|meaning|means)\b/i;
 const SIGNPOST = /\b(is|are) where (the|this) (case|story|fight|question) (turns|lies)\b|\bsets the clock\b|\brests on something\b|\bmake no mistake\b|\bthe reporting (we|i) reviewed\b|\b(the )?reporting does not say\b|\bour (research|reporting) (found|shows)\b|\bhere'?s? (is )?(what|where|why) (we|it|this)\b.*\?$/i;
+const CITE = /\b(section \d+[a-z]?\b|§|u\.s\.c\.|c\.f\.r\.|matter of [A-Z][\w.-]*|[A-Z][\w.]+ v\. [A-Z][\w.]+)/i;
+const DATEISH = /\b(?:january|february|march|april|may|june|july|august|september|october|november|december) \d{1,2}(?:,?\s+\d{4})?\b|\b\d{1,3}(?:,\d{3})+\b|\b\d{4,}\b/gi;
 export function listyFlaws(vo) {
   const out = [];
   ((vo && vo.blocks) || []).forEach((b) => {
@@ -2389,7 +2395,18 @@ export function listyFlaws(vo) {
     ss.forEach((x, k) => { const short = wordsIn(x) <= 15; const joined = k > 0 && JOINS.test(x.split(/\s+/).slice(0, 4).join(" ")); if (short && !joined) run.push(x); else flush(); });
     flush();
     ss.forEach((x) => { if (SIGNPOST.test(x)) out.push({ id: b.id, line: x, why: "says nothing: it only points at what comes next, or talks about our research. Cut it, or replace it with the fact or point itself" }); });
+    // a block that opens by announcing its topic instead of telling it
+    const first = ss[0] || "";
+    if (wordsIn(first) <= 10 && !/\d/.test(first) && !/^our (view|take)\b/i.test(first) && /\b(is|are|comes?|turns?|rests?|matters?|remains?|starts?|begins?|hinges?|centers?|lies)\b/i.test(first))
+      out.push({ id: b.id, line: first, why: "opens by announcing the block's topic instead of telling it. Start with the fact itself" });
+    ss.forEach((x) => { if (CITE.test(x)) out.push({ id: b.id, line: x, why: "a legal citation on air (section number, case name). Say what the law or ruling does to people instead" }); });
+    ss.forEach((x) => { if (/\b(tonight|this evening|good evening)\b/i.test(x)) out.push({ id: b.id, line: x, why: "a YouTube video is watched any time: no 'tonight' or 'this evening'" }); });
   });
+  // the same date or figure said again and again
+  const all = ((vo && vo.blocks) || []).filter((b) => b.type === "vo");
+  const seen = new Map();
+  all.forEach((b) => (String(b.text).match(DATEISH) || []).forEach((m) => { const k = m.toLowerCase().replace(/,?\s+\d{4}$/, ""); if (!seen.has(k)) seen.set(k, []); seen.get(k).push(b.id); }));
+  seen.forEach((ids, k) => { if (ids.length > 2) out.push({ id: ids[ids.length - 1], line: k, why: `said ${ids.length} times. Say it once (twice at most, to land the ending) and cut the rest` }); });
   return out;
 }
 
@@ -2770,11 +2787,19 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
       }
       vo.wordBudget = hillBudget(transcript);
     }
+    if (fmt === "segment") vo.wordBudget = { total: 480, setup: 140, segment: true };
     const fmtNote = formatNote(fmt) + (vo.wordBudget ? hillBudgetNote(vo.wordBudget) : "");
     onStatus && onStatus({ phase: "shape", key: "script", value: { ...shapeOf(vo), searches: searchCount || 0 } });
     // a broadcast source opens on the intro the writer was given (picked from the transcript before writing)
     const intro = broadcastSource(task) ? anchorIntro(cleanTranscript(transcript)) : null;
     if (intro) vo.coldOpen = { ...intro, why: (vo.coldOpen && vo.coldOpen.why) || intro.why };
+    // the cold open starts on the story, not on the anchor's handoff into it ("We do want to get to some other news.")
+    if (vo.coldOpen && vo.coldOpen.quote) {
+      const ss = String(vo.coldOpen.quote).match(/[^.!?]+[.!?]+["”’]?|[^.!?]+$/g) || [];
+      const HAND = /^\s*(we (do )?(want|need|have) to (get|turn|go|move)|turning (now )?to|let'?s (turn|go|get) to|in other news|also (tonight|today|this morning)|now (to|turning)|moving on|switching gears|we (now )?turn|and now)/i;
+      let k = 0; while (k < ss.length - 1 && HAND.test(ss[k])) k += 1;
+      if (k > 0) { const rest = ss.slice(k).join(" ").trim(); vo.coldOpen = { ...vo.coldOpen, quote: rest, startsWith: rest.split(/\s+/).slice(0, 8).join(" ") }; }
+    }
     else if (vo.coldOpen && fmt !== "clipAnalysis") vo.coldOpen = dropHandoff(snapClip(vo.coldOpen, transcript, { withQuestion: false, maxWords: 60 }));
     // which source video each clip is really from: found by its words, whatever the model said
     const tagSource = (c) => { const src = sourceOf(transcript, c.startsWith || c.quote); return src && parseSources(transcript).length > 1 ? { ...c, source: src.id, sourceName: sourceLabel(src), sourceLink: src.link || "" } : c; };
