@@ -2332,11 +2332,13 @@ export function drawFrame(ctx, spec, t, dur, prep) {
 export const HOLD = 2;
 export const graphicSeconds = (g) => Math.max(4, Math.min(20, Math.round((g && g.seconds) || 6)));
 
-async function pickCodec(w = W, h = H) {
+async function pickCodec(w = W, h = H, fps = FPS, bitrate = 18_000_000) {
   if (typeof VideoEncoder === "undefined") return null;
-  for (const codec of ["avc1.640028", "avc1.4d0028", "avc1.42003e", "avc1.42002a"]) {
+  // 4K and 60 fps need a higher H.264 level; the rest fit level 4
+  const big = w * h > 1920 * 1088 || fps > 30;
+  for (const codec of [...(big ? ["avc1.640033", "avc1.640034", "avc1.4d0033"] : []), "avc1.640028", "avc1.4d0028", "avc1.42003e", "avc1.42002a"]) {
     try {
-      const r = await VideoEncoder.isConfigSupported({ codec, width: w, height: h, bitrate: 18_000_000, framerate: FPS });
+      const r = await VideoEncoder.isConfigSupported({ codec, width: w, height: h, bitrate, framerate: fps });
       if (r && r.supported) return codec;
     } catch (e) { /* try the next */ }
   }
@@ -2374,8 +2376,10 @@ async function encodeAudio(buf, aud, muxer, seconds) {
 // Encode frames to an H.264 MP4. drawAt(ctx, t) draws the frame at t; it may
 // be async (custom animations come back from their sandbox). Returns null
 // when this browser can't encode, so the caller can fall back.
-export async function encodeVideo(seconds, drawAt, { onProgress, signal, width = W, height = H, audio = null } = {}) {
-  const codec = await pickCodec(width, height);
+export async function encodeVideo(seconds, drawAt, { onProgress, signal, width = W, height = H, audio = null, fps: FPSo = FPS } = {}) {
+  const FPS = FPSo;
+  const bitrate = Math.round(18_000_000 * Math.max(1, (width * height) / (1920 * 1080)) ** 0.75 * (FPS > 30 ? 1.4 : 1));
+  const codec = await pickCodec(width, height, FPS, bitrate);
   if (!codec) return null;
   const canvas = document.createElement("canvas");
   canvas.width = width; canvas.height = height;
@@ -2388,7 +2392,7 @@ export async function encodeVideo(seconds, drawAt, { onProgress, signal, width =
   const muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width, height, frameRate: FPS }, ...(aud ? { audio: { codec: aud.mux, numberOfChannels: 2, sampleRate: 48000 } } : {}), fastStart: "in-memory" });
   let failed = null;
   const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { failed = e; } });
-  enc.configure({ codec, width, height, bitrate: 18_000_000, framerate: FPS, avc: { format: "avc" } });
+  enc.configure({ codec, width, height, bitrate, framerate: FPS, avc: { format: "avc" } });
   if (aud) await encodeAudio(audio, aud, muxer, seconds);
   for (let i = 0; i < frames; i++) {
     if (signal && signal.aborted) { enc.close(); const e = new Error("Cancelled"); e.cancelled = true; throw e; }

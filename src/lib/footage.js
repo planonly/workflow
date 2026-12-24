@@ -2,6 +2,8 @@
 // A V2 shot's photo (with a slow push-in) or clip, or the source video where a source clip or cold open
 // plays. Used to put real footage in the green of a graphic, in its preview and its download.
 
+import { slotOf, fxInto } from "./voPlan";
+
 // Pixels close to the house chroma green (#00B140) become see-through, with a soft edge.
 export function keyGreen(img) {
   const d = img.data;
@@ -51,19 +53,29 @@ export function makeUnder({ plan, items, files }) {
   // what plays at moment T of the video: { slot, offset, span } or null (skip: { clips, shots } hidden tracks)
   const at = (T, skip = {}) => {
     const c = skip.clips ? null : clips.find((it) => T >= it.at && T < it.at + it.seconds);
-    if (c) return { slot: "source", offset: c.sourceIn + (T - c.at), span: null };
+    if (c) return { slot: "source", offset: c.sourceIn + (T - c.at), span: null, id: c.id, start: c.at, clip: c };
     if (skip.shots) return null;
     let s = null; for (const x of shots) if (T >= x.at && T < x.at + x.seconds) s = x;
-    if (s) return { slot: s.id, offset: T - s.at, span: s.seconds };
+    if (s) { const f = slotOf(s, files); return { slot: f.slot, offset: T - s.at + f.offset, span: s.seconds + f.offset, id: s.id, start: s.at }; }
     return null;
   };
-  return {
+  // a dissolve into a block: its first half second (or less, in a short block) fades up over the one before
+  const DIS = 0.5;
+  const mixIn = (a, T, skip) => {
+    if (!a || fxInto(plan, a.id) !== "dissolve") return null;
+    const d = Math.min(DIS, (a.span || 99) / 2), k = (T - a.start) / d;
+    if (k >= 1) return null;
+    const p = at(a.start - 1e-3, skip);
+    if (!p || p.slot === a.slot || !files[p.slot]) return null;
+    return { prev: { ...p, offset: p.offset + (T - a.start) }, k: Math.max(0, k) };
+  };
+  const api = {
     // is any file under this stretch?
     has(T0, T1) { for (let T = T0; T <= T1; T += 0.5) { const a = at(T); if (a && files[a.slot] && !files[a.slot].unreadable) return true; } return false; },
     // the first moment in a stretch with a file under it
     firstFilled(T0, T1) { for (let T = T0; T <= T1; T += 0.25) { const a = at(T); if (a && files[a.slot] && !files[a.slot].unreadable) return T; } return null; },
     // the shots under a stretch with no file yet (for the card's note)
-    missing(T0, T1) { return shots.filter((s) => s.at < T1 && s.at + s.seconds > T0 && !files[s.id]); },
+    missing(T0, T1) { return shots.filter((s) => s.at < T1 && s.at + s.seconds > T0 && !files[slotOf(s, files).slot]); },
     // draw moment T into ctx (w x h); false when there's nothing to draw there.
     // opt.live: playing in real time — videos play on their own and are only re-synced when they drift,
     // every other video is paused; opt.sound: the source video's own sound is heard (A2), at opt.volume
@@ -71,15 +83,29 @@ export function makeUnder({ plan, items, files }) {
       const a = at(T, opt.skip || {});
       if (opt.live) cache.forEach((m, slot) => { if (m && m.kind === "video" && (!a || slot !== a.slot) && !m.el.paused) m.el.pause(); });
       if (!a) return false;
+      const mix = mixIn(a, T, opt.skip || {});
+      if (mix) {
+        // the block before, carried on under (in the live preview its frame holds), then this one fading up
+        const pm = await media(mix.prev.slot);
+        if (pm) { await api.drawOne(ctx, pm, mix.prev, w, h, { ...opt, live: false, still: !!opt.live }); }
+        const m0 = await media(a.slot); if (!m0) return !!pm;
+        ctx.save(); ctx.globalAlpha = mix.k; await api.drawOne(ctx, m0, a, w, h, opt); ctx.restore();
+        return true;
+      }
       const m = await media(a.slot); if (!m) return false;
+      return api.drawOne(ctx, m, a, w, h, opt);
+    },
+    async drawOne(ctx, m, a, w, h, opt = {}) {
       if (m.kind === "photo") { cover(ctx, m.el, m.w, m.h, w, h, 1 + 0.06 * Math.min(1, a.offset / Math.max(1, a.span || 6))); return true; }
       // a V2 video plays from the editor's in point; past its out point (or its end) the last frame holds
       const rec = files[a.slot] || {};
       const end = Math.min(m.dur || Infinity, rec.outAt != null ? rec.outAt : Infinity);
       const t = Math.max(0, a.slot === "source" ? Math.min((m.dur || 1e9) - 0.05, a.offset) : Math.min((isFinite(end) ? end : 1e9) - 0.05, (rec.inAt || 0) + a.offset));
+      if (opt.still) { cover(ctx, m.el, m.w, m.h, w, h, 1); return true; }
       if (opt.live) {
         const loud = a.slot === "source" && !!opt.sound;
-        m.el.muted = !loud; if (loud) m.el.volume = Math.max(0, Math.min(1, opt.volume == null ? 1 : opt.volume));
+        const vol = opt.volumeOf && a.clip ? opt.volumeOf(a.clip) : opt.volume;
+        m.el.muted = !loud; if (loud) m.el.volume = Math.max(0, Math.min(1, vol == null ? 1 : vol));
         if (m.el.paused || Math.abs(m.el.currentTime - t) > 0.35) { m.el.currentTime = t; }
         if (m.el.paused) m.el.play().catch(() => {});
       } else {
@@ -102,6 +128,7 @@ export function makeUnder({ plan, items, files }) {
     },
     dispose() { urls.forEach((u) => URL.revokeObjectURL(u)); cache.forEach((m) => { if (m && m.kind === "video") { m.el.removeAttribute("src"); m.el.load(); } }); cache.clear(); },
   };
+  return api;
 }
 
 // One frame: footage under, the graphic's frame on top with its green keyed out (or as it is when there's

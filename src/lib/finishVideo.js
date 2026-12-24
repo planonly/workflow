@@ -5,6 +5,8 @@
 // own sound, and the music ducked under both.
 import { makeUnder, keyGreen } from "./footage";
 import { drawMorph } from "./morphTemplate";
+import { gainOf, dbGain, slotOf } from "./voPlan";
+import { makeSfx } from "./sfx";
 
 const W = 1920, H = 1080;
 const isKeyed = (g, code) => !!g.overlay || !!g.half || !!g.stripClock || ["pillar", "verticalStrip", "quoteCard", "strip", "lowerThird", "twoGuests", "locator", "source", "sourcePlace"].includes(g.pkg) || /window\(|00B140|chroma/i.test(code || "");
@@ -38,14 +40,16 @@ async function mixSound({ plan, items, files, voiceBlob, seconds, signal }) {
     if (it.type !== "vo") continue;
     const buf = await dec(await voiceBlob(it));
     if (!buf) continue;
-    const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination); s.start(it.at);
+    const s = ctx.createBufferSource(); s.buffer = buf;
+    const g = ctx.createGain(); g.gain.value = gainOf(plan, it); s.connect(g); g.connect(ctx.destination); s.start(it.at);
     speech.push([it.at, it.at + Math.min(buf.duration, it.seconds)]);
   }
   const clips = items.filter((it) => (it.type === "clip" || it.type === "open") && it.sourceIn != null);
   if (clips.length && files.source && files.source.blob) {
     const src = await dec(files.source.blob);
     if (src) clips.forEach((it) => {
-      const s = ctx.createBufferSource(); s.buffer = src; s.connect(ctx.destination);
+      const s = ctx.createBufferSource(); s.buffer = src;
+      const g = ctx.createGain(); g.gain.value = gainOf(plan, it); s.connect(g); g.connect(ctx.destination);
       s.start(it.at, Math.max(0, it.sourceIn), Math.max(0.1, it.seconds));
       speech.push([it.at, it.at + it.seconds]);
     });
@@ -54,20 +58,32 @@ async function mixSound({ plan, items, files, voiceBlob, seconds, signal }) {
     const mus = await dec(files.music.blob);
     if (mus) {
       // level 50: the bed sits about 9 dB down in the gaps and about 18 dB down under speech
-      const base = 0.7 * ((files.music.level == null ? 50 : files.music.level) / 100), low = base * 0.35;
+      const mix = plan.mix || {};
+      const base = 0.7 * ((files.music.level == null ? 50 : files.music.level) / 100) * dbGain(mix.A3), low = base * 0.35;
+      const fin = Math.max(0, Number(mix.fadeIn == null ? 1 : mix.fadeIn)), fout = Math.max(0, Number(mix.fadeOut == null ? 2 : mix.fadeOut));
       const s = ctx.createBufferSource(); s.buffer = mus; s.loop = true;
       const g = ctx.createGain(); s.connect(g); g.connect(ctx.destination);
       // the music's level, point by point in time order: up in the gaps, down under speech, faded at both ends
       const runs = speech.sort((a, b) => a[0] - b[0]).reduce((m, r) => { const l = m[m.length - 1]; if (l && r[0] <= l[1] + 0.8) l[1] = Math.max(l[1], r[1]); else m.push([...r]); return m; }, []);
       const level = (t) => (runs.some(([a, b]) => t >= a && t < b) ? low : base);
-      const pts = [[0, 0], [1.0, level(1.0)]];
+      const pts = fin > 0 ? [[0, 0], [fin, level(fin)]] : [[0, level(0)]];
       runs.forEach(([a, b]) => { pts.push([a - 0.35, level(a - 0.4)], [a, low], [b, low], [b + 0.5, level(b + 0.55)]); });
-      pts.push([seconds - 2, level(seconds - 2)], [seconds, 0]);
+      if (fout > 0) pts.push([seconds - fout, level(seconds - fout)], [seconds, 0]);
+      // inside the fades the level is scaled down toward the edge, under speech or not
+      const fade = (t) => Math.min(1, fin > 0 ? t / fin : 1, fout > 0 ? (seconds - t) / fout : 1);
       const ordered = pts.filter(([t]) => t >= 0 && t <= seconds).sort((a, b) => a[0] - b[0]).filter((p, k, arr) => !k || p[0] > arr[k - 1][0] + 0.01);
-      const gp = g.gain; gp.setValueAtTime(0, 0);
-      ordered.slice(1).forEach(([t, v]) => gp.linearRampToValueAtTime(t >= seconds - 2 && t < seconds ? Math.min(v, level(t)) : v, t));
+      const gp = g.gain; gp.setValueAtTime(ordered[0][1], 0);
+      ordered.slice(1).forEach(([t, v]) => gp.linearRampToValueAtTime(Math.max(0, v * Math.max(0, fade(t))), t));
       s.start(0);
     }
+  }
+  // sound effects on A4: the house sounds, or the editor's own files
+  for (const x of plan.sfx || []) {
+    let buf = null;
+    if (x.kind === "file") { const f = files[`sfx:${x.id}`]; buf = f && f.blob ? await dec(f.blob) : null; } else buf = makeSfx(ctx, x.kind);
+    if (!buf) continue;
+    const s = ctx.createBufferSource(); s.buffer = buf;
+    const g = ctx.createGain(); g.gain.value = gainOf(plan, x); s.connect(g); g.connect(ctx.destination); s.start(x.at);
   }
   return ctx.startRendering();
 }
@@ -102,7 +118,7 @@ export async function makeCompositor({ plan, items, files, graphics, verticals =
       ctx.save(); ctx.setTransform(sx, 0, 0, sx, 0, 0);
       plate(ctx, T);
       const mb = hidden.V4 ? null : (plan.morph || []).find((m) => T >= m.at && T < m.at + m.seconds);
-      const uopt = { live: !!opt.live, sound: !!opt.sound, volume: opt.volume, skip: { clips: !!hidden.V1, shots: !!hidden.V2 } };
+      const uopt = { live: !!opt.live, sound: !!opt.sound, volume: opt.volume, volumeOf: (c) => gainOf(plan, c), skip: { clips: !!hidden.V1, shots: !!hidden.V2 } };
       let footage;
       if (mb) { await drawMorph(ctx, T, { beats: plan.morph, slug }, (c, tt, ww, hh) => under.draw(c, tt, ww, hh, uopt)); footage = true; }
       else footage = await under.draw(ctx, T, W, H, uopt);
@@ -125,7 +141,7 @@ export async function makeCompositor({ plan, items, files, graphics, verticals =
       }
       if (footage && !covered) {
         const s = plan.shots.filter((x) => T >= x.at && T < x.at + x.seconds).pop();
-        const f = s && files[s.id];
+        const f = s && files[slotOf(s, files).slot];
         if (f && f.source) { ctx.save(); ctx.setTransform(sx, 0, 0, sx, 0, 0); credit(ctx, f.source); ctx.restore(); }
       }
     },
@@ -135,16 +151,17 @@ export async function makeCompositor({ plan, items, files, graphics, verticals =
   };
 }
 
-export async function renderFinished({ plan, items, files, graphics, codeFor, dataFor, voiceBlob, verticals = [], onProgress, onStage, signal, slug = "" }) {
+export async function renderFinished({ plan, items, files, graphics, codeFor, dataFor, voiceBlob, verticals = [], onProgress, onStage, signal, slug = "", size = 1080, fps = 30 }) {
+  const OW = size >= 2160 ? 3840 : size <= 720 ? 1280 : W, OH = Math.round((OW * 9) / 16);
   const { encodeVideo } = await import("./motion");
   if (document.fonts && document.fonts.ready) await document.fonts.ready;
   const seconds = Math.max(1, plan.total);
   onStage && onStage("Mixing the sound…");
   const sound = await mixSound({ plan, items, files, voiceBlob, seconds, signal });
-  const comp = await makeCompositor({ plan, items, files, graphics, verticals, codeFor, dataFor, slug });
+  const comp = await makeCompositor({ plan, items, files, graphics, verticals, codeFor, dataFor, slug, w: OW, h: OH });
   onStage && onStage("Making the video…");
   try {
-    const made = await encodeVideo(seconds, (ctx, T) => comp.draw(ctx, T), { width: W, height: H, audio: sound, onProgress, signal });
+    const made = await encodeVideo(seconds, (ctx, T) => comp.draw(ctx, T), { width: OW, height: OH, fps, audio: sound, onProgress, signal });
     return made ? { ...made, bad: comp.bad } : null;
   } finally {
     comp.dispose();

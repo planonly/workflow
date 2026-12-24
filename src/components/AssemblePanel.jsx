@@ -210,7 +210,8 @@ export function FilesBar({ assets, plan, items, checks = [], onJump = null, fini
   const { files, update, err } = assets;
   const shots = plan.shots || [];
   const needsSource = items.some((it) => it.type === "clip" || it.type === "open");
-  const filled = shots.filter((s) => files[s.id]).length;
+  const own = (s) => files[s.id] || (s.fileOf && files[s.fileOf]);
+  const filled = shots.filter(own).length;
   const total = shots.length + (needsSource ? 1 : 0);
   const done = filled + (needsSource && files.source ? 1 : 0);
   const noSource = shots.filter((s) => files[s.id] && !files[s.id].source).length;
@@ -246,7 +247,17 @@ export function FilesBar({ assets, plan, items, checks = [], onJump = null, fini
           ) : (
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" onClick={finish.make} style={{ backgroundColor: OR, color: "#0B0B0C" }} className="rounded-lg px-4 py-2 text-sm font-bold">Make the finished video (MP4)</button>
-              <span style={{ color: COLORS.textMuted }} className="text-xs">Everything on the timeline with your files, voice-over, clips and music, in one 1920×1080 file. Takes a few minutes; Chrome or Edge on a computer.</span>
+              {finish.as && finish.setAs && (
+                <span className="flex items-center gap-2" data-testid="vo-export-settings">
+                  <select value={finish.as.size} onChange={(e) => finish.setAs({ size: Number(e.target.value) })} data-testid="vo-export-size" style={{ backgroundColor: COLORS.bg, color: COLORS.textPrimary, borderColor: COLORS.border }} className="rounded-lg border px-2 py-1.5 text-xs font-semibold">
+                    <option value={720}>720p</option><option value={1080}>1080p</option><option value={2160}>4K</option>
+                  </select>
+                  <select value={finish.as.fps} onChange={(e) => finish.setAs({ fps: Number(e.target.value) })} data-testid="vo-export-fps" style={{ backgroundColor: COLORS.bg, color: COLORS.textPrimary, borderColor: COLORS.border }} className="rounded-lg border px-2 py-1.5 text-xs font-semibold">
+                    <option value={24}>24 fps</option><option value={25}>25 fps</option><option value={30}>30 fps</option><option value={60}>60 fps</option>
+                  </select>
+                </span>
+              )}
+              <span style={{ color: COLORS.textMuted }} className="text-xs">{(() => { const a = finish.as || { size: 1080, fps: 30 }; const px = a.size >= 2160 ? "3840×2160" : a.size <= 720 ? "1280×720" : "1920×1080"; const slow = (a.size >= 2160 ? 4 : a.size <= 720 ? 0.6 : 1) * (a.fps / 30); return `Everything on the timeline, in one ${px} file at ${a.fps} fps. ${slow >= 2 ? `About ${Math.round(slow)}× as long to make as 1080p at 30 fps.` : "Takes a few minutes."} Chrome or Edge on a computer.`; })()}</span>
             </div>
           )}
           {finish.note && <p style={{ color: /^Downloaded\.$/.test(finish.note) ? "#4FD1A5" : OR }} className="text-xs font-semibold">{finish.note}</p>}

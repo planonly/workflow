@@ -172,6 +172,30 @@ export function locateClip(transcript, clip) {
   };
 }
 
+// Levels in dB (the editor's mix): 0 dB is as made; -60 or below is silent.
+export const dbGain = (db) => { const d = Number(db) || 0; return d <= -60 ? 0 : Math.pow(10, d / 20); };
+// the loudness of one block or sound: its track's level and its own
+export function gainOf(plan, it) {
+  const m = (plan && plan.mix) || {};
+  const track = it.type === "vo" ? m.A1 : it.type === "sfx" ? m.A4 : m.A2;
+  return dbGain(track) * dbGain((m.vol || {})[it.id] != null ? m.vol[it.id] : it.db);
+}
+// the file a V2 shot plays: its own, else (a piece cut from another shot) the one it was cut from, further in
+export function slotOf(sh, files) {
+  if (!sh) return null;
+  if (files && files[sh.id]) return { slot: sh.id, offset: 0 };
+  if (sh.fileOf && files && files[sh.fileOf]) return { slot: sh.fileOf, offset: sh.mediaOffset || 0 };
+  return { slot: sh.id, offset: 0 };
+}
+// the transition into a block: "dissolve" or null (a cut)
+export function fxInto(plan, id) {
+  const fx = (plan && plan.fx) || {};
+  const own = fx.each && fx.each[id];
+  const v = own || fx.all || null;
+  return v === "dissolve" ? "dissolve" : null;
+}
+export const SFX_LEN = { whoosh: 0.7, hit: 1.2, riser: 2, tick: 0.15 };
+
 // The whole running order. audio: { [blockId]: { seconds, textHash, url } };
 // edits: { [blockId]: text }; speed: the voice's speaking speed (1 = normal).
 // cut: the editor's trims and moves on the timeline, kept on the package:
@@ -179,6 +203,11 @@ export function locateClip(transcript, clip) {
 //   cut[shotId] = s         where a shot starts, in seconds from its voice-over block's start (the cut before it)
 //   gfx[id] = { off, seconds }  an animation's start from its block's start, and its length
 //   strip[id] = { off }     where a headline change happens, from its block's start
+//   drop[id] = true         a block taken out (voice-over, clip, cold open, shot, animation); the rest closes up
+//   split[id] = [..]        cuts made with the razor: a shot's, in seconds from its block's start; a clip's, in seconds of the source
+//   mix = { A1, A2, A3, A4, vol: { [id]: dB }, fadeIn, fadeOut }   levels in dB, the music's fades in seconds
+//   fxAll, fx[id]           transitions: "dissolve" into every cut, or into one block ("cut" undoes it for that one)
+//   sfx = [{ id, t, kind, db, name, seconds }]   sound effects on A4 (kind: whoosh, hit, riser, tick, file)
 export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed = 1, voice = null, cut = null } = {}) {
   if (!voiceover) return null;
   const clean = cleanTranscript(transcript || "");
@@ -196,12 +225,27 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     const seconds = sourceIn != null && sourceOut != null ? Math.max(0.5, sourceOut - sourceIn) : Math.max(0.5, loc.seconds - dIn + dOut);
     return { ...loc, sourceIn, sourceOut, seconds, trimmed: true, found: loc.found || (t.srcIn != null && t.srcOut != null) };
   };
-  if (co && (co.startsWith || co.quote)) items.push({ id: "open", type: "open", label: "Cold open", ...co, ...trimmed("open", locateClip(clean, co)) });
+  const drop = (cut && cut.drop) || {};
+  // a clip cut with the razor: one piece per stretch of the source, each trimmed and taken out on its own.
+  // Pieces are named by the source second they start at, so cutting again never renames the others.
+  const pieces = (base, loc) => {
+    const sp = cut && cut.split && cut.split[base.id];
+    if (!Array.isArray(sp) || !sp.length || loc.sourceIn == null || loc.sourceOut == null) return [{ ...base, ...loc }];
+    const pts = [...new Set(sp.map(Number).filter((x) => x > loc.sourceIn + 0.2 && x < loc.sourceOut - 0.2))].sort((a, b) => a - b);
+    if (!pts.length) return [{ ...base, ...loc }];
+    const edges = [loc.sourceIn, ...pts, loc.sourceOut];
+    return edges.slice(0, -1).map((a, k) => {
+      const id = k ? `${base.id}@${pts[k - 1]}` : base.id;
+      const own = trimmed(k ? id : `${base.id}@start`, { ...loc, sourceIn: a, sourceOut: edges[k + 1], seconds: Math.max(0.2, edges[k + 1] - a) });
+      return { ...base, ...own, id, splitOf: base.id, trimKey: k ? id : `${base.id}@start`, piece: k + 1, pieces: edges.length - 1, graphics: k ? [] : base.graphics };
+    });
+  };
+  if (co && (co.startsWith || co.quote)) items.push(...pieces({ id: "open", type: "open", label: "Cold open", ...co }, trimmed("open", locateClip(clean, co))));
   let n = { vo: 0, clip: 0 };
   (voiceover.blocks || []).forEach((b) => {
     if (b.type === "clip") {
       n.clip += 1;
-      items.push({ ...b, number: n.clip, ...trimmed(b.id, locateClip(clean, b)) });
+      items.push(...pieces({ ...b, number: n.clip }, trimmed(b.id, locateClip(clean, b))));
     } else {
       n.vo += 1;
       const text = edits[b.id] != null ? edits[b.id] : b.text;
@@ -219,6 +263,8 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
         seconds: au && !stale && au.seconds ? au.seconds : estimate, estimated: !(au && !stale && au.seconds) });
     }
   });
+  // blocks the editor took out: the edit closes up behind them
+  for (let k = items.length - 1; k >= 0; k -= 1) if (drop[items[k].id]) items.splice(k, 1);
   let at = 0;
   items.forEach((it) => { it.at = at; at += it.seconds; });
   // Animations: each one placed over the line of narration it covers.
@@ -241,6 +287,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
         if (o) { const s2 = Math.max(1, Math.min(it.seconds, Number(o.seconds) || seconds)); return { ...g, half: true, id: `${it.id}-g${i + 1}`, blockId: it.id, at: it.at + Math.max(0, Math.min(it.seconds - s2, Number(o.off) || 0)), seconds: s2, found: !!spanOf, cues: estimateCues(g.covers, s2), cuesFrom: "estimate", moved: true }; }
         return { ...g, half: true, id: `${it.id}-g${i + 1}`, blockId: it.id, at: it.at + from * it.seconds, seconds, found: !!spanOf, cues: estimateCues(g.covers, seconds), cuesFrom: "estimate" };
       });
+      it.graphics = it.graphics.filter((g) => !drop[g.id]);
       graphics.push(...it.graphics);
       return;
     }
@@ -280,6 +327,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
       g.at = it.at + Math.max(0, Math.min(it.seconds - seconds, Number(o.off) || 0)); g.seconds = seconds; g.moved = true;
       if (g.cuesFrom !== "audio") g.cues = estimateCues(g.covers, seconds);
     });
+    it.graphics = it.graphics.filter((g) => !drop[g.id]);
     graphics.push(...it.graphics);
     // Shots: footage or photos the editor puts in, each over its own line.
     // Older packages have one "visuals" line for the whole block instead.
@@ -302,12 +350,35 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
       if (start < sh.at - 0.05 || end > sh.at + sh.seconds + 0.05) sh.held = true;
       sh.wordsAt = sh.at; sh.at = start; sh.seconds = Math.max(1, end - start);
     });
+    // the razor: a shot cut in two (or more). Each piece shows the same file, carried on from where the cut is,
+    // until the editor puts something else in it
+    const splitShots = [];
+    it.shots.forEach((sh) => {
+      const sp = cut && cut.split && cut.split[sh.id];
+      const pts = Array.isArray(sp) ? [...new Set(sp.map(Number))].map((o) => it.at + o).filter((t) => t > sh.at + 0.3 && t < sh.at + sh.seconds - 0.3).sort((a, b) => a - b) : [];
+      if (!pts.length) { splitShots.push(sh); return; }
+      const edges = [sh.at, ...pts, sh.at + sh.seconds];
+      edges.slice(0, -1).forEach((a, k) => {
+        const off = Math.round((a - it.at) * 1000) / 1000;
+        splitShots.push(k ? { ...sh, id: `${sh.id}@${off}`, fileOf: sh.id, mediaOffset: a - sh.at, at: a, seconds: edges[k + 1] - a, piece: k + 1 }
+          : { ...sh, seconds: edges[1] - a, piece: 1 });
+      });
+    });
+    // shots taken out: the one before holds on (the first left starts with the block)
+    it.shots = splitShots.filter((sh) => !drop[sh.id]);
+    it.shots.forEach((sh, i, arr) => {
+      const start = i === 0 ? it.at : sh.at;
+      const end = i + 1 < arr.length ? arr[i + 1].at : it.at + it.seconds;
+      if (sh.fileOf) sh.mediaOffset += start - sh.at;
+      sh.at = start; sh.seconds = Math.max(0.5, end - start);
+    });
     // the editor's cuts: where each shot after the first starts (the shot before it ends there)
     it.shots.forEach((sh, i, arr) => {
       const c = cut && cut.cut && cut.cut[sh.id];
       if (c == null || i === 0) return;
       const prev = arr[i - 1], end = sh.at + sh.seconds;
       const at = Math.max(prev.at + 0.5, Math.min(end - 0.5, it.at + Number(c)));
+      if (sh.fileOf) sh.mediaOffset += at - sh.at;
       prev.seconds = at - prev.at; sh.seconds = end - at; sh.at = at; sh.moved = true;
     });
     shots.push(...it.shots);
@@ -366,6 +437,9 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     voCount: vo.length, withAudio: vo.filter((i) => i.audio && !i.stale).length,
     hasTimecodes: /\[\d{2}:\d{2}:\d{2}-\d{2}:\d{2}:\d{2}\]/.test(clean),
     graphics, shots, strips: stripTrack, morph,
+    mix: { A1: 0, A2: 0, A3: 0, A4: 0, vol: {}, fadeIn: 1, fadeOut: 2, ...((cut && cut.mix) || {}) },
+    fx: { all: (cut && cut.fxAll) || null, each: (cut && cut.fx) || {} },
+    sfx: (Array.isArray(cut && cut.sfx) ? cut.sfx : []).filter((x) => x && x.t >= 0 && x.t < at).map((x) => ({ ...x, type: "sfx", at: x.t, seconds: Math.max(0.1, Math.min(at - x.t, Number(x.seconds) || SFX_LEN[x.kind] || 1)) })).sort((a, b) => a.at - b.at),
     otherClips: (voiceover.otherClips || []).filter((o) => o && o.what),
   };
 }

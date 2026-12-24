@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { COLORS } from "../lib/core";
-import { clock, len, srcClock } from "../lib/voPlan";
+import { clock, len, srcClock, gainOf, dbGain, slotOf, fxInto } from "../lib/voPlan";
+import { makeSfx, SFX_KINDS } from "../lib/sfx";
 import { GFX, gfxName } from "./MotionCard";
 
 // The editor: a viewer that shows the edit at the playhead (drawn by the same code that makes the MP4),
@@ -44,7 +45,7 @@ function useClockValue(clk, every = 0) {
 
 // ---- sound: the voice-over and the music, scheduled from the playhead ----
 function useSound({ plan, items, files, voiceBlob }) {
-  const ctxRef = useRef(null), live = useRef([]), cache = useRef(new Map());
+  const ctxRef = useRef(null), live = useRef([]), cache = useRef(new Map()), sfxBufs = useRef({});
   const ctx = () => { if (!ctxRef.current) { const C = window.AudioContext || window.webkitAudioContext; ctxRef.current = C ? new C() : null; } return ctxRef.current; };
   const decode = async (key, getBlob) => {
     if (cache.current.has(key)) return cache.current.get(key);
@@ -58,7 +59,11 @@ function useSound({ plan, items, files, voiceBlob }) {
   // speech runs: the music ducks under them
   const speech = useMemo(() => items.filter((it) => (it.type === "vo" && it.audio && !it.stale) || ((it.type === "clip" || it.type === "open") && it.sourceIn != null)).map((it) => [it.at, it.at + it.seconds]).sort((a, b) => a[0] - b[0])
     .reduce((m, r) => { const l = m[m.length - 1]; if (l && r[0] <= l[1] + 0.8) l[1] = Math.max(l[1], r[1]); else m.push([...r]); return m; }, []), [items]);
-  const start = async (T0, { muted = {} } = {}) => {
+  const start = async (T0, { muted = {}, only } = {}) => {
+    if (only) { // one sound effect, to hear it while choosing
+      stop(); const c = ctx(); if (!c) return null; if (c.state === "suspended") await c.resume().catch(() => {});
+      const s = c.createBufferSource(); s.buffer = sfxBufs.current[only] || (sfxBufs.current[only] = makeSfx(c, only)); s.connect(c.destination); s.start(); live.current.push(s); return null;
+    }
     stop();
     const c = ctx(); if (!c) return;
     if (c.state === "suspended") await c.resume().catch(() => {});
@@ -67,7 +72,8 @@ function useSound({ plan, items, files, voiceBlob }) {
       for (const it of items) {
         if (it.type !== "vo" || !it.audio || it.stale || it.at + it.seconds <= T0) continue;
         const buf = await bufferFor(it); if (!buf) continue;
-        const s = c.createBufferSource(); s.buffer = buf; s.connect(c.destination);
+        const s = c.createBufferSource(); s.buffer = buf;
+        const vg = c.createGain(); vg.gain.value = gainOf(plan, it); s.connect(vg); vg.connect(c.destination);
         const off = Math.max(0, T0 - it.at);
         if (off < buf.duration) { s.start(now + Math.max(0, it.at - T0), off); live.current.push(s); }
       }
@@ -75,9 +81,17 @@ function useSound({ plan, items, files, voiceBlob }) {
     if (!muted.A3 && files.music && files.music.blob) {
       const buf = await decode(`music:${files.music.at || files.music.name || ""}`, async () => files.music.blob);
       if (buf) {
-        const base = 0.7 * ((files.music.level == null ? 50 : files.music.level) / 100), low = base * 0.35;
+        const mix = plan.mix || {};
+        const base = 0.7 * ((files.music.level == null ? 50 : files.music.level) / 100) * dbGain(mix.A3), low = base * 0.35;
         const s = c.createBufferSource(); s.buffer = buf; s.loop = true;
-        const g = c.createGain(); s.connect(g); g.connect(c.destination);
+        // the fades at the start and end of the video, on their own gain after the ducking
+        const fin = Math.max(0, Number(mix.fadeIn == null ? 1 : mix.fadeIn)), fout = Math.max(0, Number(mix.fadeOut == null ? 2 : mix.fadeOut)), end = plan.total;
+        const fg = c.createGain();
+        const fadeAt = (t) => Math.max(0, Math.min(1, fin > 0 ? t / fin : 1, fout > 0 ? (end - t) / fout : 1));
+        fg.gain.setValueAtTime(fadeAt(T0), now);
+        if (fin > 0 && T0 < fin) fg.gain.linearRampToValueAtTime(1, now + (fin - T0));
+        if (fout > 0) { const a = Math.max(T0, end - fout); fg.gain.setValueAtTime(fadeAt(a), now + (a - T0)); fg.gain.linearRampToValueAtTime(0, now + Math.max(0.01, end - T0)); }
+        const g = c.createGain(); s.connect(g); g.connect(fg); fg.connect(c.destination);
         const inSpeech = (t) => speech.some(([a, b]) => t >= a && t < b);
         g.gain.setValueAtTime(inSpeech(T0) ? low : base, now);
         speech.forEach(([a, b]) => {
@@ -86,6 +100,18 @@ function useSound({ plan, items, files, voiceBlob }) {
           g.gain.setValueAtTime(low, now + Math.max(0, b - T0)); g.gain.linearRampToValueAtTime(base, now + Math.max(0, b + 0.5 - T0));
         });
         s.start(now, T0 % buf.duration); live.current.push(s);
+      }
+    }
+    if (!muted.A4) {
+      for (const x of plan.sfx || []) {
+        if (x.at + x.seconds <= T0) continue;
+        const buf = x.kind === "file" ? (files[`sfx:${x.id}`] && files[`sfx:${x.id}`].blob ? await decode(`sfx:${x.id}:${files[`sfx:${x.id}`].at || ""}`, async () => files[`sfx:${x.id}`].blob) : null)
+          : (sfxBufs.current[x.kind] || (sfxBufs.current[x.kind] = makeSfx(c, x.kind)));
+        if (!buf) continue;
+        const s = c.createBufferSource(); s.buffer = buf;
+        const g = c.createGain(); g.gain.value = gainOf(plan, x); s.connect(g); g.connect(c.destination);
+        const off = Math.max(0, T0 - x.at);
+        if (off < buf.duration) { s.start(now + Math.max(0, x.at - T0), off); live.current.push(s); }
       }
     }
     return now;
@@ -138,6 +164,7 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
         try {
           ox.setTransform(1, 0, 0, 1, 0, 0); ox.clearRect(0, 0, VW, VH);
           await c.draw(ox, job.T, { live: job.live, sound: job.live && !muted.A2, hidden, forgiving: true, keep: true });
+          if (safeRef.current) drawSafe(ox);
           cv.getContext("2d").drawImage(off, 0, 0);
         } catch (e) { /* a frame that fails is skipped; the last good one stays up */ }
       }
@@ -185,19 +212,49 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
   const toggle = () => (playing ? stopPlay() : play(1));
   useEffect(() => () => { cancelAnimationFrame(raf.current); sound.stop(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // a change of what's muted or hidden takes effect at once while playing
-  useEffect(() => { if (playing === 1) play(1); }, [muted.A1, muted.A3]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (playing === 1) play(1); }, [muted.A1, muted.A3, muted.A4, JSON.stringify(plan.mix), JSON.stringify(plan.sfx)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // edit points: every start and end on every track
   const points = useMemo(() => {
     const s = new Set([0, total]);
     const add = (a, b) => { s.add(Math.round(a * 1000) / 1000); s.add(Math.round((a + b) * 1000) / 1000); };
     items.forEach((x) => add(x.at, x.seconds)); plan.shots.forEach((x) => add(x.at, x.seconds)); plan.graphics.forEach((x) => add(x.at, x.seconds));
-    (plan.strips || []).forEach((x) => add(x.at, x.seconds)); (plan.morph || []).forEach((x) => add(x.at, x.seconds));
+    (plan.strips || []).forEach((x) => add(x.at, x.seconds)); (plan.morph || []).forEach((x) => add(x.at, x.seconds)); (plan.sfx || []).forEach((x) => add(x.at, x.seconds));
     return [...s].filter((x) => x >= 0 && x <= total).sort((a, b) => a - b);
   }, [plan, items, total]);
   const nextEdit = (dir) => { const t = clk.get(); const p = dir > 0 ? points.find((x) => x > t + 0.02) : [...points].reverse().find((x) => x < t - 0.02); if (p != null) seek(p); };
   const step = (frames) => seek(Math.round((clk.get() + frames / FPS) * FPS) / FPS);
   const addMarker = () => { if (!onMarkers) return; const t = Math.round(clk.get() * FPS) / FPS; if (markers.some((m) => Math.abs(m.t - t) < 0.05)) return; onMarkers([...markers, { id: Math.random().toString(36).slice(2, 9), t, note: "" }].sort((a, b) => a.t - b.t)); };
+
+  // the razor and delete, on the selected block (or, for the razor, what's under the playhead)
+  const [note, setNote] = useState("");
+  const say = (t) => { setNote(t); clearTimeout(say.t); say.t = setTimeout(() => setNote(""), 3500); };
+  const razor = () => {
+    if (!edits || !edits.split) return;
+    const T = clk.get();
+    const inside = (o) => o && T > o.at + 0.2 && T < o.at + o.seconds - 0.2;
+    const sel = [...plan.shots, ...items].find((o) => o.id === selectedId);
+    const target = inside(sel) && (sel.blockId || sel.type === "clip" || sel.type === "open") ? sel
+      : plan.shots.find(inside) || items.find((o) => (o.type === "clip" || o.type === "open") && inside(o));
+    if (!target) { say("Nothing to cut here: the razor cuts a shot on V2 or a clip on V1, at least a fifth of a second from its ends."); return; }
+    if (target.type && target.sourceIn == null) { say("This clip has no timestamps in the transcript, so it can't be cut here. Cut it in Premiere."); return; }
+    edits.split(target, T); say(`Cut ${target.blockId ? "the shot" : "the clip"} at ${timecode(T)}. Select a piece and press Delete to take it out.`);
+  };
+  const remove = () => {
+    if (!edits || !edits.drop || !selectedId) return;
+    if (selectedId === "music") { say("Remove the music in the files list above the timeline."); return; }
+    if (String(selectedId).startsWith("strip-") || String(selectedId).startsWith("morph-")) { say("Headline strips and the morphing animation can't be taken out here."); return; }
+    edits.drop(selectedId); onSelect && onSelect(null); say("Taken out. Ctrl/⌘ Z brings it back.");
+  };
+  // full screen, and the safe-area guides
+  const fullRef = useRef(null);
+  const [full, setFull] = useState(false);
+  useEffect(() => { const on = () => setFull(document.fullscreenElement === fullRef.current); document.addEventListener("fullscreenchange", on); return () => document.removeEventListener("fullscreenchange", on); }, []);
+  const toggleFull = () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else if (fullRef.current && fullRef.current.requestFullscreen) fullRef.current.requestFullscreen().catch(() => {}); };
+  const [safe, setSafeState] = useState(() => store("tl-safe", false));
+  const safeRef = useRef(safe); safeRef.current = safe;
+  const setSafe = (v) => { setSafeState(v); keep("tl-safe", v); };
+  useEffect(() => { if (!playing) paint(clk.get(), false); }, [safe]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // zoom (shared with the tracks)
   const [zoom, setZoomRaw] = useState(() => store("tl-zoom", 1));
@@ -223,6 +280,9 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
         m: () => addMarker(), M: () => addMarker(),
         "=": () => setZoom(zoom * 1.5), "+": () => setZoom(zoom * 1.5), "-": () => setZoom(zoom / 1.5), "\\": () => setZoom(1),
         "?": () => setHelp((h) => !h),
+        c: () => razor(), C: () => razor(),
+        Delete: () => remove(), Backspace: () => remove(),
+        f: () => toggleFull(), F: () => toggleFull(),
       };
       const f = map[k]; if (!f) return;
       e.preventDefault(); f();
@@ -235,17 +295,18 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
   return (
     <div className="flex flex-col gap-3" data-testid="tl-editor">
       {/* the viewer */}
-      <div style={box} className="rounded-2xl border overflow-hidden">
-        <div className="flex justify-center" style={{ background: "#050506" }}>
-          <canvas ref={canvasRef} width={VW} height={VH} onClick={toggle} data-testid="tl-viewer" style={{ height: "min(540px, 44vh)", width: "auto", maxWidth: "100%", aspectRatio: "16 / 9", display: "block", cursor: "pointer" }} />
+      <div ref={fullRef} style={{ ...box, ...(full ? { display: "flex", flexDirection: "column", height: "100vh", borderRadius: 0 } : {}) }} className="rounded-2xl border overflow-hidden" data-testid="tl-viewer-box">
+        <div className="flex justify-center items-center" style={{ background: "#050506", ...(full ? { flex: 1, minHeight: 0 } : {}) }}>
+          <canvas ref={canvasRef} width={VW} height={VH} onClick={toggle} onDoubleClick={toggleFull} data-testid="tl-viewer" style={{ height: full ? "100%" : "min(540px, 44vh)", width: "auto", maxWidth: "100%", aspectRatio: "16 / 9", display: "block", cursor: "pointer" }} />
         </div>
         <Transport clk={clk} total={total} playing={playing} onToggle={toggle} onSeek={seek} onStep={step} onEdit={nextEdit} loop={loop} setLoop={setLoop}
-          onMarker={onMarkers ? addMarker : null} onHelp={() => setHelp((h) => !h)} edits={edits} />
+          onMarker={onMarkers ? addMarker : null} onHelp={() => setHelp((h) => !h)} edits={edits} full={full} onFull={toggleFull} safe={safe} onSafe={() => setSafe(!safe)} />
       </div>
+      {note && <p style={{ color: BLUE }} className="text-xs font-semibold" data-testid="tl-note">{note}</p>}
       {help && <ShortcutCard onClose={() => setHelp(false)} />}
       <Tracks plan={plan} files={files} under={under} clk={clk} onSeek={seek} playing={!!playing} selectedId={selectedId} onSelect={onSelect}
         zoom={zoom} setZoom={setZoom} hidden={hidden} toggleHidden={setHidden} muted={muted} toggleMuted={setMuted}
-        markers={markers} onMarkers={onMarkers} sound={sound} edits={edits} points={points} onDropFile={onDropFile} />
+        markers={markers} onMarkers={onMarkers} sound={sound} edits={edits} points={points} onDropFile={onDropFile} onRazor={razor} onRemove={remove} />
     </div>
   );
 }
@@ -274,9 +335,43 @@ const I = {
   eyeOff: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 3l18 18M10.6 6.1A10 10 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3.3 3.8M6.6 6.6C3.9 8.3 2 12 2 12s4 7 10 7c1.7 0 3.2-.5 4.5-1.2" /></svg>,
   speaker: <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16 8a5 5 0 0 1 0 8" fill="none" stroke="currentColor" strokeWidth="2" /></svg>,
   muted: <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M17 9l5 6M22 9l-5 6" stroke="currentColor" strokeWidth="2" /></svg>,
+  full: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>,
+  shrink: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /></svg>,
+  safe: <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="2.5" y="4.5" width="19" height="15" rx="1" /><rect x="5.5" y="7" width="13" height="10" strokeDasharray="2 2" /></svg>,
+  razor: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M8.6 7.6L20 18M8.6 16.4L20 6" /></svg>,
+  trash: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>,
 };
+// the safe-area guides, drawn on the viewer only (never in the MP4): action safe (93%), title safe (90%),
+// and the strip at the bottom that YouTube's player controls cover
+function drawSafe(ctx) {
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "rgba(255,90,38,0.12)"; ctx.fillRect(0, VH * 0.88, VW, VH * 0.12);
+  ctx.fillStyle = "rgba(255,255,255,0.75)"; ctx.font = "600 11px Inter, sans-serif"; ctx.fillText("YouTube player controls", 12, VH - 10);
+  ctx.setLineDash([6, 5]); ctx.lineWidth = 1;
+  ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.strokeRect(VW * 0.035, VH * 0.035, VW * 0.93, VH * 0.93);
+  ctx.strokeStyle = "rgba(59,142,240,0.9)"; ctx.strokeRect(VW * 0.05, VH * 0.05, VW * 0.9, VH * 0.9);
+  ctx.setLineDash([]); ctx.strokeStyle = "rgba(255,255,255,0.35)";
+  ctx.beginPath(); ctx.moveTo(VW / 2 - 10, VH / 2); ctx.lineTo(VW / 2 + 10, VH / 2); ctx.moveTo(VW / 2, VH / 2 - 10); ctx.lineTo(VW / 2, VH / 2 + 10); ctx.stroke();
+  ctx.restore();
+}
 
-function Transport({ clk, total, playing, onToggle, onSeek, onStep, onEdit, loop, setLoop, onMarker, onHelp, edits }) {
+// a level in dB, dragged freely and saved once when let go (one undo step, not one per pixel)
+function Level({ value = 0, onCommit, testid, compact, label }) {
+  const [v, setV] = useState(value);
+  useEffect(() => { setV(value); }, [value]);
+  const commit = () => { if (Number(v) !== Number(value)) onCommit(Number(v)); };
+  const shown = v <= -40 ? "−∞" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)} dB`;
+  return (
+    <span className="flex items-center gap-1.5" title={label ? `${label}: ${shown}. Double-click to reset to 0 dB` : `${shown}. Double-click to reset`}>
+      <input type="range" min="-40" max="12" step="1" value={v} aria-label={label || "Level"} data-testid={testid}
+        onChange={(e) => setV(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} onDoubleClick={() => { setV(0); onCommit(0); }}
+        onPointerDown={(e) => e.stopPropagation()} style={{ width: compact ? 64 : 120, accentColor: BLUE }} />
+      <span style={{ color: COLORS.textMuted, fontVariantNumeric: "tabular-nums" }} className="text-[10.5px] w-[44px]">{shown}</span>
+    </span>
+  );
+}
+
+function Transport({ clk, total, playing, onToggle, onSeek, onStep, onEdit, loop, setLoop, onMarker, onHelp, edits, full, onFull, safe, onSafe }) {
   const t = useClockValue(clk);
   return (
     <div style={{ borderColor: COLORS.border }} className="border-t flex items-center gap-1 px-3 py-2 flex-wrap">
@@ -296,6 +391,8 @@ function Transport({ clk, total, playing, onToggle, onSeek, onStep, onEdit, loop
       {onMarker && <IconBtn label="Add a marker at the playhead (M)" onClick={onMarker} testid="tl-add-marker">{I.marker}</IconBtn>}
       {edits && <IconBtn label="Undo (Ctrl/⌘ Z)" onClick={edits.undo} disabled={!edits.canUndo} testid="tl-undo">{I.undo}</IconBtn>}
       {edits && <IconBtn label="Redo (Shift Ctrl/⌘ Z)" onClick={edits.redo} disabled={!edits.canRedo} testid="tl-redo">{I.redo}</IconBtn>}
+      <IconBtn label="Safe-area guides" on={safe} onClick={onSafe} testid="tl-safe">{I.safe}</IconBtn>
+      <IconBtn label={full ? "Leave full screen (F)" : "Full screen (F)"} on={full} onClick={onFull} testid="tl-full">{full ? I.shrink : I.full}</IconBtn>
       <span style={{ color: COLORS.textMuted, fontVariantNumeric: "tabular-nums" }} className="font-mono text-xs w-[92px] text-right">{timecode(total)}</span>
       <button type="button" onClick={onHelp} style={{ color: COLORS.textMuted, borderColor: COLORS.border }} className="ml-1 rounded-md border w-7 h-7 text-xs font-bold" title="Keyboard shortcuts (?)">?</button>
     </div>
@@ -305,7 +402,9 @@ function Transport({ clk, total, playing, onToggle, onSeek, onStep, onEdit, loop
 function ShortcutCard({ onClose }) {
   const rows = [["Space", "Play / pause"], ["J · K · L", "Play backward · stop · forward (press again for faster)"], ["← →", "One frame (Shift: five)"], ["↑ ↓", "Previous / next edit point"],
     ["Home · End", "Start · end"], ["M", "Marker at the playhead"], ["= −  \\", "Zoom in · out · fit"], ["Ctrl/⌘ + wheel", "Zoom around the pointer"], ["Ctrl/⌘ Z · Shift Ctrl/⌘ Z", "Undo · redo"],
-    ["Double-click a block", "Playhead to its start"], ["Drag a block's edge", "Trim it (shots, animations, clips, strips)"], ["Drag an animation", "Move it"]];
+    ["Double-click a block", "Playhead to its start"], ["Drag a block's edge", "Trim it (shots, animations, clips, strips)"], ["Drag an animation or a sound", "Move it"],
+    ["C", "Cut at the playhead (the selected shot or clip, else the one under the playhead)"], ["Delete / Backspace", "Take out the selected block; the edit closes up"],
+    ["F · double-click the viewer", "Full screen"]];
   return (
     <div style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-2xl border p-4 flex flex-col gap-2" data-testid="tl-shortcuts">
       <div className="flex items-center"><span style={{ color: COLORS.textPrimary }} className="text-sm font-bold flex-1">Keyboard shortcuts</span><button type="button" onClick={onClose} style={{ color: COLORS.textMuted }} className="text-xs font-semibold">Close</button></div>
@@ -316,8 +415,61 @@ function ShortcutCard({ onClose }) {
   );
 }
 
+// the sound-effect menu: add one at the playhead (hear it first), or a whoosh on every animation
+function SfxMenu({ onAdd, onHear, onAuto, hasGfx }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="relative">
+      <button type="button" onClick={() => setOpen(!open)} data-testid="tl-sfx-menu" style={{ color: COLORS.textMuted, borderColor: COLORS.border }} className="rounded-lg border px-2.5 py-1 text-xs font-semibold">+ Sound effect</button>
+      {open && (
+        <span style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="absolute right-0 top-full mt-1 z-40 rounded-xl border p-1.5 flex flex-col min-w-[230px] shadow-xl">
+          {SFX_KINDS.map((k) => (
+            <span key={k.kind} className="flex items-center gap-1">
+              <button type="button" onClick={() => { onAdd(k.kind); setOpen(false); }} data-testid={`tl-sfx-add-${k.kind}`} style={{ color: COLORS.textPrimary }} className="flex-1 text-left rounded-lg px-2.5 py-1.5 text-[13px] hover:bg-white/5">{k.label} at the playhead</button>
+              <button type="button" onClick={() => onHear(k.kind)} title="Hear it" style={{ color: COLORS.textMuted }} className="rounded-lg px-2 py-1.5 text-xs hover:bg-white/5">▶</button>
+            </span>
+          ))}
+          {hasGfx && <button type="button" onClick={() => { onAuto(); setOpen(false); }} data-testid="tl-sfx-auto" style={{ color: BLUE, borderColor: COLORS.border }} className="text-left rounded-lg px-2.5 py-1.5 text-[13px] hover:bg-white/5 border-t mt-1">A whoosh as each animation comes in</button>}
+          <span style={{ color: COLORS.textFaint }} className="px-2.5 py-1 text-[11px]">Or drop your own sound file onto A4.</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+// what the selected block can do: its level, the transition into it, cut, take out; the music's fades
+function Inspector({ plan, items, files, selectedId, edits, mix, onRazor, onRemove }) {
+  if (!selectedId) return null;
+  const it = items.find((x) => x.id === selectedId), sh = plan.shots.find((x) => x.id === selectedId);
+  const g = plan.graphics.find((x) => x.id === selectedId), fx = (plan.sfx || []).find((x) => x.id === selectedId);
+  const isMusic = selectedId === "music" && files.music;
+  if (!it && !sh && !g && !fx && !isMusic) return null;
+  const name = it ? (it.type === "vo" ? `VO ${it.number}` : it.type === "open" ? "Cold open" : `Clip ${it.number}`) + (it.pieces > 1 ? `, part ${it.piece}` : "")
+    : sh ? `Shot: ${sh.show || ""}` : g ? `Animation: ${gfxName(g)}` : fx ? `Sound effect: ${fx.kind === "file" ? fx.name || "file" : fx.kind}` : "Music";
+  const own = fxInto(plan, selectedId);
+  const canDissolve = (sh || (it && it.type !== "vo"));
+  const btn = (on) => ({ style: on ? { backgroundColor: "rgba(59,142,240,0.16)", color: BLUE, borderColor: BLUE } : { color: COLORS.textMuted, borderColor: COLORS.border }, className: "rounded-lg border px-2.5 py-1 text-xs font-semibold" });
+  return (
+    <div style={{ backgroundColor: "#111318", borderColor: COLORS.border }} className="rounded-xl border px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="tl-inspector">
+      <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-bold truncate max-w-[320px]">{name}</span>
+      {(it || fx) && <span className="flex items-center gap-2"><span style={{ color: COLORS.textMuted }} className="text-xs">Level</span>
+        <Level value={(mix.vol || {})[selectedId] != null ? mix.vol[selectedId] : (fx && fx.db) || 0} label="Level" testid="tl-clip-level" onCommit={(v) => edits.setVol(selectedId, v)} /></span>}
+      {canDissolve && <span className="flex items-center gap-1.5"><span style={{ color: COLORS.textMuted }} className="text-xs">Into it</span>
+        <button type="button" {...btn(!own)} onClick={() => edits.setFx(selectedId, "cut")}>Cut</button>
+        <button type="button" {...btn(!!own)} onClick={() => edits.setFx(selectedId, "dissolve")} data-testid="tl-fx-dissolve">Dissolve</button></span>}
+      {isMusic && <span className="flex items-center gap-2"><span style={{ color: COLORS.textMuted }} className="text-xs">Fade in</span>
+        <select value={mix.fadeIn} onChange={(e) => edits.setMix({ fadeIn: Number(e.target.value) })} data-testid="tl-fade-in" style={{ backgroundColor: COLORS.bg, color: COLORS.textPrimary, borderColor: COLORS.border }} className="rounded-md border px-1.5 py-0.5 text-xs">{[0, 0.5, 1, 2, 3, 5, 8].map((v) => <option key={v} value={v}>{v ? `${v}s` : "none"}</option>)}</select>
+        <span style={{ color: COLORS.textMuted }} className="text-xs">Fade out</span>
+        <select value={mix.fadeOut} onChange={(e) => edits.setMix({ fadeOut: Number(e.target.value) })} data-testid="tl-fade-out" style={{ backgroundColor: COLORS.bg, color: COLORS.textPrimary, borderColor: COLORS.border }} className="rounded-md border px-1.5 py-0.5 text-xs">{[0, 1, 2, 3, 5, 8, 12].map((v) => <option key={v} value={v}>{v ? `${v}s` : "none"}</option>)}</select></span>}
+      <span className="flex-1" />
+      {(sh || (it && it.type !== "vo")) && <button type="button" onClick={onRazor} {...btn(false)} title="Cut at the playhead (C)" data-testid="tl-razor"><span className="inline-flex items-center gap-1.5">{I.razor} Cut at playhead</span></button>}
+      {!isMusic && <button type="button" onClick={onRemove} {...btn(false)} title="Take it out (Delete)" data-testid="tl-delete"><span className="inline-flex items-center gap-1.5">{I.trash} Take out</span></button>}
+    </div>
+  );
+}
+
 // ---- the tracks ----
-function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect, zoom, setZoom, hidden, toggleHidden, muted, toggleMuted, markers, onMarkers, sound, edits, points, onDropFile }) {
+function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect, zoom, setZoom, hidden, toggleHidden, muted, toggleMuted, markers, onMarkers, sound, edits, points, onDropFile, onRazor, onRemove }) {
   const items = plan.items;
   const boxRef = useRef(null);
   const [width, setWidth] = useState(1000);
@@ -384,8 +536,8 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
   useEffect(() => {
     let alive = true;
     plan.shots.forEach((sh) => {
-      const f = files[sh.id]; if (!f || f.unreadable || thumbs[`${sh.id}:${f.at || f.name}:${f.inAt || 0}`]) return;
-      under && under.still && under.still(sh.id, 160, 90).then((u) => { if (alive && u) setThumbs((m) => ({ ...m, [`${sh.id}:${f.at || f.name}:${f.inAt || 0}`]: u })); }).catch(() => {});
+      const sl = slotOf(sh, files).slot, f = files[sl]; if (!f || f.unreadable || thumbs[`${sl}:${f.at || f.name}:${f.inAt || 0}`]) return;
+      under && under.still && under.still(sl, 160, 90).then((u) => { if (alive && u) setThumbs((m) => ({ ...m, [`${sl}:${f.at || f.name}:${f.inAt || 0}`]: u })); }).catch(() => {});
     });
     return () => { alive = false; };
   }, [files, under]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -434,7 +586,7 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
   };
   const [ghost, setGhost] = useState(null); // { [id]: { at, seconds } } while dragging
 
-  const block = ({ key, at, seconds, id, title, short, sub, style, testid, thumb, wave, trim }) => {
+  const block = ({ key, at, seconds, id, title, short, sub, style, testid, thumb, wave, trim, dissolve }) => {
     const g = ghost && ghost[id] ? ghost[id] : null;
     const A = g ? g.at : at, S = g ? g.seconds : seconds;
     const w = Math.max(3, x(S) - 2);
@@ -459,6 +611,7 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
           </React.Fragment>}
           {mode === "short" && <span className="text-[11px] font-bold truncate">{short}</span>}
         </button>
+        {dissolve && <span aria-hidden="true" title="Dissolves in" style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: Math.min(w, Math.max(8, x(0.5))), background: "linear-gradient(90deg, rgba(255,255,255,0.55), rgba(255,255,255,0))", pointerEvents: "none" }} data-testid={`${testid}-dissolve`} />}
         {trim && trim.left && <span onPointerDown={(e) => drag(e, trim.left)} title="Drag to trim" className="absolute left-0 top-0 bottom-0 w-[7px] cursor-ew-resize opacity-0 group-hover:opacity-100" style={{ background: "linear-gradient(90deg, rgba(255,255,255,0.7), transparent)" }} data-testid={`${testid}-trim-l`} />}
         {trim && trim.right && <span onPointerDown={(e) => drag(e, trim.right)} title="Drag to trim" className="absolute right-0 top-0 bottom-0 w-[7px] cursor-ew-resize opacity-0 group-hover:opacity-100" style={{ background: "linear-gradient(270deg, rgba(255,255,255,0.7), transparent)" }} data-testid={`${testid}-trim-r`} />}
       </div>
@@ -469,6 +622,7 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
   const trimFor = (kind, obj) => (edits && edits.handles ? edits.handles(kind, obj, setGhost) : null);
   const strips = plan.strips || [], morph = plan.morph || [];
   const music = files.music;
+  const mix = plan.mix || { A1: 0, A2: 0, A3: 0, A4: 0, fadeIn: 1, fadeOut: 2, vol: {} };
   const tracks = [
     ...(strips.length ? [{ code: "V5", name: "Headline strip", v: true, h: 40, blocks: strips.map((g, i) => block({ key: g.id, id: g.id, at: g.at, seconds: g.seconds,
       title: (g.fields && g.fields.headline) || g.title, short: `Strip ${i + 1}`, sub: `${i === 0 ? "Builds in" : "Headline changes"}${g.stripClock && g.stripClock.last ? " · wipes out" : ""} · ${len(g.seconds)}`,
@@ -477,12 +631,12 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
       title: m.label || m.big || "Beat", short: m.big || "Beat", sub: `${m.layout || ""} · ${m.shape || ""}`, style: { backgroundColor: "#F5F3EE", color: "#0B0B0C" }, testid: `tl-morph-${m.id}` })) }] : []),
     ...(plan.graphics.length ? [{ code: "V3", name: "Animations", v: true, h: 44, blocks: plan.graphics.map((g) => block({ key: g.id, id: g.id, at: g.at, seconds: g.seconds,
       title: gfxName(g), short: g.pkg ? "Graphic" : "Custom", sub: len(g.seconds), style: { backgroundColor: GFX.solid, color: GFX.ink }, testid: `tl-gfx-${g.id}`, trim: trimFor("gfx", g) })) }] : []),
-    { code: "V2", name: "Footage & photos", v: true, h: 48, blocks: plan.shots.map((sh) => { const f = files[sh.id]; return block({ key: sh.id, id: sh.id, at: sh.at, seconds: sh.seconds,
-      title: sh.show, short: sh.from ? "Source" : "Photo", thumb: f ? thumbs[`${sh.id}:${f.at || f.name}:${f.inAt || 0}`] : null,
+    { code: "V2", name: "Footage & photos", v: true, h: 48, blocks: plan.shots.map((sh) => { const sl = slotOf(sh, files).slot, f = files[sl]; return block({ key: sh.id, id: sh.id, at: sh.at, seconds: sh.seconds, dissolve: fxInto(plan, sh.id),
+      title: `${sh.show}${sh.piece > 1 ? ` (part ${sh.piece})` : ""}`, short: sh.from ? "Source" : "Photo", thumb: f ? thumbs[`${sl}:${f.at || f.name}:${f.inAt || 0}`] : null,
       sub: f ? `${f.kind === "video" ? "Clip" : "Photo"}${f.source ? ` · ${f.source}` : " · needs its source"}` : sh.from ? "From the source" : "Empty: add a photo or clip",
       style: f ? { backgroundColor: TONE.vis.solid, color: TONE.vis.ink } : { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px dashed ${TONE.vis.border}` }, testid: `tl-vis-${sh.id}`, trim: trimFor("shot", sh) }); }) },
-    { code: "V1", name: files.source ? "Source video" : "Source video · drop it here", v: true, h: 48, blocks: items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
-      title: `${it.speaker || (it.type === "open" ? "Cold open" : `Clip ${it.number}`)}`, short: it.type === "open" ? "Open" : `Clip ${it.number}`,
+    { code: "V1", name: files.source ? "Source video" : "Source video · drop it here", v: true, h: 48, blocks: items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds, dissolve: fxInto(plan, it.id),
+      title: `${it.speaker || (it.type === "open" ? "Cold open" : `Clip ${it.number}`)}${it.pieces > 1 ? ` (part ${it.piece} of ${it.pieces})` : ""}`, short: it.type === "open" ? "Open" : `Clip ${it.number}`,
       sub: `${it.type === "open" ? "Cold open" : `Clip ${it.number}`} · ${len(it.seconds)}${it.sourceIn != null ? ` · from ${srcClock(it.sourceIn)}` : ""}${it.found === false ? " · not found" : ""}`,
       style: { backgroundColor: TONE[it.type].solid, color: TONE[it.type].ink }, testid: `tl-v1-${it.id}`, trim: trimFor("clip", it) })) },
     { code: "A1", name: "Voice-over", h: 48, blocks: items.filter((it) => it.type === "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
@@ -491,8 +645,10 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
       style: it.estimated ? { backgroundColor: "rgba(45,212,196,0.08)", color: TONE.vo.text, border: `1px dashed ${TONE.vo.solid}` } : { backgroundColor: TONE.vo.solid, color: TONE.vo.ink }, testid: `tl-a1-${it.id}` })) },
     { code: "A2", name: "Source audio", h: 36, blocks: items.filter((it) => it.type !== "vo").map((it) => block({ key: `${it.id}-a`, id: it.id, at: it.at, seconds: it.seconds,
       title: it.speaker || "Source audio", short: "Audio", sub: len(it.seconds), style: { backgroundColor: "rgba(167,139,250,0.22)", color: TONE.clip.text }, testid: `tl-a2-${it.id}` })) },
-    { code: "A3", name: files.music ? "Music" : "Music · drop it here", h: 32, blocks: music ? [block({ key: "music", id: "music", at: 0, seconds: total, title: `${music.name || "Music"} · level ${music.level == null ? 50 : music.level}`, short: "Music",
-      sub: "ducks under speech", style: { backgroundColor: "rgba(242,178,92,0.2)", color: "#F2B25C" }, testid: "tl-a3-music" })] : [] },
+    { code: "A3", name: files.music ? "Music" : "Music · drop it here", h: 40, blocks: music ? [block({ key: "music", id: "music", at: 0, seconds: total, title: `${music.name || "Music"} · level ${music.level == null ? 50 : music.level}`, short: "Music",
+      sub: `ducks under speech · fades ${mix.fadeIn}s in, ${mix.fadeOut}s out`, style: { backgroundColor: "rgba(242,178,92,0.2)", color: "#F2B25C" }, testid: "tl-a3-music" })] : [] },
+    { code: "A4", name: "Sound effects", h: 40, blocks: (plan.sfx || []).map((x) => block({ key: x.id, id: x.id, at: x.at, seconds: x.seconds, title: x.kind === "file" ? x.name || "Sound" : (SFX_KINDS.find((k) => k.kind === x.kind) || {}).label || x.kind, short: "SFX",
+      sub: len(x.seconds), style: { backgroundColor: "#E879F9", color: "#2A0B2E" }, testid: `tl-a4-${x.id}`, trim: trimFor("sfx", x) })) },
   ];
 
   // dropping a file from the computer onto a track: the source video on V1/A2, music on A3, a photo or clip on the V2 shot under it
@@ -500,6 +656,7 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
   const dropSlot = (code, clientX) => {
     if (code === "V1" || code === "A2") return items.some((it) => it.type !== "vo") ? "source" : null;
     if (code === "A3") return "music";
+    if (code === "A4") return "sfx";
     if (code === "V2") { const t = tAt(clientX); const sh = plan.shots.find((x) => t >= x.at && t < x.at + x.seconds); return sh ? sh.id : null; }
     return null;
   };
@@ -511,7 +668,11 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3">
-        <span style={{ color: COLORS.textMuted }} className="text-xs flex-1 min-w-[260px]">Drag the ruler to scrub. Click a block for its details, double-click to put the playhead on it. Drag edges to trim. Drop files from your computer onto V1, V2 or A3. <b>?</b> for the keys.</span>
+        <span style={{ color: COLORS.textMuted }} className="text-xs flex-1 min-w-[260px]">Drag the ruler to scrub. Click a block to select it, double-click to put the playhead on it. Drag edges to trim. <b>C</b> cuts at the playhead, <b>Delete</b> takes out the selected block. Drop files onto V1, V2, A3 or A4. <b>?</b> for the keys.</span>
+        {edits && edits.setFxAll && <button type="button" onClick={() => edits.setFxAll(plan.fx && plan.fx.all ? null : "dissolve")} aria-pressed={!!(plan.fx && plan.fx.all)} data-testid="tl-dissolve-all"
+          style={plan.fx && plan.fx.all ? { backgroundColor: "rgba(59,142,240,0.16)", color: BLUE, borderColor: BLUE } : { color: COLORS.textMuted, borderColor: COLORS.border }} className="rounded-lg border px-2.5 py-1 text-xs font-semibold"
+          title="A half-second dissolve into every shot and clip, instead of a hard cut">{plan.fx && plan.fx.all ? "Dissolves on every cut" : "Dissolve every cut"}</button>}
+        {edits && edits.addSfx && <SfxMenu onAdd={(k) => edits.addSfx(k, clk.get())} onHear={(k) => sound.start(0, { only: k })} onAuto={() => edits.addSfx("auto")} hasGfx={plan.graphics.length > 0} />}
         {edits && edits.count > 0 && <button type="button" onClick={edits.reset} style={{ color: COLORS.textMuted, borderColor: COLORS.border }} className="rounded-lg border px-2.5 py-1 text-xs font-semibold" title="Put every trim and move back to how Clip Studio made it">Reset {edits.count} edit{edits.count === 1 ? "" : "s"}</button>}
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => setZoom(zoom / 1.5)} style={{ color: COLORS.textMuted }} className="w-7 h-7 rounded-md text-base font-bold hover:bg-white/5" aria-label="Zoom out">−</button>
@@ -520,6 +681,7 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
           <button type="button" onClick={() => setZoom(1)} aria-pressed={zoom === 1} data-testid="tl-zoom-fit" style={zoom === 1 ? { backgroundColor: "#262B35", color: COLORS.textPrimary } : { color: COLORS.textMuted }} className="px-2.5 py-1 rounded-md text-xs font-bold">Fit</button>
         </div>
       </div>
+      {edits && edits.drop && <Inspector plan={plan} items={items} files={files} selectedId={selectedId} edits={edits} mix={mix} onRazor={onRazor} onRemove={onRemove} />}
       <div ref={boxRef} tabIndex={0} style={{ borderColor: COLORS.border, backgroundColor: rowBg }} className="relative rounded-2xl border overflow-x-auto outline-none focus-visible:ring-2 select-none" data-testid="tl-scroller">
         <div style={{ width: HEAD + lane }} className="relative flex flex-col">
           {/* the ruler */}
@@ -544,17 +706,20 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
                     {tr.v ? (off ? I.eyeOff : I.eye) : off ? I.muted : I.speaker}
                   </button>
                   <span className="flex flex-col min-w-0">
-                    <span style={{ color: off ? COLORS.textFaint : COLORS.textPrimary }} className="text-[12px] font-bold leading-none">{tr.code}</span>
-                    <span style={{ color: COLORS.textMuted }} className="text-[10.5px] leading-tight truncate">{tr.name}</span>
+                    <span style={{ color: off ? COLORS.textFaint : COLORS.textPrimary }} className="text-[12px] font-bold leading-none">{tr.code}<span style={{ color: COLORS.textMuted }} className="font-normal text-[10.5px] ml-1.5">{tr.v || !edits || !edits.setMix ? "" : tr.name.split(" · ")[0]}</span></span>
+                    {tr.v || !edits || !edits.setMix ? <span style={{ color: COLORS.textMuted }} className="text-[10.5px] leading-tight truncate">{tr.name}</span>
+                      : <Level compact value={mix[tr.code] || 0} label={`${tr.code} level`} testid={`tl-level-${tr.code}`} onCommit={(v) => edits.setMix({ [tr.code]: v })} />}
                   </span>
                 </div>
                 <div className="relative py-1.5" style={{ width: lane, opacity: off ? 0.4 : 1, outline: dropOn === tr.code ? `2px dashed ${BLUE}` : "none", outlineOffset: -3 }}
                   onPointerDown={(e) => { if (e.target === e.currentTarget || e.target.dataset.lane) scrub(e); }}
                   onDragOver={(e) => { if (!onDropFile || !dropSlot(tr.code, e.clientX)) return; e.preventDefault(); if (dropOn !== tr.code) setDropOn(tr.code); }}
                   onDragLeave={() => setDropOn(null)}
-                  onDrop={(e) => { setDropOn(null); const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; const slot = dropSlot(tr.code, e.clientX); if (!f || !slot || !onDropFile) return; e.preventDefault(); onDropFile(slot, f); }}>
+                  onDrop={(e) => { setDropOn(null); const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; const slot = dropSlot(tr.code, e.clientX); if (!f || !slot || !onDropFile) return; e.preventDefault(); onDropFile(slot, f, { t: tAt(e.clientX) }); }}>
                   <div className="absolute inset-0" data-lane="1">{grid}</div>
-                  <div className="relative" style={{ height: tr.h }} data-lane="1">{tr.blocks}</div>
+                  <div className="relative" style={{ height: tr.h }} data-lane="1">{tr.blocks}
+                    {!tr.blocks.length && (tr.code === "A3" || tr.code === "A4") && <span data-lane="1" style={{ color: COLORS.textFaint }} className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px]">{tr.code === "A3" ? "Drop a music file here" : "+ Sound effect above, or drop a sound file here"}</span>}
+                  </div>
                 </div>
               </div>
             );
