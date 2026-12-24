@@ -56,7 +56,58 @@ export function useAssets(packageId, verticalFor, setVertical, sharedId) {
 }
 
 // One file slot: the file, its source (printed on screen as the credit), and for shots the vertical choice.
-export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look = null, verticalFor, setVertical, askSource = true }) {
+// A video on V2: which part of it plays. The editor scrubs it and sets an in point (and an out point if they
+// want); the shot uses its length from the in point, and anything past that isn't used. Nothing is cut from the file.
+function Trimmer({ f, need, onSet }) {
+  const vRef = useRef(null);
+  const [url, setUrl] = useState("");
+  const [t, setT] = useState(f.inAt || 0);
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => { const u = URL.createObjectURL(f.blob); setUrl(u); return () => URL.revokeObjectURL(u); }, [f.blob]);
+  const dur = f.duration || (vRef.current && vRef.current.duration) || 0;
+  const inAt = f.inAt || 0, outAt = f.outAt != null ? f.outAt : null;
+  const end = outAt != null ? outAt : dur;
+  const range = Math.max(0, end - inAt);
+  const used = Math.min(range, need || range);
+  const go = (v) => { const x = Math.max(0, Math.min(dur || 0, v)); setT(x); if (vRef.current) vRef.current.currentTime = x; };
+  useEffect(() => { go(inAt); }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pct = (v) => `${dur ? (v / dur) * 100 : 0}%`;
+  const fmt = (v) => `${Math.floor(v / 60)}:${(v % 60).toFixed(1).padStart(4, "0")}`;
+  const setIn = () => onSet({ inAt: Math.round(t * 10) / 10, ...(outAt != null && outAt <= t ? { outAt: null } : {}) });
+  const setOut = () => { if (t > inAt + 0.2) onSet({ outAt: Math.round(t * 10) / 10 }); };
+  const onKey = (e) => { if (e.key === "i" || e.key === "I") { e.preventDefault(); e.stopPropagation(); setIn(); } if (e.key === "o" || e.key === "O") { e.preventDefault(); e.stopPropagation(); setOut(); } };
+  return (
+    <div className="flex flex-col gap-2" onKeyDown={onKey} data-testid="trimmer">
+      <div className="flex gap-3 flex-wrap items-start">
+        <video ref={vRef} src={url} muted playsInline onTimeUpdate={(e) => setT(e.currentTarget.currentTime)} onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)}
+          style={{ width: 320, maxWidth: "100%", aspectRatio: "16 / 9", background: "#000", borderRadius: 8 }} />
+        <div className="flex flex-col gap-1.5 min-w-[220px] flex-1 text-xs" style={{ color: COLORS.textMuted }}>
+          <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Which part of this video plays</span>
+          <span>This shot is <b style={{ color: COLORS.textPrimary }}>{(need || 0).toFixed(1)}s</b> on the timeline. It plays from your in point{outAt != null ? " to your out point" : ""}.</span>
+          {range > (need || 0) + 0.05 && <span>Your part is {range.toFixed(1)}s, so the last {(range - need).toFixed(1)}s aren't used.</span>}
+          {range + 0.05 < (need || 0) && <span style={{ color: OR }}>Your part is only {range.toFixed(1)}s: the last frame holds for {(need - range).toFixed(1)}s. Set the in point earlier, or the out point later.</span>}
+          <span>Keys: <b>I</b> in, <b>O</b> out (click the video first).</span>
+        </div>
+      </div>
+      <div className="relative h-7 rounded-md" style={{ background: "rgba(255,255,255,0.06)" }}>
+        <div className="absolute top-0 bottom-0 rounded-md" style={{ left: pct(inAt), width: pct(range), background: "rgba(96,165,250,0.18)" }} title="your part" />
+        <div className="absolute top-0 bottom-0 rounded-md" style={{ left: pct(inAt), width: pct(used), background: "rgba(96,165,250,0.55)" }} title="what plays" />
+        <div className="absolute top-0 bottom-0" style={{ left: pct(t), width: 2, marginLeft: -1, background: "#3B8EF0" }} />
+        <input type="range" min="0" max={dur || 0} step="0.04" value={t} onChange={(e) => go(Number(e.target.value))} aria-label="Scrub the video" className="absolute inset-0 w-full opacity-0 cursor-pointer" />
+      </div>
+      <div className="flex items-center gap-2 flex-wrap text-xs">
+        <button type="button" onClick={() => { const v = vRef.current; if (!v) return; if (v.paused) v.play().catch(() => {}); else v.pause(); }} style={{ borderColor: COLORS.border, color: COLORS.textPrimary }} className="rounded-lg border px-2.5 py-1 font-semibold">{playing ? "Pause" : "Play"}</button>
+        <span style={{ color: COLORS.textPrimary }} className="font-mono tabular-nums">{fmt(t)}</span>
+        <button type="button" onClick={setIn} style={{ backgroundColor: "#60A5FA", color: "#06182E" }} className="rounded-lg px-2.5 py-1 font-bold" data-testid="trim-in">Set in · {fmt(inAt)}</button>
+        <button type="button" onClick={setOut} style={{ borderColor: "#60A5FA", color: "#93C5FD" }} className="rounded-lg border px-2.5 py-1 font-bold" data-testid="trim-out">Set out{outAt != null ? ` · ${fmt(outAt)}` : ""}</button>
+        {outAt != null && <button type="button" onClick={() => onSet({ outAt: null })} style={{ color: COLORS.textMuted }} className="underline">no out point</button>}
+        <button type="button" onClick={() => go(inAt)} style={{ color: COLORS.textMuted }} className="underline">go to in</button>
+      </div>
+    </div>
+  );
+}
+
+export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look = null, verticalFor, setVertical, askSource = true, need = null }) {
   const { files, add, update, drop } = assets;
   const f = files[slot];
   const inputRef = useRef(null);
@@ -90,6 +141,7 @@ export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look =
         </label>
       )}
       {f && askSource && !src.trim() && <p style={{ color: OR }} className="text-[11px]">Add where this came from: it prints on screen as the credit.</p>}
+      {f && shot && f.kind === "video" && f.blob && !f.unreadable && <Trimmer f={f} need={need} onSet={(patch) => update(slot, patch)} />}
       {!f && <LookNote look={look} />}
       {!f && finds && finds.length > 0 && <div className="flex gap-1.5 flex-wrap">{finds.slice(0, 3).map((x) => <a key={x.q} href={searchUrl(x)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: "rgba(255,255,255,0.06)", color: COLORS.textMuted }} className="rounded-md px-2 py-0.5 text-[11px]"><span className="font-bold">{WHERE_LABEL[x.where] || "Search"}:</span> {x.q}</a>)}</div>}
     </div>

@@ -669,7 +669,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
             <Chip kind="vis">Footage & photos</Chip>
             <span style={{ color: COLORS.textMuted }} className="text-[13px]">Over {nameOf(sel)} · {clock(selShot.at)} to {clock(selShot.at + selShot.seconds)}</span>
           </div>
-          <FileSlot assets={assets} slot={selShot.id} shot label={assets.files[selShot.id] ? "This shot's file" : "Add this shot's photo or clip"} sub={`${clock(selShot.at)}–${clock(selShot.at + selShot.seconds)}`} accept={["photo", "video"]} finds={selShot.searches} verticalFor={verticalFor} setVertical={setVertical} />
+          <FileSlot assets={assets} slot={selShot.id} need={selShot.seconds} shot label={assets.files[selShot.id] ? "This shot's file" : "Add this shot's photo or clip"} sub={`${clock(selShot.at)}–${clock(selShot.at + selShot.seconds)}`} accept={["photo", "video"]} finds={selShot.searches} verticalFor={verticalFor} setVertical={setVertical} />
           {shotCard(selShot)}
         </div>
       )}

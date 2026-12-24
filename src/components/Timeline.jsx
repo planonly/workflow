@@ -384,8 +384,8 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
   useEffect(() => {
     let alive = true;
     plan.shots.forEach((sh) => {
-      const f = files[sh.id]; if (!f || f.unreadable || thumbs[`${sh.id}:${f.at || f.name}`]) return;
-      under && under.still && under.still(sh.id, 160, 90).then((u) => { if (alive && u) setThumbs((m) => ({ ...m, [`${sh.id}:${f.at || f.name}`]: u })); }).catch(() => {});
+      const f = files[sh.id]; if (!f || f.unreadable || thumbs[`${sh.id}:${f.at || f.name}:${f.inAt || 0}`]) return;
+      under && under.still && under.still(sh.id, 160, 90).then((u) => { if (alive && u) setThumbs((m) => ({ ...m, [`${sh.id}:${f.at || f.name}:${f.inAt || 0}`]: u })); }).catch(() => {});
     });
     return () => { alive = false; };
   }, [files, under]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -478,7 +478,7 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
     ...(plan.graphics.length ? [{ code: "V3", name: "Animations", v: true, h: 44, blocks: plan.graphics.map((g) => block({ key: g.id, id: g.id, at: g.at, seconds: g.seconds,
       title: gfxName(g), short: g.pkg ? "Graphic" : "Custom", sub: len(g.seconds), style: { backgroundColor: GFX.solid, color: GFX.ink }, testid: `tl-gfx-${g.id}`, trim: trimFor("gfx", g) })) }] : []),
     { code: "V2", name: "Footage & photos", v: true, h: 48, blocks: plan.shots.map((sh) => { const f = files[sh.id]; return block({ key: sh.id, id: sh.id, at: sh.at, seconds: sh.seconds,
-      title: sh.show, short: sh.from ? "Source" : "Photo", thumb: f ? thumbs[`${sh.id}:${f.at || f.name}`] : null,
+      title: sh.show, short: sh.from ? "Source" : "Photo", thumb: f ? thumbs[`${sh.id}:${f.at || f.name}:${f.inAt || 0}`] : null,
       sub: f ? `${f.kind === "video" ? "Clip" : "Photo"}${f.source ? ` · ${f.source}` : " · needs its source"}` : sh.from ? "From the source" : "Empty: add a photo or clip",
       style: f ? { backgroundColor: TONE.vis.solid, color: TONE.vis.ink } : { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px dashed ${TONE.vis.border}` }, testid: `tl-vis-${sh.id}`, trim: trimFor("shot", sh) }); }) },
     { code: "V1", name: files.source ? "Source video" : "Source video · drop it here", v: true, h: 48, blocks: items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,

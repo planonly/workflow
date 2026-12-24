@@ -73,7 +73,10 @@ export function makeUnder({ plan, items, files }) {
       if (!a) return false;
       const m = await media(a.slot); if (!m) return false;
       if (m.kind === "photo") { cover(ctx, m.el, m.w, m.h, w, h, 1 + 0.06 * Math.min(1, a.offset / Math.max(1, a.span || 6))); return true; }
-      const t = Math.max(0, m.dur ? (a.slot === "source" ? Math.min(m.dur - 0.05, a.offset) : a.offset % Math.max(0.1, m.dur - 0.05)) : 0);
+      // a V2 video plays from the editor's in point; past its out point (or its end) the last frame holds
+      const rec = files[a.slot] || {};
+      const end = Math.min(m.dur || Infinity, rec.outAt != null ? rec.outAt : Infinity);
+      const t = Math.max(0, a.slot === "source" ? Math.min((m.dur || 1e9) - 0.05, a.offset) : Math.min((isFinite(end) ? end : 1e9) - 0.05, (rec.inAt || 0) + a.offset));
       if (opt.live) {
         const loud = a.slot === "source" && !!opt.sound;
         m.el.muted = !loud; if (loud) m.el.volume = Math.max(0, Math.min(1, opt.volume == null ? 1 : opt.volume));
@@ -93,7 +96,7 @@ export function makeUnder({ plan, items, files }) {
     async still(slot, w = 160, h = 90) {
       const m = await media(slot); if (!m) return null;
       const c = Object.assign(document.createElement("canvas"), { width: w, height: h });
-      if (m.kind === "video") await seek(m.el, Math.min(1, (m.dur || 2) / 3));
+      if (m.kind === "video") await seek(m.el, (files[slot] && files[slot].inAt) || Math.min(1, (m.dur || 2) / 3));
       cover(c.getContext("2d"), m.el, m.w, m.h, w, h, 1);
       return c.toDataURL("image/jpeg", 0.7);
     },
