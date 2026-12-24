@@ -18,7 +18,7 @@ function plate(ctx, T) {
   for (let y = 0; y < H; y += 96) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); ctx.stroke(); }
 }
 function credit(ctx, text) {
-  const t = `SOURCE: ${String(text).toUpperCase()}`.slice(0, 60);
+  const t = `FILE: ${String(text).toUpperCase()}`.slice(0, 60);
   ctx.save(); ctx.font = '700 26px "JetBrains Mono", monospace';
   const w = ctx.measureText(t).width;
   ctx.fillStyle = "rgba(11,11,12,0.78)"; ctx.fillRect(W - w - 104, 56, w + 48, 48);
