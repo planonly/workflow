@@ -1022,6 +1022,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   // analysis voice-over, timeline and animations. Each is saved as its own run
   // under this task (so the timeline's audio and files keep their own place),
   // linked to the package by parentPkgId and to its moment by momentKey.
+  // the desk this task's run belongs to, by name
+  const runDesk = selectedTask && selectedTask.outputType === "segment" ? "News Desk" : isVoTask ? "Explainer Desk" : "Hill Desk";
   const hillDesk = !isVoTask && !(taskContext && taskContext.contentFormat === "short") && !wantInterviewScript && !wantReactionScript;
   // a long session is split into its videos; a short clip (or Split switched off) is one video, with no call at all
   const hillSplit = async ({ signal, onStatus }) => {
@@ -2477,7 +2479,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
           <button onClick={() => { setOptionsOpen(false); generate(); }} disabled={!transcript.trim() || missingKey || !!hillProg} data-testid="ws-generate"
             style={{ ...wsBtn, background: COLORS.teal, color: "#04211D", borderColor: COLORS.teal, fontWeight: 700, padding: "0 20px", opacity: (!transcript.trim() || missingKey) ? 0.4 : 1 }}
             className="disabled:cursor-not-allowed">
-            {liveResult ? "Generate again" : isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : "Generate package"}
+            {liveResult ? "Generate again" : isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : hillDesk ? (wantMultipleVideos ? "Generate videos" : "Generate video") : "Generate package"}
           </button>
         )}
       </header>
@@ -2568,10 +2570,10 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
             <>
               {voBusy ? (
                 <>
-                  <p style={wsLabel} className="px-2 mb-2">Voice-over video</p>
+                  <p style={wsLabel} className="px-2 mb-2">{runDesk}</p>
                   <p style={{ color: WS.muted }} className="text-xs px-2 leading-relaxed">One video, written in stages: research, the story and script, a read-through as a viewer, then the animations and shots, then the titles and thumbnail.</p>
                 </>
-              ) : <p style={wsLabel} className="px-2 mb-2">Videos · listed as they are written</p>}
+              ) : <p style={wsLabel} className="px-2 mb-2">{hillDesk ? "Hill Desk · splitting the session" : "Videos · listed as they are written"}</p>}
               {!voBusy && liveLabels.length === 0 && <p style={{ color: WS.muted }} className="text-xs px-2">None yet. It decides how to split the transcript before it writes the first one.</p>}
               {liveLabels.map((label, i) => {
                 const now = i === liveLabels.length - 1;
@@ -2689,7 +2691,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   <div className="cs-sweep absolute inset-y-0 w-1/3 rounded-full" style={{ backgroundColor: COLORS.teal }} />
                 </div>
                 <span style={{ color: WS.muted }} className="text-[13px]" data-testid="ws-progress">
-                  {voBusy ? "Voice-over video · one script" : liveLabels.length > 1 ? `${liveLabels.length - 1} video${liveLabels.length - 1 === 1 ? "" : "s"} written so far` : liveLabels.length === 1 ? "Writing the first video" : "No video written yet"}
+                  {voBusy ? `${runDesk} · one video` : liveLabels.length > 1 ? `${liveLabels.length - 1} video${liveLabels.length - 1 === 1 ? "" : "s"} written so far` : liveLabels.length === 1 ? "Writing the first video" : "No video written yet"}
                 </span>
               </div>
               <div>
@@ -2886,7 +2888,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   <div className="flex flex-wrap gap-2 mt-auto">
                     <button onClick={() => { setOptionsOpen(false); generate(); }} disabled={!transcript.trim() || missingKey || !!hillProg} data-testid="ws-home-generate"
                       style={{ ...wsBtn, background: COLORS.teal, color: "#04211D", borderColor: COLORS.teal, fontWeight: 700, opacity: (!transcript.trim() || missingKey) ? 0.4 : 1 }}
-                      className="disabled:cursor-not-allowed">{isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : "Generate package"}</button>
+                      className="disabled:cursor-not-allowed">{isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : hillDesk ? (wantMultipleVideos ? "Generate videos" : "Generate video") : "Generate package"}</button>
                     <button onClick={() => setOptionsOpen(true)} style={wsBtn}>Change options</button>
                     {morphToggle}
                   </div>
@@ -3113,7 +3115,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
             <button onClick={generate} disabled={busy || !transcript.trim() || missingKey}
               style={{ color: COLORS.teal, opacity: (busy || !transcript.trim() || missingKey) ? 0.4 : 1 }}
               className="cs-glass cs-glass-hover cs-spring w-full rounded-xl py-3.5 text-sm font-bold disabled:cursor-not-allowed mt-2">
-              {busy ? "Working…" : isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : "Generate package"}
+              {busy ? "Working…" : isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : hillDesk ? (wantMultipleVideos ? "Generate videos" : "Generate video") : "Generate package"}
             </button>
           </div>
 
