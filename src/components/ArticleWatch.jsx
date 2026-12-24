@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { COLORS, displayNameFor } from "../lib/core";
 import firebase from "../lib/firebase";
 import CATALOG from "../../functions/providers.json";
-import { WatchHeader, TestPanel, SetupCard, Pills, Switch, testChip, field, sel, ago } from "./WatchKit";
+import { WatchHeader, TestPanel, RecentStrip, SetupCard, Pills, Switch, AssigneeChip, testChip, weekCount, field, sel, ago } from "./WatchKit";
 
 // Settings → Watch news sites: the news providers whose new articles become
 // Explainer Desk tasks on their own. The watcher itself is a Firebase function
@@ -19,7 +19,7 @@ const textBadge = (p) => (p.text === "feed" ? { t: "Full text in the feed", c: C
   : p.paywalled ? { t: "Paywalled: headline and summary", c: COLORS.orange } : { t: "Headline and link only", c: COLORS.orange });
 
 
-export default function ArticleWatch({ profiles, channels, Card, Field, StatusLine, initial }) {
+export default function ArticleWatch({ profiles, channels, tasks = [], Card, Field, StatusLine, initial }) {
   const [cfg, setCfg] = useState(initial || null);
   const [msg, setMsg] = useState("");
   const [addUrl, setAddUrl] = useState("");
@@ -70,6 +70,8 @@ export default function ArticleWatch({ profiles, channels, Card, Field, StatusLi
   const isOn = (p) => p.on !== false && (p.feeds || []).some((f) => f.on);
   const q = search.trim().toLowerCase();
   const view = list.filter((p) => (filter === "on" ? isOn(p) : filter === "problems" ? !!p.error : true) && (!q || p.name.toLowerCase().includes(q)));
+  const mine = tasks.filter((t) => t.assignedByUid === "article-watcher").sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0));
+  const tasksById = Object.fromEntries(mine.map((t) => [t.id, t]));
   const textNote = (p) => (p.text === "feed" ? { t: "Full text", c: COLORS.teal } : p.text === "page" ? { t: "Full text", c: COLORS.teal } : p.paywalled ? { t: "Paywalled", c: COLORS.orange } : { t: "Link only", c: COLORS.orange });
 
   return (
@@ -80,17 +82,19 @@ export default function ArticleWatch({ profiles, channels, Card, Field, StatusLi
         // switching on after a break starts fresh: articles posted while it was off don't all arrive at once
         onToggle={() => save(cfg.enabled ? { enabled: false } : { enabled: true, providers: list.map((p) => ({ ...p, feeds: (p.feeds || []).map((f) => ({ ...f, primedAt: null })) })) }, cfg.enabled ? "Switched off" : "Switched on: new articles from now")}
         running={running} lastRunAt={cfg.lastRunAt} lastRunError={cfg.lastRunError} everyMin={5}
-        stats={[{ n: onCount, label: `of ${list.length} sites on` }, { n: newest ? ago(newest).replace(" ago", "") : "–", label: "since the last task" }, ...(problems.length ? [{ n: problems.length, label: problems.length === 1 ? "problem" : "problems", tone: COLORS.danger }] : [])]}
         testLabel={`Test run · ${onCount} site${onCount === 1 ? "" : "s"}`} onTest={() => { setHiddenTest(""); testRun(null); }} testDisabled={!onCount} testDisabledWhy="Switch a site on first."
         testPending={testPending} msg={msg} />
 
       <TestPanel testid="art-test" pending={testPending} askedAt={cfg.testRequest && cfg.testRequest.at} everyMin={5} result={shownTest}
         sourceOf={(i) => i.provider} onClear={() => setHiddenTest(lastTest.id)}
-        describeMade={(i) => [i.hasText ? "With the article's text" : `Link only${i.why ? ` (${i.why})` : ""}`, i.problems].filter(Boolean).join(" · ")} />
+        describeMade={(i) => [i.hasText ? "With the article's text" : `Link only${i.why ? ` (${i.why})` : ""}`, i.problems].filter(Boolean).join(" · ")} tasksById={tasksById} profiles={profiles} />
+
+      <RecentStrip testid="art-recent" tasks={mine} profiles={profiles} sourceOf={(t) => (t.autoSource && t.autoSource.channelName) || (t.event && t.event.source) || "News"}
+        emptyText={cfg.enabled ? "Nothing yet. New articles from the sites below appear here as they become tasks." : "Nothing yet. Switch it on, or run a test, and the tasks it makes appear here."} />
 
       <section style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-2xl border p-5 sm:p-6 flex flex-col gap-3" data-testid="art-providers">
         <div className="flex items-center gap-3 flex-wrap">
-          <h3 style={{ color: COLORS.textPrimary }} className="text-base font-bold mr-auto">News sites</h3>
+          <h3 style={{ color: COLORS.textPrimary }} className="text-base font-bold mr-auto">News sites <span style={{ color: COLORS.textFaint }} className="font-semibold">· {onCount} of {list.length} on</span></h3>
           {list.length > 0 && <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a site" style={field} className="rounded-xl border px-3 min-h-[38px] text-[13px] outline-none w-[160px]" />}
           {list.length > 0 && <Pills value={filter} onChange={setFilter} options={[{ id: "on", label: "On", n: onCount }, { id: "all", label: "All", n: list.length }, ...(problems.length ? [{ id: "problems", label: "Problems", n: problems.length, tone: COLORS.danger }] : [])]} />}
         </div>
@@ -112,6 +116,9 @@ export default function ArticleWatch({ profiles, channels, Card, Field, StatusLi
                 const it = itemFor(p);
                 const chip = testChip(it, testedIds.includes(p.id));
                 const feedsOn = (p.feeds || []).filter((f) => f.on).length;
+                const lastT = mine.find((t) => t.autoSource && t.autoSource.providerId === p.id && !t.autoSource.test);
+                const lastAt = lastT ? lastT.createdAt : p.lastItemAt;
+                const lastTitle = lastT ? lastT.title : p.lastItemTitle;
                 const open = openId === p.id;
                 return (
                   <div key={p.id} style={{ borderColor: COLORS.border }} className="border-t py-2.5 flex flex-col gap-2 group" data-testid={`art-row-${p.id}`}>
@@ -126,15 +133,13 @@ export default function ArticleWatch({ profiles, channels, Card, Field, StatusLi
                           {chip && <span title={it ? (it.error || it.title || it.result) : ""} style={{ color: chip.c, borderColor: `${chip.c}55` }} className="rounded-full border px-2 py-px text-[11px] font-semibold whitespace-nowrap">{chip.t}</span>}
                         </div>
                         <span style={{ color: p.error ? COLORS.danger : COLORS.textMuted }} className="text-xs truncate">
-                          {p.error ? p.error : !on ? (p.note || "Off") : p.lastItemAt ? `${ago(p.lastItemAt)} · ${p.lastItemTitle || "last task"}` : cfg.enabled ? "No task yet · watching for the next article" : "No task yet"}
+                          {p.error ? p.error : !on ? (p.note || "Off") : lastAt ? `${ago(lastAt)} · ${lastTitle || "last task"}` : cfg.enabled ? "No task yet · watching for the next article" : "No task yet"}
                         </span>
                       </div>
                       <button type="button" onClick={() => setOpenId(open ? "" : p.id)} aria-expanded={open} style={{ color: COLORS.textMuted, borderColor: COLORS.border }}
                         className="rounded-lg border px-2.5 min-h-[32px] min-w-[104px] text-xs font-semibold whitespace-nowrap">{feedsOn} of {(p.feeds || []).length} feed{(p.feeds || []).length === 1 ? "" : "s"} {open ? "▴" : "▾"}</button>
-                      <select value={p.assignToUid || ""} onChange={(e) => setProv(p.id, { assignToUid: e.target.value })} style={{ ...field, color: p.assignToUid ? COLORS.textPrimary : COLORS.textMuted }} className={`${sel} w-[150px]`} aria-label={`Assign ${p.name}'s tasks to`}>
-                        <option value="">Unassigned</option>
-                        {editors.map((e) => <option key={e.uid} value={e.uid}>{e.name}</option>)}
-                      </select>
+                      <span title="Tasks this week" style={{ color: COLORS.textMuted }} className="text-xs tabular-nums w-[64px] text-right shrink-0"><b style={{ color: COLORS.textPrimary }}>{weekCount(mine, (t) => t.autoSource && t.autoSource.providerId === p.id)}</b> this wk</span>
+                      <AssigneeChip value={p.assignToUid} editors={editors} onChange={(v) => setProv(p.id, { assignToUid: v })} label={`Who gets ${p.name}'s tasks`} />
                       <button type="button" onClick={() => { setHiddenTest(""); testRun([p.id]); }} disabled={testPending} title="Make a task from this site's newest article now"
                         style={{ color: COLORS.violet, borderColor: "rgba(167,139,250,0.35)" }} className="rounded-lg border px-2.5 min-h-[32px] text-xs font-semibold disabled:opacity-40" data-testid={`art-test-${p.id}`}>Test</button>
                     </div>

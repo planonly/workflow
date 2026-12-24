@@ -153,7 +153,7 @@ function ChannelChoice({ channels, value, onToggle }) {
   );
 }
 
-export default function ProfileScreen({ user, profiles, myRole, isAdmin, channels, onUpdateName, onUpdateUserRole, onUpdateUserName, onSetUserChannels, onCreateUser, aiConfig, aiConfigReady = true, onSaveAiConfig, onBack, onSignOut }) {
+export default function ProfileScreen({ user, profiles, myRole, isAdmin, channels, tasks, onUpdateName, onUpdateUserRole, onUpdateUserName, onSetUserChannels, onCreateUser, aiConfig, aiConfigReady = true, onSaveAiConfig, onBack, onSignOut }) {
   const people = useMemo(() => Object.keys(profiles || {}).map((uid) => ({
     uid, name: displayNameFor(uid, profiles), email: (profiles[uid] && profiles[uid].email) || "", role: (profiles[uid] && profiles[uid].role) || "none",
   })).sort((a, b) => a.name.localeCompare(b.name)), [profiles]);
@@ -215,8 +215,8 @@ export default function ProfileScreen({ user, profiles, myRole, isAdmin, channel
           )}
           {section === "studio" && <StudioSection isAdmin={isAdmin} aiConfig={aiConfig} onSave={onSaveAiConfig} />}
           {section === "voice" && <VoiceSettings isAdmin={isAdmin} aiConfig={aiConfig} aiConfigReady={aiConfigReady} onSave={onSaveAiConfig} />}
-          {section === "youtube" && isAdmin && <YouTubeWatch profiles={profiles} channels={channels || []} Card={Card} Field={Field} Secret={Secret} StatusLine={StatusLine} />}
-          {section === "news" && isAdmin && <ArticleWatch profiles={profiles} channels={channels || []} Card={Card} Field={Field} StatusLine={StatusLine} />}
+          {section === "youtube" && isAdmin && <YouTubeWatch profiles={profiles} channels={channels || []} tasks={tasks || []} Card={Card} Field={Field} Secret={Secret} StatusLine={StatusLine} />}
+          {section === "news" && isAdmin && <ArticleWatch profiles={profiles} channels={channels || []} tasks={tasks || []} Card={Card} Field={Field} StatusLine={StatusLine} />}
         </main>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { COLORS, displayNameFor } from "../lib/core";
 import firebase from "../lib/firebase";
-import { WatchHeader, TestPanel, SetupCard, Pills, Switch, testChip, field, sel, ago } from "./WatchKit";
+import { WatchHeader, TestPanel, RecentStrip, SetupCard, Pills, Switch, AssigneeChip, testChip, weekCount, field, sel, ago } from "./WatchKit";
 
 // Settings → Watch YouTube: the channels whose new uploads become tasks on
 // their own. The watcher itself is a Firebase function (functions/index.js)
@@ -34,7 +34,7 @@ async function lookUp(input, key) {
 }
 
 
-export default function YouTubeWatch({ profiles, channels, Card, Field, Secret }) {
+export default function YouTubeWatch({ profiles, channels, tasks = [], Card, Field, Secret }) {
   const [cfg, setCfg] = useState(null);
   const [keyDraft, setKeyDraft] = useState(null);
   const [adding, setAdding] = useState("");
@@ -89,6 +89,8 @@ export default function YouTubeWatch({ profiles, channels, Card, Field, Secret }
   const itemFor = (c) => (shownTest ? shownTest.items.find((i) => i.channel === (c.name || c.handle || c.input)) : null);
   const view = list.filter((c) => (filter === "on" ? c.on !== false : filter === "problems" ? !!c.error : true));
   const setupDone = !!cfg.apiKey && !!cfg.defaultOurChannelId;
+  const mine = tasks.filter((t) => t.assignedByUid === "youtube-watcher").sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0));
+  const tasksById = Object.fromEntries(mine.map((t) => [t.id, t]));
 
   return (
     <>
@@ -98,16 +100,18 @@ export default function YouTubeWatch({ profiles, channels, Card, Field, Secret }
         // switching on after a break starts fresh: videos posted while it was off don't all arrive at once
         onToggle={() => save(cfg.enabled ? { enabled: false } : { enabled: true, channels: list.map((c) => ({ ...c, primedAt: null })) }, cfg.enabled ? "Switched off" : "Switched on: new uploads from now")}
         running={running} lastRunAt={cfg.lastRunAt} lastRunError={cfg.lastRunError} everyMin={1}
-        stats={[{ n: onList.length, label: `of ${list.length} channels on` }, { n: newest ? ago(newest).replace(" ago", "") : "–", label: "since the last task" }, ...(problems.length ? [{ n: problems.length, label: problems.length === 1 ? "problem" : "problems", tone: COLORS.danger }] : [])]}
         testLabel="Test run" onTest={() => { setHiddenTest(""); testRun(null); }} testDisabled={!cfg.apiKey || !list.length} testDisabledWhy={!cfg.apiKey ? "Add the YouTube API key in Setup first." : "Add a channel first."}
         testPending={testPending} msg={msg} />
 
       <TestPanel testid="yt-test" pending={testPending} askedAt={cfg.testRequest && cfg.testRequest.at} everyMin={1} result={shownTest}
-        sourceOf={(i) => i.channel} onClear={() => setHiddenTest(lastTest.id)} />
+        sourceOf={(i) => i.channel} onClear={() => setHiddenTest(lastTest.id)} tasksById={tasksById} profiles={profiles} />
+
+      <RecentStrip testid="yt-recent" tasks={mine} profiles={profiles} sourceOf={(t) => (t.autoSource && t.autoSource.channelName) || (t.event && t.event.source) || "YouTube"}
+        emptyText={cfg.enabled ? "Nothing yet. New uploads from the channels below appear here as they become tasks." : "Nothing yet. Switch it on, or run a test, and the tasks it makes appear here."} />
 
       <section style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="rounded-2xl border p-5 sm:p-6 flex flex-col gap-4" data-testid="yt-channels">
         <div className="flex items-center gap-3 flex-wrap">
-          <h3 style={{ color: COLORS.textPrimary }} className="text-base font-bold mr-auto">Channels</h3>
+          <h3 style={{ color: COLORS.textPrimary }} className="text-base font-bold mr-auto">Channels <span style={{ color: COLORS.textFaint }} className="font-semibold">· {onList.length} of {list.length} on</span></h3>
           {list.length > 0 && <Pills value={filter} onChange={setFilter} options={[{ id: "all", label: "All", n: list.length }, { id: "on", label: "On", n: onList.length }, ...(problems.length ? [{ id: "problems", label: "Problems", n: problems.length, tone: COLORS.danger }] : [])]} />}
         </div>
         <div className="flex gap-2 flex-wrap">
@@ -121,6 +125,9 @@ export default function YouTubeWatch({ profiles, channels, Card, Field, Secret }
             {view.map((c) => {
               const chip = testChip(itemFor(c), testedIds.includes(c.id));
               const it = itemFor(c);
+              const lastT = mine.find((t) => t.autoSource && t.autoSource.channelId === c.channelId && !t.autoSource.test);
+              const lastAt = lastT ? lastT.createdAt : c.lastVideoAt;
+              const lastTitle = lastT ? lastT.title : c.lastVideoTitle;
               return (
                 <div key={c.id} style={{ borderColor: COLORS.border }} className="border-t py-2.5 flex items-center gap-3 flex-wrap group" data-testid={`yt-row-${c.id}`}>
                   <Switch size="sm" on={c.on !== false} onChange={(v) => setChannel(c.id, { on: v, ...(v ? { primedAt: null } : {}) })} label={`Watch ${c.name || c.handle}`} />
@@ -131,13 +138,11 @@ export default function YouTubeWatch({ profiles, channels, Card, Field, Secret }
                       {chip && <span title={it ? (it.error || it.title || it.result) : ""} style={{ color: chip.c, borderColor: `${chip.c}55` }} className="rounded-full border px-2 py-px text-[11px] font-semibold whitespace-nowrap">{chip.t}</span>}
                     </div>
                     <span style={{ color: c.error ? COLORS.danger : COLORS.textMuted }} className="text-xs truncate">
-                      {c.error ? c.error : c.on === false ? "Not watched" : c.lastVideoAt ? `${ago(c.lastVideoAt)} · ${c.lastVideoTitle || "last task"}` : c.primedAt ? "No task yet · watching for the next upload" : c.channelId ? "Starts at the next check" : "Found at the next check"}
+                      {c.error ? c.error : c.on === false ? "Not watched" : lastAt ? `${ago(lastAt)} · ${lastTitle || "last task"}` : c.primedAt ? "No task yet · watching for the next upload" : c.channelId ? "Starts at the next check" : "Found at the next check"}
                     </span>
                   </div>
-                  <select value={c.assignToUid || ""} onChange={(e) => setChannel(c.id, { assignToUid: e.target.value })} style={{ ...field, color: c.assignToUid ? COLORS.textPrimary : COLORS.textMuted }} className={`${sel} w-[150px]`} aria-label="Assign its tasks to">
-                    <option value="">Unassigned</option>
-                    {editors.map((e) => <option key={e.uid} value={e.uid}>{e.name}</option>)}
-                  </select>
+                  <span title="Tasks this week" style={{ color: COLORS.textMuted }} className="text-xs tabular-nums w-[64px] text-right shrink-0"><b style={{ color: COLORS.textPrimary }}>{weekCount(mine, (t) => t.autoSource && t.autoSource.channelId === c.channelId)}</b> this wk</span>
+                  <AssigneeChip value={c.assignToUid} editors={editors} onChange={(v) => setChannel(c.id, { assignToUid: v })} label={`Who gets ${c.name || c.handle}'s tasks`} />
                   {(channels || []).length > 1 && (
                     <select value={c.ourChannelId || ""} onChange={(e) => setChannel(c.id, { ourChannelId: e.target.value })} style={field} className={`${sel} w-[150px]`} aria-label="Our channel">
                       <option value="">Default channel</option>
