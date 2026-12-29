@@ -36,9 +36,10 @@ export function makeUnder({ plan, items, files }) {
   const clips = (items || []).filter((it) => (it.type === "clip" || it.type === "open") && it.sourceIn != null);
   const cache = new Map();
   const urls = [];
-  const media = async (slot) => {
-    if (cache.has(slot)) return cache.get(slot);
-    const f = files[slot];
+  // (peek: a second player of the same file, to hold one frame while the first is on air)
+  const media = async (slot, peek = false) => {
+    const f = files[slot], key = peek && f && f.kind === "video" ? `${slot}|peek` : slot;
+    if (cache.has(key)) return cache.get(key);
     let m = null;
     if (f && f.blob && !f.unreadable) {
       const url = URL.createObjectURL(f.blob); urls.push(url);
@@ -48,7 +49,7 @@ export function makeUnder({ plan, items, files }) {
         try { await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(res, 8000); }); m = { kind: "video", el: v, w: v.videoWidth, h: v.videoHeight, dur: v.duration || 0 }; } catch (e) { m = null; }
       }
     }
-    cache.set(slot, m);
+    cache.set(key, m);
     return m;
   };
   const seek = (v, t) => new Promise((res) => {
@@ -70,17 +71,18 @@ export function makeUnder({ plan, items, files }) {
     if (s) { const f = slotOf(s, files); return { slot: f.slot, offset: T - s.at + f.offset, span: s.seconds + f.offset, id: s.id, start: s.at }; }
     return null;
   };
-  // a transition into a block plays over its first moments: the picture before it, carried on, and this one
-  const mixIn = (a, T, skip) => {
-    if (!a) return null;
-    const fx = fxInto(plan, a.id); if (!fx) return null;
-    const k = (T - a.start) / fx.seconds;
-    if (k >= 1 || k < 0) return null;
-    const p = at(a.start - 1e-3, skip);
-    // the two halves of one razored shot dissolve into the same picture: nothing to see
-    if (p && fx.kind === "dissolve" && p.slot === a.slot && Math.abs((p.offset + (T - a.start)) - a.offset) < 0.1) return null;
+  // a transition runs across its cut: half over the end of the picture before, half over the start of this one
+  const mixes = {};
+  const listFor = (skip) => { const key = `${skip.clips ? 1 : 0}${skip.shots ? 1 : 0}`; return mixes[key] || (mixes[key] = [...(skip.shots ? [] : shots), ...(skip.clips ? [] : (items || []).filter((x) => x.type !== "vo"))].map((o) => ({ at: o.at, fx: fxInto(plan, o.id) })).filter((x) => x.fx)); };
+  const mixIn = (T, skip) => {
+    const x = listFor(skip).find((m) => T >= m.at - m.fx.pre && T < m.at - m.fx.pre + m.fx.seconds);
+    if (!x) return null;
+    const { fx, at: cutAt } = x, p = at(cutAt - 1e-3, skip), n = at(cutAt + 1e-3, skip), d = T - cutAt;
+    if (!n || !files[n.slot]) return null;
+    // the two halves of one razored shot: nothing to see
+    if (p && fx.kind === "dissolve" && p.slot === n.slot && Math.abs(p.offset - n.offset) < 0.1) return null;
     if ((!p || !files[p.slot]) && fx.kind === "dissolve") return null;
-    return { prev: p && files[p.slot] ? { ...p, offset: p.offset + (T - a.start) } : null, k, kind: fx.kind };
+    return { prev: p && files[p.slot] ? { ...p, offset: p.offset + d } : null, next: { ...n, offset: Math.max(0, n.offset + d) }, first: n, before: d < 0, cutAt, k: (d + fx.pre) / fx.seconds, kind: fx.kind, seconds: fx.seconds };
   };
   // the two pictures of a transition, each drawn on its own canvas (they may come from the same video)
   const sheets = {};
@@ -109,19 +111,28 @@ export function makeUnder({ plan, items, files }) {
           if (sm.el.paused) sm.el.play().catch(() => {});
         }
       }
-      const mix = mixIn(a, T, opt.skip || {});
+      const mix = mixIn(T, opt.skip || {});
       const px = Math.max(0.1, ctx.getTransform ? Math.abs(ctx.getTransform().a) || 1 : 1), pw = Math.round(w * px), ph = Math.round(h * px);
       if (mix) {
-        const m0 = await media(a.slot); if (!m0) return false;
         const A = sheet("a", pw, ph), ac = A.getContext("2d"), B = sheet("b", pw, ph), bc = B.getContext("2d");
-        if (opt.live && last && last.id === (mix.prev && mix.prev.id) && Math.abs(last.T - a.start) < 0.6) ac.drawImage(sheets.last, 0, 0, pw, ph);
-        else {
-          ac.fillStyle = "#0E0E10"; ac.fillRect(0, 0, pw, ph);
-          const pm = mix.prev && (await media(mix.prev.slot));
-          if (pm && !(opt.live && mix.prev.slot === a.slot)) await api.drawOne(ac, pm, mix.prev, pw, ph, { ...opt, live: false, still: !!opt.live });
+        ac.fillStyle = "#0E0E10"; ac.fillRect(0, 0, pw, ph); bc.fillStyle = "#0E0E10"; bc.fillRect(0, 0, pw, ph);
+        if (opt.live) {
+          // playing: the one on air runs, the other holds a frame (the last one shown, or its first, fetched on a second player)
+          const on = await media(a.slot);
+          if (mix.before) {
+            if (on) await api.drawOne(ac, on, a, pw, ph, opt);
+            const L = sheet("last", 960, 540); L.getContext("2d").drawImage(A, 0, 0, 960, 540); last = { id: a.id, T };
+            const m2 = await media(mix.first.slot, true); if (m2) await api.drawOne(bc, m2, mix.first, pw, ph, { ...opt, live: false });
+          } else {
+            if (last && mix.prev && last.id === mix.prev.id && Math.abs(last.T - mix.cutAt) < 0.6) ac.drawImage(sheets.last, 0, 0, pw, ph);
+            else { const m2 = mix.prev && (await media(mix.prev.slot, true)); if (m2) await api.drawOne(ac, m2, { ...mix.prev, offset: mix.prev.offset - (T - mix.cutAt) }, pw, ph, { ...opt, live: false }); }
+            if (on) await api.drawOne(bc, on, a, pw, ph, opt);
+          }
+        } else {
+          const m1 = mix.prev && (await media(mix.prev.slot)); if (m1) await api.drawOne(ac, m1, mix.prev, pw, ph, opt);
+          const m2 = await media(mix.next.slot); if (m2) await api.drawOne(bc, m2, mix.next, pw, ph, opt);
         }
-        bc.clearRect(0, 0, pw, ph); await api.drawOne(bc, m0, a, pw, ph, opt);
-        drawTransition(ctx, mix.kind, mix.k, w, h, () => ctx.drawImage(A, 0, 0, 1920, 1080), () => ctx.drawImage(B, 0, 0, 1920, 1080));
+        drawTransition(ctx, mix.kind, mix.k, w, h, A, B, { px, seconds: mix.seconds, n: opt.live ? 6 : 14 });
         return true;
       }
       if (opt.live) {

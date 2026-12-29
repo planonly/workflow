@@ -195,7 +195,7 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
   const [localMarkers, setLocalMarkers] = useState(null);
   const markers = localMarkers || ((serverPkg || result || {}).timelineMarkers) || [];
   const saveMarkers = (list) => { setLocalMarkers(list); if (packageId && onUpdatePackage) onUpdatePackage(packageId, { timelineMarkers: list }); };
-  const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed, voice, cut, sourceName }), [sourceName, vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), JSON.stringify(cut), speed, voice.voiceId, voice.model, JSON.stringify(localTone), JSON.stringify(server.voTone || {}), voiceKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed, voice, cut, sourceName, desk: format === "segment" ? "News Desk" : clipAnalysis ? "Hill Desk" : "Explainer Desk" }), [sourceName, vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), JSON.stringify(cut), speed, voice.voiceId, voice.model, JSON.stringify(localTone), JSON.stringify(server.voTone || {}), voiceKey]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan) return null;
   const items = plan.items;
   // the editor's files under the graphics, for footage in their green
@@ -240,7 +240,7 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
   // the edits model the timeline drags against: what each block's edges and body can do
   const fr = (v) => Math.round(v * 30) / 30;
   const mixSet = cut.mix ? Object.entries(cut.mix).filter(([k, v]) => (k === "vol" ? Object.keys(v || {}).length : (k === "fadeIn" ? v !== 1 : k === "fadeOut" ? v !== 2 : v !== 0))).length : 0;
-  const cutCount = ["clip", "cut", "gfx", "strip", "drop", "split", "fx", "frame", "stripText", "stripHead", "own", "plate", "addClips", "addShots", "addPlates", "addStrips", "stripDrop"].reduce((n, k) => n + Object.keys(cut[k] || {}).length, 0) + (cut.sfx || []).length + mixSet + (cut.fxAll ? 1 : 0) + (cut.order ? 1 : 0);
+  const cutCount = ["clip", "cut", "gfx", "strip", "drop", "split", "fx", "frame", "stripText", "stripHead", "own", "plate", "addClips", "addShots", "addPlates", "addStrips", "stripDrop", "sting"].reduce((n, k) => n + Object.keys(cut[k] || {}).length, 0) + (cut.sfx || []).length + mixSet + (cut.fxAll !== undefined ? 1 : 0) + (cut.signoff !== undefined ? 1 : 0) + (cut.order ? 1 : 0);
   const uid = () => Math.random().toString(36).slice(2, 9);
   // ONE CLIP SWAPPED for the editor's own file (kept in its own slot, so the source video and every other clip stay)
   const setOwnPart = (c, it, patch) => { const o = (c.own || {})[it.own.key]; return !o ? c : { ...c, own: { ...c.own, [it.own.key]: { ...o, parts: (o.parts || []).map((p) => ((p.k || "") === it.own.k ? { ...p, ...patch } : p)) } } }; };
@@ -317,6 +317,8 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
     drop: (id) => {
       const st = (plan.strips || []).find((x) => x.id === id);
       if (st) { applyCut((c) => ({ ...rekey(c), stripDrop: { ...(c.stripDrop || {}), [st.key]: true } })); return; }
+      if (String(id).startsWith("fx:sting:")) { editsApi.setSting(id.slice(9), { q: true }); return; }
+      if (String(id).startsWith("sting:")) { editsApi.setSting(id.slice(6), null); return; }
       if (String(id).startsWith("fx:")) { editsApi.setFxPart(id.slice(3), { q: true }); return; }
       if ((cut.sfx || []).some((x) => x.id === id)) { applyCut((c) => ({ ...c, sfx: (c.sfx || []).filter((x) => x.id !== id) })); assets.drop(`sfx:${id}`); return; }
       applyCut((c) => ({ ...c, drop: { ...(c.drop || {}), [id]: true } }));
@@ -356,14 +358,21 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
     setVol: (id, db) => applyCut((c) => ({ ...c, mix: { ...(c.mix || {}), vol: { ...((c.mix || {}).vol || {}), [id]: db } } })),
     setFx: (id, v) => applyCut((c) => ({ ...c, fx: { ...(c.fx || {}), [id]: v } })),
     // one part of a block's transition (its length, its sound), on top of what it has now
-    setFxPart: (id, patch) => applyCut((c) => { const now = (c.fx || {})[id] || c.fxAll, o = now && typeof now === "object" ? now : { k: now }; const { on: _on, ...rest } = o; return { ...c, fx: { ...(c.fx || {}), [id]: { ...rest, ...patch } } }; }),
+    setFxPart: (id, patch) => applyCut((c) => { const now = (c.fx || {})[id] || (plan.fx && plan.fx.all), o = now && typeof now === "object" ? now : { k: now }; const { on: _on, ...rest } = o; return { ...c, fx: { ...(c.fx || {}), [id]: { ...rest, ...patch } } }; }),
     // one transition for every cut, or for every source clip (in and out); null: cuts everywhere, and no block keeps its own
-    setFxAll: (v) => applyCut((c) => { const { fxAll: _a, fx: _f, ...rest } = c; return v ? { ...rest, fxAll: v } : rest; }),
+    setFxAll: (v) => applyCut((c) => { const { fx: _f, ...rest } = c; return { ...rest, fxAll: v || null }; }),
+    // a logo before a block ("end": the sign-off), or a part of it changed (its words, its sound); null takes it out
+    setSting: (id, patch) => applyCut((c) => {
+      const g = (plan.stings || []).find((s) => s.id === `sting:${id}`), now = g ? { k: g.kind, ...(g.words ? { w: g.words } : {}), ...(g.sound ? {} : { q: true }) } : {}, o = patch ? { ...now, ...patch } : false;
+      return id === "end" ? { ...c, signoff: o } : { ...c, sting: { ...(c.sting || {}), [id]: o } };
+    }),
+    // Press into and out of every source clip, the opener after the cold open, the sign-off at the end
+    houseSet: () => applyCut((c) => { const { fx: _f, ...rest } = c; return { ...rest, fxAll: { k: "press", on: "clips" }, signoff: { k: "close" }, ...(items[0] && items[0].type === "open" && items[1] ? { sting: { ...(c.sting || {}), [items[1].id]: { k: "opener" } } } : {}) }; }),
     // a sound effect at a time, or a whoosh as every animation comes in
     addSfx: (kind, t) => {
       if (kind === "auto") {
         const have = cut.sfx || [];
-        const add = [...plan.graphics, ...(plan.strips || []).slice(0, 1)].map((g) => fr(Math.max(0, g.at - 0.15))).filter((tt) => !have.some((x) => Math.abs(x.t - tt) < 0.4)).map((tt) => ({ id: uid(), t: tt, kind: "whoosh", db: -6 }));
+        const add = [...plan.graphics, ...(plan.strips || []).slice(0, 1)].map((g) => fr(Math.max(0, g.at - 0.3))).filter((tt) => !have.some((x) => Math.abs(x.t - tt) < 0.4)).map((tt) => ({ id: uid(), t: tt, kind: "whoosh", db: -6 }));
         if (add.length) applyCut((c) => ({ ...c, sfx: [...(c.sfx || []), ...add] }));
         return;
       }
@@ -927,7 +936,7 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
       <Editor plan={plan} files={assets.files} under={under} compositorArgs={compositorArgs} voiceBlob={voiceBlob} title={title}
         onDropFile={(slot, file, where) => { if (String(slot).startsWith("own:")) { const c = items.find((x) => x.id === slot.slice(4)); if (c) replaceClip(c, file); return; } if (slot === "sfx") { editsApi.addSfxFile(file, where && where.t); return; } assets.add(slot, file, { accept: slot === "source" ? ["video"] : slot === "music" ? ["audio"] : ["photo", "video"], shot: slot !== "source" && slot !== "music" }); if (slot !== "music") setSelected(slot === "source" ? (items.find((x) => x.type !== "vo") || {}).id : slot); }}
         compKey={`${Object.entries(localDesigns).map(([k, v]) => `${k}:${(v && v.code ? v.code.length : 0)}`).join(",")}|${JSON.stringify(localVertical)}|${JSON.stringify(((serverPkg || {}).verticalShots) || {})}`}
-        selectedId={selected === "music" || (plan.sfx || []).some((x) => x.id === selected) ? selected : selGfx ? selGfx.id : selShot ? selShot.id : selMorph ? selMorph.id : sel && sel.id} onSelect={setSelected}
+        selectedId={selected === "music" || (plan.stings || []).some((x) => x.id === selected) || (plan.sfx || []).some((x) => x.id === selected) ? selected : selGfx ? selGfx.id : selShot ? selShot.id : selMorph ? selMorph.id : sel && sel.id} onSelect={setSelected}
         markers={markers} onMarkers={saveMarkers} edits={editsApi} saveNote={saveNote} panel={selectedPanel}
         onGrabFrame={async (T) => {
           const c = Object.assign(document.createElement("canvas"), { width: 1920, height: 1080 });

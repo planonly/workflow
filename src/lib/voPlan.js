@@ -6,7 +6,7 @@ import { cleanTranscript } from "./ai";
 import { gapsIn, searchFor } from "./coverage";
 import { pressTemplate } from "./pressTemplates";
 import { dropHandoff } from "./clipSnap";
-import { fxKind } from "./transitions";
+import { fxKind, stingKind } from "./transitions";
 
 const WORDS_PER_SEC = 2.5;
 const MARK = /\[(\d{2}:\d{2}:\d{2})-(\d{2}:\d{2}:\d{2})\]/g;
@@ -204,6 +204,8 @@ export const PLATE_FIELDS = {
 // for every cut; "clips" sets it only going into a source clip and coming back out of one.
 export function fxInto(plan, id) {
   const fx = (plan && plan.fx) || {};
+  // a block that comes in behind a logo has no transition of its own
+  if ((plan.stings || []).some((s) => s.into === id)) return null;
   const own = fx.each && fx.each[id];
   const v = own || fx.all || null;
   const o = v && typeof v === "object" ? v : { k: v }, d = fxKind(o.k);
@@ -211,13 +213,17 @@ export function fxInto(plan, id) {
   const items = plan.items || [], sh = (plan.shots || []).find((x) => x.id === id), it = sh ? items.find((x) => x.id === sh.blockId) : items.find((x) => x.id === id);
   if ((sh ? sh.at : it ? it.at : 0) < 0.05) return null; // nothing before it to come from
   if (!own && o.on === "clips") {
+    if (it && !sh && it.piece > 1) return null; // a cut the editor made inside one clip stays a cut
     const i = items.indexOf(it), first = sh && Math.abs(sh.at - it.at) < 0.05 && items[i - 1] && items[i - 1].type !== "vo";
     if (!(it && it.type === "clip" && !sh) && !first) return null;
   }
-  const room = sh ? sh.seconds : it ? it.seconds : 9;
-  return { kind: d.kind, seconds: Math.max(0.1, Math.min(Number(o.s) || d.seconds, room / 2)), sound: o.q === true ? "" : o.q === false ? d.sound || "whoosh" : d.sound };
+  // the cut is in its middle: half of it over the end of the picture before, half over the start of this one
+  const room = sh ? sh.seconds : it ? it.seconds : 9, before = sh && (it.shots || [])[(it.shots || []).indexOf(sh) - 1], prior = before || items[items.indexOf(it) - 1];
+  const seconds = Math.max(0.1, Math.min(Number(o.s) || d.seconds, room, prior ? prior.seconds : 9));
+  return { kind: d.kind, seconds, pre: seconds / 2, sound: o.q === true ? "" : d.sound, takes: d.takes || 0, lead: d.seconds / 2 };
 }
-export const SFX_LEN = { whoosh: 0.7, hit: 1.2, riser: 2, tick: 0.15 };
+// how long each house sound runs (sfx.js); a transition's or a logo's starts 0.1s before it does
+export const SFX_LEN = { whip: 0.78, press: 1.27, zoom: 0.97, print: 1.27, through: 1.31, next: 1.89, story: 2.34, topic: 2.42, tag: 2.06, breaking: 2.73, opener: 3.67, close: 3.48, whoosh: 0.75, hit: 1.21, riser: 2.18, tick: 0.35 };
 
 // The whole running order. audio: { [blockId]: { seconds, textHash, url } };
 // edits: { [blockId]: text }; speed: the voice's speaking speed (1 = normal).
@@ -231,6 +237,8 @@ export const SFX_LEN = { whoosh: 0.7, hit: 1.2, riser: 2, tick: 0.15 };
 //   mix = { A1, A2, A3, A4, vol: { [id]: dB }, fadeIn, fadeOut }   levels in dB, the music's fades in seconds
 //   fxAll, fx[id]           transitions into every cut, or into one block: a kind ("dissolve"), or { k: kind, s: seconds, q: true for
 //                           no sound (false: with one), on: "clips" (fxAll only) }; "cut" undoes it for one block
+//   sting[blockId] = { k, w, q }   a logo before a block, with its own time (k: opener, next, story, topic, tag, breaking; w: its
+//                           words; q: true for no sound); false: none there. signoff: { k: "close", q } at the end, or false
 //   sfx = [{ id, t, kind, db, name, seconds }]   sound effects on A4 (kind: whoosh, hit, riser, tick, file)
 //   frame[id] = { s, x, y }  a clip's or shot's framing: scale (1 fills the frame), and a shift as a share of the frame
 //   stripText[id] = "..."   a headline strip's words, as the editor wrote them; stripHead = { topic, place, source } for every strip
@@ -244,7 +252,7 @@ export const SFX_LEN = { whoosh: 0.7, hit: 1.2, riser: 2, tick: 0.15 };
 //   addPlates = [{ id, blockId, off, seconds, pkg, fields }]           name plates and locations added
 //   addStrips = [{ id, blockId, off, headline }], stripDrop[key]       headlines added, and ones taken out (the one before holds on)
 //   plate[id] = { name, role, place, ... }   a name plate's or locator's words, as the editor wrote them
-export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed = 1, voice = null, cut = null, sourceName = "" } = {}) {
+export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed = 1, voice = null, cut = null, sourceName = "", desk = "News Desk" } = {}) {
   if (!voiceover) return null;
   const clean = cleanTranscript(transcript || "");
   const items = [];
@@ -330,8 +338,25 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     const seen = new Map(); let a = 0, c = 0;
     items.forEach((x) => { if (x.type === "vo") { a += 1; x.number = a; } else if (x.type === "clip") { const base = String(x.id).split(/[@~]/)[0]; if (!seen.has(base)) { c += 1; seen.set(base, c); } x.number = seen.get(base); } });
   }
+  // THE LOGOS: each in its own time between two blocks, a little over the end of one and the start of the next. A video made
+  // since these came in opens with one after its cold open and signs off with one, until the editor says otherwise.
   let at = 0;
-  items.forEach((it) => { it.at = at; at += it.seconds; });
+  const stings = [], house = !!voiceover.house, setSting = (cut && cut.sting) || {};
+  items.forEach((it, i) => {
+    const own = setSting[it.id], o = own !== undefined ? own : house && i === 1 && items[0].type === "open" ? { k: "opener" } : null, d = o && o.k !== "close" && stingKind(o.k);
+    if (d) {
+      const lead = Math.min(d.lead, i ? items[i - 1].seconds / 2 : 0), gap = d.seconds - lead - d.tail;
+      stings.push({ id: `sting:${it.id}`, type: "sting", blockId: it.id, into: it.id, kind: d.kind, words: d.words ? String(o.w || d.words) : "", desk, at: at - lead, seconds: d.seconds, gapAt: at, gap, cut: at + gap, sound: o.q ? "" : d.kind });
+      at += gap;
+    }
+    it.at = at; at += it.seconds;
+  });
+  const end = cut && cut.signoff !== undefined ? cut.signoff : house ? { k: "close" } : null;
+  if (end && items.length) {
+    const d = stingKind("close"), gap = d.seconds - d.lead;
+    stings.push({ id: "sting:end", type: "sting", blockId: "", into: "", kind: "close", words: "", desk, at: at - d.lead, seconds: d.seconds, gapAt: at, gap, cut: at + gap, sound: end.q ? "" : "close" });
+    at += gap;
+  }
   // Animations: each one placed over the line of narration it covers.
   const graphics = [], shots = [], strips = [];
   const isStrip = (g) => g && g.kind === "custom" && g.pkg === "strip";
@@ -529,21 +554,26 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   // the graphics under it leave the bottom band to the strip
   if (stripTrack.length) graphics.forEach((g) => { g.under = true; });
   const plan = {
-    items, total: at, voSeconds, clipSeconds: at - voSeconds,
+    items, stings, total: at, voSeconds, clipSeconds: at - voSeconds - stings.reduce((s, x) => s + x.gap, 0),
     voShare: at ? Math.round((voSeconds / at) * 100) : 0,
     voCount: vo.length, withAudio: vo.filter((i) => i.audio && !i.stale).length,
     hasTimecodes: /\[\d{2}:\d{2}:\d{2}-\d{2}:\d{2}:\d{2}\]/.test(clean),
     graphics, shots, strips: stripTrack, morph,
     mix: { A1: 0, A2: 0, A3: 0, A4: 0, vol: {}, fadeIn: 1, fadeOut: 2, ...((cut && cut.mix) || {}) },
-    fx: { all: (cut && cut.fxAll) || null, each: (cut && cut.fx) || {} },
+    fx: { all: cut && cut.fxAll !== undefined ? cut.fxAll : house ? { k: "press", on: "clips" } : null, each: (cut && cut.fx) || {} },
     frame: { ...((cut && cut.frame) || {}) },
     credit: String((cut && cut.stripHead && cut.stripHead.source != null ? cut.stripHead.source : sourceName) || "").trim(),
     sfx: (Array.isArray(cut && cut.sfx) ? cut.sfx : []).filter((x) => x && x.t >= 0 && x.t < at).map((x) => ({ ...x, type: "sfx", at: x.t, seconds: Math.max(0.1, Math.min(at - x.t, Number(x.seconds) || SFX_LEN[x.kind] || 1)) })).sort((a, b) => a.at - b.at),
     otherClips: (voiceover.otherClips || []).filter((o) => o && o.what),
   };
-  // each transition's own sound, on A4 with the rest (it follows the cut; taking it out makes that transition silent)
-  const fxSounds = [...shots, ...items.filter((x) => x.type !== "vo")].map((o) => ({ o, fx: fxInto(plan, o.id) })).filter((x) => x.fx && x.fx.sound)
-    .map(({ o, fx }) => ({ id: `fx:${o.id}`, auto: true, type: "sfx", kind: fx.sound, db: -7, at: Math.max(0, o.at - 0.12), seconds: Math.min(SFX_LEN[fx.sound] || 0.7, at - o.at) }));
+  // a logo comes in to the first picture of its block
+  stings.forEach((s) => { const it = items.find((x) => x.id === s.blockId); if (it && it.type === "vo" && it.shots && it.shots[0]) s.into = it.shots[0].id; });
+  // each transition's and logo's own sound, on A4 with the rest (it follows the cut; taking it out makes that one silent).
+  // Kinds with more than one take of their sound go round them, so a run of cuts isn't the same one every time.
+  const turn = {}, auto = (id, kind, from, db) => ({ id, auto: true, type: "sfx", kind, db, at: Math.max(0, from), skip: Math.max(0, -from), seconds: Math.max(0.1, Math.min((SFX_LEN[kind.split("-")[0]] || 1) - Math.max(0, -from), at - Math.max(0, from))) });
+  const fxSounds = [...shots, ...items.filter((x) => x.type !== "vo")].sort((a, b) => a.at - b.at).map((o) => ({ o, fx: fxInto(plan, o.id) })).filter((x) => x.fx && x.fx.sound)
+    .map(({ o, fx }) => { const n = turn[fx.sound] = (turn[fx.sound] || 0) + 1; return auto(`fx:${o.id}`, fx.takes ? `${fx.sound}-${((n - 1) % fx.takes) + 1}` : fx.sound, o.at - fx.lead - 0.1, 0); });
+  stings.filter((s) => s.sound).forEach((s) => fxSounds.push(auto(`fx:${s.id}`, s.sound, s.at - 0.1, 0)));
   plan.sfx = [...plan.sfx, ...fxSounds].sort((a, b) => a.at - b.at);
   return plan;
 }

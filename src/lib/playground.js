@@ -13,6 +13,7 @@ const EXPLAINER = () => {
     result: {
       videos: [{ titleDescriptive: "New Jersey Wants Doctor-Signed Forms From Home-Schoolers", packaging: { thumb: { layout: "number", n: 1, of: 50, claim: "ONLY NEW JERSEY", photos: [{ slot: "a", what: "A family home-schooling at a kitchen table", look: { frame: "Medium shot, parent and child side by side", detail: "A parent helping a child with a workbook at a kitchen table, both looking at the page, warm daylight", when: "Any recent photo; New Jersey if a news photo is available", avoid: "A classroom, a stock image with a watermark, children facing the camera", else: "A close-up of hands on a workbook at a kitchen table" }, find: [{ q: "home school family kitchen table", where: "images" }] }] }, confirm: "paperwork no other state asks for" } }],
       voiceover: {
+        house: true,
         angle: "New Jersey opens school choice and tightens home-schooling at once",
         morph: { beats: [
           { block: "v1", at: "New Jersey just opened its doors", layout: "column", shape: "count", n: 60, big: "1.5M", label: "STUDENTS ELIGIBLE", unit: "Each dot = 25,000 students" },
@@ -68,6 +69,7 @@ const NEWS = () => {
     result: {
       videos: [{ titleDescriptive: "France sends 70,000 police ahead of protests", packaging: { thumb: { layout: "photo", place: "Paris, France", line1: "FRANCE SENDS", line2: "70,000 POLICE", photos: [{ slot: "a", what: "French riot police lined up on a Paris street", find: [{ q: "France riot police Paris protests", where: "news" }] }] }, confirm: "France is deploying seventy thousand police officers" } }],
       voiceover: {
+        house: true,
         angle: "France braces for Saturday",
         coldOpen: { speaker: "Anchor", startsWith: "Good evening. France is deploying", endsWith: "over the cost of living.", timecode: "00:00:00-00:00:14", quote: "Good evening. France is deploying seventy thousand police officers across the country tonight. The interior ministry says the move comes ahead of nationwide protests over the cost of living." },
         blocks: [
@@ -98,6 +100,7 @@ const HILL = () => {
     result: {
       videos: [{ titleDescriptive: "Senator to attorney general: you misled Congress", packaging: { thumb: { layout: "faceoff", quote: "You misled Congress", nameA: "Sen. Ross", nameB: "AG Hale", photos: [{ slot: "a", what: "The senator mid-question, leaning in", find: [] }, { slot: "b", what: "The attorney general answering", find: [] }] }, confirm: "Then you misled Congress" } }],
       voiceover: {
+        house: true,
         angle: "A backlog the department said didn't exist",
         blocks: [
           { id: "c1", type: "clip", speaker: "Sen. Ross (playground)", startsWith: "You told this committee", endsWith: "Was that true?", timecode: "00:00:00-00:00:09", quote: "You told this committee in March that the program had no backlog. Was that true?" },

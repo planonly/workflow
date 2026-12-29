@@ -6,7 +6,9 @@
 import { makeUnder, keyGreen } from "./footage";
 import { drawMorph } from "./morphTemplate";
 import { gainOf, dbGain, slotOf, pictureSlot, soundSlot } from "./voPlan";
-import { makeSfx } from "./sfx";
+import { sfxBuffer } from "./sfx";
+import { drawTransition } from "./transitions";
+import { shortFontsReady } from "./shortVideo";
 
 const W = 1920, H = 1080;
 const isKeyed = (g, code) => !!g.overlay || !!g.half || !!g.stripClock || ["pillar", "verticalStrip", "quoteCard", "strip", "lowerThird", "twoGuests", "locator", "source", "sourcePlace"].includes(g.pkg) || /window\(|00B140|chroma/i.test(code || "");
@@ -67,6 +69,8 @@ async function mixSound({ plan, items, files, voiceBlob, seconds, signal }) {
       speech.push([it.at, it.at + it.seconds]);
     });
   }
+  // the music stays down under a logo: it has its own
+  (plan.stings || []).forEach((s) => speech.push([Math.max(0, s.at), s.at + s.seconds]));
   if (files.music && files.music.blob) {
     const mus = await dec(files.music.blob);
     if (mus) {
@@ -93,10 +97,10 @@ async function mixSound({ plan, items, files, voiceBlob, seconds, signal }) {
   // sound effects on A4: the house sounds, or the editor's own files
   for (const x of plan.sfx || []) {
     let buf = null;
-    if (x.kind === "file") { const f = files[`sfx:${x.id}`]; buf = f && f.blob ? await dec(f.blob) : null; } else buf = makeSfx(ctx, x.kind);
+    if (x.kind === "file") { const f = files[`sfx:${x.id}`]; buf = f && f.blob ? await dec(f.blob) : null; } else buf = await sfxBuffer(ctx, x.kind);
     if (!buf) continue;
     const s = ctx.createBufferSource(); s.buffer = buf;
-    const g = ctx.createGain(); g.gain.value = gainOf(plan, x); s.connect(g); g.connect(ctx.destination); s.start(x.at);
+    const g = ctx.createGain(); g.gain.value = gainOf(plan, x); s.connect(g); g.connect(ctx.destination); s.start(x.at, x.skip || 0);
   }
   return ctx.startRendering();
 }
@@ -106,6 +110,7 @@ async function mixSound({ plan, items, files, voiceBlob, seconds, signal }) {
 // track out (viewer only). live: real-time playback (videos play on their own; the source's sound comes out).
 export async function makeCompositor({ plan, items, files, graphics, verticals = [], codeFor, dataFor, slug = "", w = W, h = H }) {
   const { createRunner } = await import("./bespoke/sandbox");
+  if ((plan.stings || []).length) await shortFontsReady();
   const under = makeUnder({ plan, items, files });
   const layers = [
     ...graphics.filter((g) => !g.stripClock && !g.overlay).map((g) => ({ g, z: 1, track: "V3" })),
@@ -124,11 +129,26 @@ export async function makeCompositor({ plan, items, files, graphics, verticals =
     if (!runners.has(i)) { const l = layers[i]; runners.set(i, dataFor(l.g).then((d) => createRunner(l.code, d, { timeout: 15000 })).catch(() => null)); }
     return runners.get(i);
   };
-  return {
+  const shot = Object.assign(document.createElement("canvas"), { width: w, height: h });
+  const comp = {
     get bad() { return bad; },
     // the layers that play at T (to warm their runners before playback reaches them)
     warm(T, ahead = 4) { layers.forEach((l, i) => { if (l.from < T + ahead && l.to > T) runnerFor(i); }); },
+    // a logo plays over everything, strip and all. In its own time nothing plays under it: the last frame before it holds until
+    // it covers the screen, then the first frame after it
     async draw(ctx, T, opt = {}) {
+      const g = (opt.hidden || {}).V7 ? null : (plan.stings || []).find((s) => T >= s.at && T < s.at + s.seconds + (s.kind === "close" ? 1 : 0));
+      if (!g) return comp.drawEdit(ctx, T, opt);
+      const own = T >= g.gapAt && T < g.cut + (g.kind === "close" ? 1 : 0), p = Math.min(0.9999, (T - g.at) / g.seconds);
+      const under1 = !own ? T : p < 0.5 || g.kind === "close" ? g.gapAt - 0.02 : g.cut;
+      if (under1 < 0) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#0B0B0C"; ctx.fillRect(0, 0, w, h); ctx.restore(); }
+      else await comp.drawEdit(ctx, under1, own ? { ...opt, live: false, sound: false } : opt);
+      const sc = shot.getContext("2d"); sc.clearRect(0, 0, w, h); sc.drawImage(ctx.canvas, 0, 0, w, h);
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      drawTransition(ctx, g.kind, p, w, h, shot, shot, { n: opt.live ? 6 : 14, words: g.words, desk: g.desk });
+      ctx.restore(); return undefined;
+    },
+    async drawEdit(ctx, T, opt = {}) {
       const hidden = opt.hidden || {};
       ctx.save(); ctx.setTransform(sx, 0, 0, sx, 0, 0);
       plate(ctx, T);
@@ -176,6 +196,7 @@ export async function makeCompositor({ plan, items, files, graphics, verticals =
     still: (slot, ww, hh) => under.still(slot, ww, hh),
     dispose() { for (const p of runners.values()) p.then((r) => r && r.dispose()); runners.clear(); under.dispose(); },
   };
+  return comp;
 }
 
 export async function renderFinished({ plan, items, files, graphics, codeFor, dataFor, voiceBlob, verticals = [], onProgress, onStage, signal, slug = "", size = 1080, fps = 30 }) {

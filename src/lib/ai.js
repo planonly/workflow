@@ -3161,6 +3161,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     }
     if (!meta) metaNote = `The titles, thumbnail and description couldn't be written this time${metaErr ? ` (${metaErr})` : ""}. Press Regenerate on each of those sections below.`;
     const videos = [meta || {}];
+    vo.house = true; // opens with the logo after its cold open, Press on its source clips, and signs off (the timeline can change any of it)
     return { ...parsed, kind: "voiceover", voiceover: vo, videos, notUsed: [], raw: text, searchCount, cacheInfo, truncated, stats, visualsNote, metaNote };
   }
   if (truncated) throw new Error("Clip Studio ran out of output room before the voice-over was complete. Try again; a retry usually completes.");

@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { COLORS } from "../lib/core";
 import { clock, len, srcClock, gainOf, dbGain, slotOf, fxInto, pictureSlot, PLATE_FIELDS } from "../lib/voPlan";
-import { makeSfx, SFX_KINDS } from "../lib/sfx";
-import { FX_KINDS, drawTransition } from "../lib/transitions";
+import { sfxBuffer, SFX_KINDS } from "../lib/sfx";
+import { FX_KINDS, STINGS, fxKind, drawTransition } from "../lib/transitions";
+import { shortFontsReady } from "../lib/shortVideo";
 import { GFX, gfxName } from "./MotionCard";
 
 // The editor: a viewer that shows the edit at the playhead (drawn by the same code that makes the MP4),
@@ -57,14 +58,15 @@ function useSound({ plan, items, files, voiceBlob }) {
   };
   const voKey = (it) => `vo:${it.id}:${(it.audio && (it.audio.url || it.audio.at)) || ""}`;
   const bufferFor = (it) => decode(voKey(it), () => voiceBlob(it));
+  const houseSound = (kind) => sfxBufs.current[kind] || (sfxBufs.current[kind] = sfxBuffer(ctx(), kind).then((b) => { if (!b) delete sfxBufs.current[kind]; return b; }));
   const stop = () => { live.current.forEach((s) => { try { s.stop(); } catch (e) { /* ended */ } }); live.current = []; };
   // speech runs: the music ducks under them
-  const speech = useMemo(() => items.filter((it) => (it.type === "vo" && it.audio && !it.stale) || ((it.type === "clip" || it.type === "open") && it.sourceIn != null)).map((it) => [it.at, it.at + it.seconds]).sort((a, b) => a[0] - b[0])
-    .reduce((m, r) => { const l = m[m.length - 1]; if (l && r[0] <= l[1] + 0.8) l[1] = Math.max(l[1], r[1]); else m.push([...r]); return m; }, []), [items]);
+  const speech = useMemo(() => items.filter((it) => (it.type === "vo" && it.audio && !it.stale) || ((it.type === "clip" || it.type === "open") && it.sourceIn != null)).map((it) => [it.at, it.at + it.seconds]).concat((plan.stings || []).map((s) => [Math.max(0, s.at), s.at + s.seconds])).sort((a, b) => a[0] - b[0])
+    .reduce((m, r) => { const l = m[m.length - 1]; if (l && r[0] <= l[1] + 0.8) l[1] = Math.max(l[1], r[1]); else m.push([...r]); return m; }, []), [items, plan.stings]);
   const start = async (T0, { muted = {}, only } = {}) => {
     if (only) { // one sound effect, to hear it while choosing
       stop(); const c = ctx(); if (!c) return null; if (c.state === "suspended") await c.resume().catch(() => {});
-      const s = c.createBufferSource(); s.buffer = sfxBufs.current[only] || (sfxBufs.current[only] = makeSfx(c, only)); s.connect(c.destination); s.start(); live.current.push(s); return null;
+      const s = c.createBufferSource(); s.buffer = await houseSound(only); if (!s.buffer) return null; s.connect(c.destination); s.start(); live.current.push(s); return null;
     }
     stop();
     const c = ctx(); if (!c) return;
@@ -108,11 +110,11 @@ function useSound({ plan, items, files, voiceBlob }) {
       for (const x of plan.sfx || []) {
         if (x.at + x.seconds <= T0) continue;
         const buf = x.kind === "file" ? (files[`sfx:${x.id}`] && files[`sfx:${x.id}`].blob ? await decode(`sfx:${x.id}:${files[`sfx:${x.id}`].at || ""}`, async () => files[`sfx:${x.id}`].blob) : null)
-          : (sfxBufs.current[x.kind] || (sfxBufs.current[x.kind] = makeSfx(c, x.kind)));
+          : await houseSound(x.kind);
         if (!buf) continue;
         const s = c.createBufferSource(); s.buffer = buf;
         const g = c.createGain(); g.gain.value = gainOf(plan, x); s.connect(g); g.connect(c.destination);
-        const off = Math.max(0, T0 - x.at);
+        const off = Math.max(0, T0 - x.at) + (x.skip || 0);
         if (off < buf.duration) { s.start(now + Math.max(0, x.at - T0), off); live.current.push(s); }
       }
     }
@@ -334,7 +336,7 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
   // the next shot with nothing in it, after the playhead (round to the start)
   const empties = plan.shots.filter((x) => !files[slotOf(x, files).slot]);
   const nextEmpty = () => { const t = clk.get(), o = empties.find((x) => x.at > t + 0.02) || empties[0]; if (o) { seek(o.at); pick(o.id); } };
-  const inspector = edits && edits.drop ? <Inspector plan={plan} items={items} files={files} selectedId={selectedId} edits={edits} mix={plan.mix} onRazor={razor} onRemove={remove} previewFrame={previewFrame} /> : null;
+  const inspector = edits && edits.drop ? <Inspector onHear={(k) => sound.start(0, { only: k })} plan={plan} items={items} files={files} selectedId={selectedId} edits={edits} mix={plan.mix} onRazor={razor} onRemove={remove} previewFrame={previewFrame} /> : null;
   return (
     <div ref={wrapRef} className="flex flex-col gap-3" data-testid="tl-editor">
       <div className="flex gap-3 items-stretch">
@@ -503,8 +505,10 @@ function SfxMenu({ onAdd, onHear, onAuto, hasGfx }) {
 }
 
 // what the selected block can do: its level, the transition into it, cut, take out; the music's fades
-function Inspector({ plan, items, files, selectedId, selFx, edits, mix, onRazor, onRemove, previewFrame }) {
+function Inspector({ onHear, plan, items, files, selectedId, selFx, edits, mix, onRazor, onRemove, previewFrame }) {
   if (!selectedId) return null;
+  const logo = (plan.stings || []).find((x) => x.id === selectedId);
+  if (logo && edits.setSting) return <StingEditor g={logo} edits={edits} onRemove={onRemove} onHear={onHear} />;
   const it = items.find((x) => x.id === selectedId), sh = plan.shots.find((x) => x.id === selectedId);
   const g = plan.graphics.find((x) => x.id === selectedId), fx = (plan.sfx || []).find((x) => x.id === selectedId);
   const isMusic = selectedId === "music" && files.music;
@@ -537,20 +541,23 @@ function Inspector({ plan, items, files, selectedId, selFx, edits, mix, onRazor,
   );
 }
 
+// what a transition's or logo's own sound is called on A4
+const soundName = (k) => { const b = String(k).split("-")[0], d = [...FX_KINDS, ...STINGS].find((y) => y.kind === b); return d ? `${d.label} sound` : k; };
 // a small moving picture of a transition: two plain cards, one replacing the other
 function FxPreview({ kind, w = 72, h = 40, play = true }) {
   const ref = useRef(null);
   useEffect(() => {
     const cv = ref.current; if (!cv) return undefined;
-    const c = cv.getContext("2d"), secs = (FX_KINDS.find((k) => k.kind === kind) || { seconds: 0.5 }).seconds; let raf = 0; const t0 = performance.now();
-    const card = (bg, fg, dx) => () => { c.fillStyle = bg; c.fillRect(0, 0, 1920, 1080); c.fillStyle = fg; c.beginPath(); c.arc(960 + dx, 430, 190, 0, 7); c.fill(); c.beginPath(); c.ellipse(960 + dx, 1100, 430, 430, 0, 0, 7); c.fill(); };
-    const A = card("#2B3A55", "#8FA6CC", 0), B = card("#3C4A3A", "#BFD0A8", 0);
+    const c = cv.getContext("2d"), k0 = [...FX_KINDS, ...STINGS].find((k) => k.kind === kind) || { seconds: 0.5 }, secs = k0.seconds, slow = k0.lead != null ? 1 : 1.6; let raf = 0; const t0 = performance.now();
+    const card = (bg, fg) => { const v = Object.assign(document.createElement("canvas"), { width: 480, height: 270 }), x = v.getContext("2d"); x.scale(0.25, 0.25); x.fillStyle = bg; x.fillRect(0, 0, 1920, 1080); x.fillStyle = fg; x.beginPath(); x.arc(960, 430, 190, 0, 7); x.fill(); x.beginPath(); x.ellipse(960, 1100, 430, 430, 0, 0, 7); x.fill(); return v; };
+    const A = card("#2B3A55", "#8FA6CC"), B = card("#3C4A3A", "#BFD0A8"), rest = k0.lead != null ? 0.6 : kind === "dissolve" ? 0.5 : kind === "print" ? 0.4 : 0.42;
     const draw = (now) => {
-      const cyc = secs * 1.6 + 1.1, t = play ? ((now - t0) / 1000) % cyc : secs * 0.8, p = Math.max(0, Math.min(1, (t - 0.35) / (secs * 1.6)));
-      c.clearRect(0, 0, w * 2, h * 2); drawTransition(c, kind, play ? p : 0.42, w * 2, h * 2, A, B);
+      const cyc = secs * slow + 1.1, t = ((now - t0) / 1000) % cyc, p = Math.max(0, Math.min(1, (t - 0.35) / (secs * slow)));
+      c.clearRect(0, 0, w * 2, h * 2); drawTransition(c, kind, play ? p : rest, w * 2, h * 2, A, B, { n: 5, words: k0.words, desk: "News Desk" });
       if (play) raf = requestAnimationFrame(draw);
     };
-    raf = requestAnimationFrame(draw); return () => cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(draw); let on = true; if (!play) shortFontsReady().then(() => { if (on) draw(performance.now()); });
+    return () => { on = false; cancelAnimationFrame(raf); };
   }, [kind, play]); // eslint-disable-line react-hooks/exhaustive-deps
   return <canvas ref={ref} width={w * 2} height={h * 2} style={{ width: w, height: h, borderRadius: 5, display: "block" }} aria-hidden="true" />;
 }
@@ -586,10 +593,60 @@ function TransitionPicker({ id, own, edits }) {
     </span>
   );
 }
+// THE LOGOS: pick one and it goes in at the cut nearest the playhead (the sign-off at the end), with its own time
+function LogoMenu({ plan, items, edits, now, onSelect, onHear }) {
+  const [open, setOpen] = useState(false), [over, setOver] = useState(""), ref = useOutside(open, () => setOpen(false));
+  const put = (k) => {
+    setOpen(false);
+    if (k === "close") { edits.setSting("end", { k }); onSelect("sting:end"); return; }
+    const T = now(), it = items.reduce((m, x) => (!m || Math.abs(x.at - T) < Math.abs(m.at - T) ? x : m), null); if (!it) return;
+    edits.setSting(it.id, { k, w: undefined }); onSelect(`sting:${it.id}`);
+  };
+  return (
+    <span className="relative" ref={ref}>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="tl-logos" style={{ color: COLORS.textMuted, borderColor: COLORS.border }} className="rounded-lg border px-2.5 py-1 text-xs font-semibold">Logos ▾</button>
+      {open && (
+        <span style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="absolute right-0 top-full mt-1 z-50 rounded-xl border p-3 shadow-xl flex flex-col gap-1 w-[340px]">
+          {STINGS.map((k) => (
+            <span key={k.kind} className="flex items-center gap-1" onPointerEnter={() => setOver(k.kind)} onPointerLeave={() => setOver("")}>
+              <button type="button" onClick={() => put(k.kind)} data-testid={`tl-logo-${k.kind}`} className="flex-1 flex items-center gap-3 text-left rounded-lg p-1.5 hover:bg-white/5">
+                <FxPreview kind={k.kind} play={over === k.kind} />
+                <span className="min-w-0"><span style={{ color: COLORS.textPrimary }} className="block text-[13px] font-semibold">{k.label} <span style={{ color: COLORS.textMuted }} className="text-[11px] font-medium">{k.seconds}s</span></span><span style={{ color: COLORS.textMuted }} className="block text-[11.5px]">{k.use}</span></span>
+              </button>
+              <button type="button" onClick={() => onHear(k.kind)} aria-label={`Hear ${k.label}`} title="Hear it" style={{ color: COLORS.textMuted }} className="rounded-lg px-2 py-1.5 text-xs hover:bg-white/5">▶</button>
+            </span>
+          ))}
+          <span style={{ color: COLORS.textMuted }} className="text-[11.5px] px-1.5 pt-1">Goes in at the cut nearest the playhead, in its own time, so nobody is talked over.</span>
+          <button type="button" onClick={() => { edits.houseSet(); setOpen(false); }} data-testid="tl-house-set" style={{ color: "#7DB6F7", borderColor: COLORS.border }} className="text-left rounded-lg border px-2.5 py-2 mt-1 text-[12.5px] font-semibold hover:bg-white/5">Use the house set: Press on source clips, Opener after the cold open, Sign-off at the end</button>
+        </span>
+      )}
+    </span>
+  );
+}
+// the selected logo: which one, its words, its sound
+function StingEditor({ g, edits, onRemove, onHear }) {
+  const d = STINGS.find((k) => k.kind === g.kind) || {}, key = g.id.slice(6), [w, setW] = useState(g.words);
+  useEffect(() => { setW(g.words); }, [g.id, g.kind, g.words]);
+  const btn = { color: COLORS.textMuted, borderColor: COLORS.border }, field = { backgroundColor: COLORS.bg, color: COLORS.textPrimary, borderColor: COLORS.border };
+  const save = (v) => { const x = String(v || "").trim(); if (!x) { setW(g.words); return; } if (x !== g.words) edits.setSting(key, { w: x.slice(0, 24) }); };
+  return (
+    <div style={{ backgroundColor: "#111318", borderColor: COLORS.border }} className="rounded-xl border px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="tl-inspector">
+      <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-bold">Logo</span>
+      {g.kind === "close" ? <span style={{ color: COLORS.textPrimary }} className="text-xs">Sign-off</span>
+        : <select value={g.kind} onChange={(e) => edits.setSting(key, { k: e.target.value, w: undefined })} aria-label="Which logo" data-testid="tl-sting-kind" style={field} className="rounded-md border px-1.5 py-1 text-xs">{STINGS.filter((k) => k.kind !== "close").map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}</select>}
+      {d.words && <span className="flex items-center gap-1.5"><input value={w} maxLength={24} onChange={(e) => setW(e.target.value)} onBlur={() => save(w)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); }} aria-label="Its words" data-testid="tl-sting-words" style={field} className="rounded-md border px-2 py-1 text-xs w-[150px]" />
+        {d.suggest.map((x) => <button type="button" key={x} onClick={() => { setW(x); save(x); }} style={x === g.words ? { color: "#7DB6F7", borderColor: BLUE } : btn} className="rounded-lg border px-2 py-1 text-[11px] font-semibold">{x}</button>)}</span>}
+      <button type="button" onClick={() => edits.setSting(key, { q: !!g.sound })} aria-pressed={!!g.sound} data-testid="tl-sting-sound" style={g.sound ? { backgroundColor: "rgba(59,142,240,0.16)", color: "#7DB6F7", borderColor: BLUE } : btn} className="rounded-lg border px-2.5 py-1 text-xs font-semibold">{g.sound ? "Sound on" : "Sound off"}</button>
+      <button type="button" onClick={() => onHear(g.kind)} style={btn} className="rounded-lg border px-2.5 py-1 text-xs font-semibold">▶ Hear it</button>
+      <span className="flex-1" />
+      <button type="button" onClick={onRemove} style={btn} className="rounded-lg border px-2.5 py-1 text-xs font-semibold" data-testid="tl-delete"><span className="inline-flex items-center gap-1.5">{I.trash} Take out</span></button>
+    </div>
+  );
+}
 // one transition for the whole edit
 function AllTransitions({ plan, edits }) {
   const [open, setOpen] = useState(false), ref = useOutside(open, () => setOpen(false));
-  const all = plan.fx && plan.fx.all, now = all && typeof all === "object" ? all : { k: all }, d = FX_KINDS.find((k) => k.kind === now.k);
+  const all = plan.fx && plan.fx.all, now = all && typeof all === "object" ? all : { k: all }, d = fxKind(now.k);
   const [where, setWhere] = useState(now.on === "clips" || !all ? "clips" : "all");
   const set = (k, on) => edits.setFxAll(k && k !== "cut" ? { k, on } : null);
   return (
@@ -598,7 +655,7 @@ function AllTransitions({ plan, edits }) {
       {open && (
         <span style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="absolute right-0 top-full mt-1 z-50 rounded-xl border p-3 shadow-xl flex flex-col gap-2">
           <span className="flex gap-1.5">{[["clips", "Into and out of source clips"], ["all", "Every cut"]].map(([k, l]) => <button type="button" key={k} onClick={() => { setWhere(k); if (d) set(now.k, k); }} aria-pressed={where === k} data-testid={`tl-fx-where-${k}`} style={where === k ? { backgroundColor: "rgba(59,142,240,0.16)", color: "#7DB6F7", borderColor: BLUE } : { color: COLORS.textMuted, borderColor: COLORS.border }} className="rounded-lg border px-2.5 py-1 text-xs font-semibold">{l}</button>)}</span>
-          <FxGrid value={d ? now.k : ""} onPick={(k) => { set(k, where); setOpen(false); }} />
+          <FxGrid value={d ? d.kind : ""} onPick={(k) => { set(k, where); setOpen(false); }} />
           <span style={{ color: COLORS.textMuted }} className="text-[11px] max-w-[330px]">This replaces the ones set one by one. Afterwards, click any orange piece on the timeline to change just that one.</span>
         </span>
       )}
@@ -833,11 +890,11 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, selFx, o
         </button>
         {dissolve && (() => {
           // the transition into this block: click it to change it, drag its right edge for its length
-          const S0 = ghost && ghost[`fx:${id}`] ? ghost[`fx:${id}`].seconds : dissolve.seconds, fw = Math.min(w, Math.max(12, x(S0))), on = selFx === id;
+          const S0 = ghost && ghost[`fx:${id}`] ? ghost[`fx:${id}`].seconds : dissolve.pre, fw = Math.min(w, Math.max(12, x(S0))), on = selFx === id;
           return (
             <span style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: fw, backgroundColor: "#FF5A26", color: "#0B0B0C", boxShadow: on ? "inset 0 0 0 2px #fff" : "inset -1px 0 0 rgba(11,11,12,0.5)", borderRadius: 5, overflow: "hidden", zIndex: 3 }} data-testid={`${testid}-fx`} data-kind={dissolve.kind}>
               <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => onSelect(id, true)} title={`${(FX_KINDS.find((k) => k.kind === dissolve.kind) || {}).label} · ${dissolve.seconds.toFixed(1)}s. Click to change it, Delete for a plain cut`} className="absolute inset-0 text-[10.5px] font-extrabold truncate px-0.5">{fw > 44 ? (FX_KINDS.find((k) => k.kind === dissolve.kind) || {}).label : ""}</button>
-              {edits && edits.setFxPart && <span onPointerDown={(e) => drag(e, { value: at + dissolve.seconds, min: at + 0.1, max: at + Math.min(2, seconds / 2), preview: (v) => setGhost(v == null ? null : { [`fx:${id}`]: { at, seconds: v - at } }), commit: (v) => { setGhost(null); edits.setFxPart(id, { s: Math.round((v - at) * 30) / 30 }); } })} title="Drag for its length" className="absolute right-0 top-0 bottom-0 w-[6px] cursor-ew-resize" data-testid={`${testid}-fx-trim`} />}
+              {edits && edits.setFxPart && <span onPointerDown={(e) => drag(e, { value: at + dissolve.pre, min: at + 0.1, max: at + Math.min(1, seconds / 2), preview: (v) => setGhost(v == null ? null : { [`fx:${id}`]: { at, seconds: v - at } }), commit: (v) => { setGhost(null); edits.setFxPart(id, { s: Math.round((v - at) * 60) / 30 }); } })} title="Drag for its length (it runs the same before the cut)" className="absolute right-0 top-0 bottom-0 w-[6px] cursor-ew-resize" data-testid={`${testid}-fx-trim`} />}
             </span>
           );
         })()}
@@ -853,6 +910,8 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, selFx, o
   const music = files.music;
   const mix = plan.mix || { A1: 0, A2: 0, A3: 0, A4: 0, fadeIn: 1, fadeOut: 2, vol: {} };
   const tracks = [
+    ...((plan.stings || []).length ? [{ code: "V7", name: "Logos", v: true, h: 36, blocks: plan.stings.map((g) => block({ key: g.id, id: g.id, at: g.at, seconds: Math.min(g.seconds, total - g.at), title: g.words || (STINGS.find((k) => k.kind === g.kind) || {}).label, short: g.words || (STINGS.find((k) => k.kind === g.kind) || {}).label,
+      style: { backgroundColor: "#0B0B0C", color: "#FF8A60", border: "1px solid #FF5A26" }, testid: `tl-${g.id}` })) }] : []),
     ...(strips.length ? [{ code: "V5", name: "Headline strip", v: true, h: 40, blocks: strips.map((g, i) => block({ key: g.id, id: g.id, at: g.at, seconds: g.seconds,
       title: (g.fields && g.fields.headline) || g.title, short: `Strip ${i + 1}`, sub: `${i === 0 ? "Builds in" : "Headline changes"}${g.stripClock && g.stripClock.last ? " · wipes out" : ""} · ${len(g.seconds)}`,
       style: { backgroundColor: "#FF5A26", color: "#0B0B0C" }, testid: `tl-strip-${g.id}`, trim: trimFor("strip", g) })) }] : []),
@@ -878,7 +937,7 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, selFx, o
       title: it.speaker || "Source audio", short: "Audio", sub: len(it.seconds), style: { backgroundColor: "rgba(167,139,250,0.22)", color: TONE.clip.text }, testid: `tl-a2-${it.id}` })) },
     { code: "A3", name: files.music ? "Music" : "Music · drop it here", h: 40, blocks: music ? [block({ key: "music", id: "music", at: 0, seconds: total, title: `${music.name || "Music"} · level ${music.level == null ? 50 : music.level}`, short: "Music",
       sub: `ducks under speech · fades ${mix.fadeIn}s in, ${mix.fadeOut}s out`, style: { backgroundColor: "rgba(242,178,92,0.2)", color: "#F2B25C" }, testid: "tl-a3-music" })] : [] },
-    { code: "A4", name: "Sound effects", h: 40, blocks: (plan.sfx || []).map((x) => block({ key: x.id, id: x.id, at: x.at, seconds: x.seconds, title: x.kind === "file" ? x.name || "Sound" : (SFX_KINDS.find((k) => k.kind === x.kind) || {}).label || x.kind, short: "SFX",
+    { code: "A4", name: "Sound effects", h: 40, blocks: (plan.sfx || []).map((x) => block({ key: x.id, id: x.id, at: x.at, seconds: x.seconds, title: x.kind === "file" ? x.name || "Sound" : (SFX_KINDS.find((k) => k.kind === x.kind) || {}).label || soundName(x.kind), short: "SFX",
       sub: len(x.seconds), style: { backgroundColor: "#E879F9", color: "#2A0B2E" }, testid: `tl-a4-${x.id}`, trim: trimFor("sfx", x) })) },
   ];
 
@@ -908,6 +967,7 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, selFx, o
         {empties > 0 && <button type="button" onClick={onNextEmpty} data-testid="tl-next-empty" style={{ color: "#93C5FD", borderColor: "#2F5687" }} className="rounded-lg border px-2.5 py-1 text-xs font-semibold" title="Go to the next shot with no photo or clip in it">Next empty shot · {empties} left</button>}
         <span style={{ color: COLORS.textMuted }} className="text-xs flex-1 min-w-[150px]">Drag a block to move it, its edges to trim. <b>?</b> for more</span>
         {edits && edits.setFxAll && <AllTransitions plan={plan} edits={edits} />}
+        {edits && edits.setSting && <LogoMenu plan={plan} items={items} edits={edits} now={() => clk.get()} onSelect={onSelect} onHear={(k) => sound.start(0, { only: k })} />}
         {edits && edits.addSfx && <SfxMenu onAdd={(k) => edits.addSfx(k, clk.get())} onHear={(k) => sound.start(0, { only: k })} onAuto={() => edits.addSfx("auto")} hasGfx={plan.graphics.length > 0} />}
         {edits && edits.count > 0 && <button type="button" onClick={edits.reset} style={{ color: COLORS.textMuted, borderColor: COLORS.border }} className="rounded-lg border px-2.5 py-1 text-xs font-semibold" title="Put every trim and move back to how Clip Studio made it">Reset {edits.count} edit{edits.count === 1 ? "" : "s"}</button>}
         <div className="flex items-center gap-2">
