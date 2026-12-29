@@ -518,6 +518,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     () => pickerGroups(tasks, { includeDone: !!isSupervisor, profiles }),
     [tasks, isSupervisor, profiles]
   );
+  // the outlet whose footage this is, credited on the headline strip ("SOURCE: FOX NEWS")
+  const sourceOutlet = (taskContext && ((taskContext.event && taskContext.event.organization) || (taskContext.autoSource && taskContext.autoSource.channelName))) || "";
   const [olderPackages, setOlderPackages] = useState({});
   const selectedTask = (tasks || []).find((x) => x.id === taskId);
   const selectedDone = !!(selectedTask && selectedTask.status === "done");
@@ -2432,8 +2434,6 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     wantAnchorScript ? "Anchor" : null, wantInterviewScript ? "Interview" : null, wantReactionScript ? "Reaction" : null,
   ].filter(Boolean).join(" · ");
   const WS = { bg: "#0A0B0E", bar: "#121419", rail: "#0E1014", card: "#161920", line: "#262B34", text: "#F4F5F7", soft: "#C9CED8", muted: "#9BA2B0" };
-  // the outlet whose footage this is, credited on the headline strip ("SOURCE: FOX NEWS")
-  const sourceOutlet = (taskContext && ((taskContext.event && taskContext.event.organization) || (taskContext.autoSource && taskContext.autoSource.channelName))) || "";
   const transcriberEl = transFile ? createPortal(
     <Transcriber file={transFile} elevenKey={(aiConfig && aiConfig.elevenKey) || ""} keyterms={transKeyterms()} moreTerms={() => import("../lib/congressId").then(({ loadPeople }) => loadPeople()).then((ps) => ps.map((x) => x.name).filter(Boolean))}
       suggest={keys.anthropic ? (lines, signal) => suggestSpeakers({ lines, task: taskContext, apiKey: keys.anthropic, model: voPlanFor("lean").think, signal }) : null}
