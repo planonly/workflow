@@ -107,8 +107,10 @@ export async function makeCompositor({ plan, items, files, graphics, verticals =
   const { createRunner } = await import("./bespoke/sandbox");
   const under = makeUnder({ plan, items, files });
   const layers = [
-    ...graphics.filter((g) => !g.stripClock).map((g) => ({ g, z: 1, track: "V3" })),
+    ...graphics.filter((g) => !g.stripClock && !g.overlay).map((g) => ({ g, z: 1, track: "V3" })),
     ...verticals.map((g) => ({ g, z: 2, track: "V2" })),
+    // name plates, locators, the source line: their own track, over everything but the strip
+    ...graphics.filter((g) => !g.stripClock && g.overlay).map((g) => ({ g, z: 2.5, track: "V4" })),
     ...graphics.filter((g) => g.stripClock).map((g) => ({ g, z: 3, track: "V5" })),
   ].map((l) => ({ ...l, code: codeFor(l.g), dur: cardDur(l.g), from: l.g.at, to: l.g.at + Math.max(cardDur(l.g), l.g.seconds || 0) }))
     .filter((l) => l.code && l.g.at != null).sort((a, b) => a.z - b.z || a.from - b.from);
@@ -129,7 +131,7 @@ export async function makeCompositor({ plan, items, files, graphics, verticals =
       const hidden = opt.hidden || {};
       ctx.save(); ctx.setTransform(sx, 0, 0, sx, 0, 0);
       plate(ctx, T);
-      const mb = hidden.V4 ? null : (plan.morph || []).find((m) => T >= m.at && T < m.at + m.seconds);
+      const mb = hidden.V6 ? null : (plan.morph || []).find((m) => T >= m.at && T < m.at + m.seconds);
       const uopt = { live: !!opt.live, sound: !!opt.sound, volume: opt.volume, volumeOf: (c) => gainOf(plan, c), skip: { clips: !!hidden.V1, shots: !!hidden.V2 } };
       let footage;
       if (mb) { await drawMorph(ctx, T, { beats: plan.morph, slug }, (c, tt, ww, hh) => under.draw(c, tt, ww, hh, uopt)); footage = true; }

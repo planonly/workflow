@@ -78,6 +78,8 @@ const smooth = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.
 const overshoot = (x, s = 1.6) => { x = clamp(x); const c = s + 1; return 1 + c * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2); };
 // a quick pop in: grows past full size and settles
 const popIn = (x) => overshoot(x, 2.4);
+// an exit with a little anticipation: it leans the other way first, then goes
+const backIn = (x, s = 1.7) => { x = clamp(x); return (s + 1) * x * x * x - s * x * x; };
 // the thin orange leading edge that carries a wipe across, then disappears
 function wipeEdge(ctx, x, y, w, h, p) {
   if (p <= 0.001 || p >= 0.999) return;
@@ -417,22 +419,34 @@ function makePress(kit) {
       ctx.save(); ctx.font = nameF; const nw = ctx.measureText(String(o.name || "")).width; ctx.font = roleF;
       const extra = o.place ? 60 + String(o.place).length * 15 : 0;
       const w = Math.max(620, nw + 100, ctx.measureText(String(o.role || "")).width + 80 + extra); ctx.restore();
-      if (!noRow) pr.labelRow(ctx, t, x, 846, o.tag ? String(o.tag).toUpperCase() : "THE FOUNDING PRESS", { at, mono: !!o.tag, loop: o.loop, words: o.words });
+      // THE EXIT (o.out = when it starts, 0.7s): the role bar tucks back up under the name, the name bar snaps back
+      // into its orange edge (leaning out a touch first), then the edge folds shut and the plate is gone
+      const e = o.out != null ? clamp((t - o.out) / 0.7) : 0;
+      if (e >= 1) return { w };
+      const eR = smooth(clamp(e / 0.35)), eN = backIn(clamp((e - 0.2) / 0.5)), eE = smooth(clamp((e - 0.62) / 0.38));
+      // never faded (a fade over the green screen keys green): the label row folds back into the F, then the F goes
+      if (!noRow) { const eL = backIn(clamp(e / 0.45)); ctx.save(); ctx.beginPath(); ctx.rect(x, 846 + 22 * eE, 44 + 1000 * (1 - eL), 44 * (1 - eE)); ctx.clip(); pr.labelRow(ctx, t, x, 846, o.tag ? String(o.tag).toUpperCase() : "THE FOUNDING PRESS", { at, mono: !!o.tag, loop: o.loop, words: o.words }); ctx.restore(); }
       const bAt = at + (noRow ? 0 : 0.14);
-      pr.sweep(ctx, t, x, 890, w, 88, bAt, () => {
-        ctx.fillStyle = P.paper; ctx.fillRect(x + 10, 890, w - 10, 88); ctx.fillStyle = P.signal; ctx.fillRect(x, 890, 10, 88);
-      });
-      if (o.loop === "glint") pr.glint(ctx, t, x + 10, 890, w - 10, 88, bAt + 1.4, 5);
-      pr.rise(ctx, t, String(o.name || ""), x + 40, 952, nameF, P.ink, bAt + 0.22, { clip: [x, 890, w, 88], tracking: "-1px" });
-      // the role bar drops out from under the name bar
-      const d = smooth(step(t, bAt + 0.42, 0.5));
+      // the role bar drops out from under the name bar (and tucks back in on the way out)
+      const d = smooth(step(t, bAt + 0.42, 0.5)) * (1 - eR);
       if (d > 0) {
         ctx.save(); ctx.beginPath(); ctx.rect(x, 978, w, 48); ctx.clip(); ctx.translate(0, -48 * (1 - d));
         ctx.fillStyle = P.ink; ctx.fillRect(x, 978, w, 48);
         ctx.font = roleF; if ("letterSpacing" in ctx) ctx.letterSpacing = "-0.3px"; ctx.fillStyle = P.onInk; ctx.textBaseline = "alphabetic"; ctx.fillText(String(o.role || ""), x + 40, 1011);
-        if (o.place) { const rw = ctx.measureText(String(o.role || "")).width; ctx.fillStyle = P.signal; ctx.fillRect(x + 40 + rw + 18, 999, 7, 7); ctx.font = pr.mono(700, 20); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; ctx.fillText(String(o.place).toUpperCase(), x + 40 + rw + 40, 1010); }
+        if (o.place) { const rw = ctx.measureText(String(o.role || "")).width; ctx.fillStyle = P.signal; ctx.fillRect(x + 40 + rw + 18, 999, 7, 7); ctx.font = pr.mono(700, 20); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; ctx.fillText(String(o.place).toUpperCase(), x + 40 + rw + 36, 1010); }
         ctx.restore();
       }
+      // the name bar: in through the sweep; out by retracting into its edge, the edge folding shut
+      ctx.save(); ctx.beginPath(); ctx.rect(x, 890 + 44 * eE, 10 + (w - 10) * (1 - eN), 88 * (1 - eE)); ctx.clip();
+      pr.sweep(ctx, t, x, 890, w, 88, bAt, () => {
+        ctx.fillStyle = P.paper; ctx.fillRect(x + 10, 890, w - 10, 88); ctx.fillStyle = P.signal; ctx.fillRect(x, 890, 10, 88);
+      });
+      // WHILE IT HOLDS: a light passes over the name every few seconds, and a paper tick runs down the orange edge
+      const held = bAt + 1.3;
+      if (o.loop !== "" && !e) { pr.glint(ctx, t, x + 10, 890, w - 10, 88, held, 4.5); }
+      if (t > held && !e) { const ph = ((t - held) % 3.2) / 0.9; if (ph < 1) { const yy = 890 + (88 + 26) * smooth(ph) - 26; ctx.fillStyle = P.paper; ctx.fillRect(x + 2, yy, 6, 26); } }
+      pr.rise(ctx, t, String(o.name || ""), x + 40, 952, nameF, P.ink, bAt + 0.22, { clip: [x, 890, w, 88], tracking: "-1px" });
+      ctx.restore();
       return { w };
     },
     // THE LOCATOR: where the story is, top left under the logo row
@@ -440,16 +454,25 @@ function makePress(kit) {
       const x = 96, y = 140, at = o.at || 0, place = String(o.place || "").toUpperCase(), detail = String(o.detail || "").toUpperCase();
       ctx.save(); ctx.font = pr.sans(800, 30); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; const pw = ctx.measureText(place).width;
       ctx.font = pr.mono(500, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "1.5px"; const dw = detail ? ctx.measureText(detail).width + 40 : 0; ctx.restore();
+      // THE EXIT (o.out, 0.7s): everything folds back into the square, which gives a last beat, spins a quarter turn and pops out
+      const e = o.out != null ? clamp((t - o.out) / 0.7) : 0;
+      if (e >= 1) return { w: pw + 70 + dw };
+      const eP = backIn(clamp(e / 0.55)), eS = clamp((e - 0.5) / 0.5);
+      const full = pw + 70 + dw, keep = 50;
+      ctx.save(); ctx.beginPath(); ctx.rect(x, y, eS > 0 ? 0 : keep + (full - keep) * (1 - eP), 56); ctx.clip();
       pr.sweep(ctx, t, x, y, pw + 70, 56, at, () => pr.bite(ctx, x, y, pw + 70, 56, P.ink, 12));
-      const sq = popIn(step(t, at + 0.3, 0.4));
-      // while it holds, the square beats like an on-air light
-      const beat = t > at + 1.2 ? 1 + 0.22 * Math.max(0, Math.sin((((t - at - 1.2) % 2) / 2) * Math.PI * 2)) : 1;
-      if (sq > 0) { ctx.save(); ctx.translate(x + 32, y + 28); ctx.scale(sq * beat, sq * beat); ctx.fillStyle = P.signal; ctx.fillRect(-10, -10, 20, 20); ctx.restore(); }
       pr.rise(ctx, t, place, x + 56, y + 40, pr.sans(800, 30), P.paper, at + 0.25, { clip: [x, y, pw + 70, 56], tracking: "2px" });
       if (detail) {
         pr.sweep(ctx, t, x + pw + 70, y, dw, 56, at + 0.4, () => { ctx.fillStyle = P.paper; ctx.fillRect(x + pw + 70, y, dw, 56); });
         pr.rise(ctx, t, detail, x + pw + 90, y + 36, pr.mono(500, 19), P.onPaper, at + 0.6, { clip: [x + pw + 70, y, dw, 56], tracking: "1.5px" });
       }
+      ctx.restore();
+      if (eS > 0) { ctx.save(); ctx.translate(x + 25, y + 28); ctx.scale(1 - smooth(eS), 1 - smooth(eS)); pr.bite(ctx, -25, -28, 50, 56, P.ink, 12); ctx.restore(); }
+      const sq = popIn(step(t, at + 0.3, 0.4));
+      // while it holds, the square beats like an on-air light; on the way out, one last beat, then a quarter turn and gone
+      const beat = t > at + 1.2 && !e ? 1 + 0.22 * Math.max(0, Math.sin((((t - at - 1.2) % 2) / 2) * Math.PI * 2)) : 1;
+      const out = e > 0 ? (eS > 0 ? 1 - popIn(eS) * 0 - smooth(eS) : 1 + 0.25 * Math.sin(Math.PI * clamp(e / 0.5))) : 1;
+      if (sq > 0 && out > 0) { ctx.save(); ctx.translate(x + 32, y + 28); ctx.rotate((Math.PI / 2) * smooth(eS)); ctx.scale(sq * beat * out, sq * beat * out); ctx.fillStyle = P.signal; ctx.fillRect(-10, -10, 20, 20); ctx.restore(); }
       return { w: pw + 70 + dw };
     },
 

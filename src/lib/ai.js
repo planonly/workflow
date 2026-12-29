@@ -2242,7 +2242,7 @@ export async function redoShots({ block, transcript = "", title = "", apiKey, mo
 // the date, for the model: it doesn't know it, and asks for last year's pictures otherwise
 export const todayIs = () => new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
 
-export async function generateVisuals({ voiceover, transcript = "", title = "", noSearch = false, apiKey, model, onStatus, signal, lean = false, free = false, fmt = "explainer", morph = false }) {
+export async function generateVisuals({ voiceover, transcript = "", title = "", noSearch = false, apiKey, model, onStatus, signal, lean = false, free = false, fmt = "explainer", morph = false, noCustom = false }) {
   // lean: no searching here; the script step already searched, and every search is a cent
   if (lean) noSearch = true;
   const blocks = (voiceover.blocks || []);
@@ -2268,7 +2268,8 @@ THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for 
 ${String(transcript || "").slice(0, 60000)}`;
   // the animator decides the look: briefs say what to get across, never how it looks
   const freeNote = true ? `\n\nTHE ANIMATOR DESIGNS EVERYTHING THIS TIME: write each animation's "brief" as the idea only: what the viewer must understand by the end, the facts it shows, and which words of the narration each fact belongs to. Don't describe layout, shapes, colours, style, icons, beats or motion: the animator decides all of that. "map" is still given when geography matters.` : "";
-  const messages = [{ role: "user", content: user + freeNote }];
+  const noCustomNote = noCustom ? "\n\nNO CUSTOM ANIMATIONS THIS TIME (the editor switched them off): graphics only from the house templates (the headline strip, lower thirds, locators, the source line, maps). Never a \"custom\" graphic, never a half-screen one. Put the effort into the shots." : "";
+  const messages = [{ role: "user", content: user + freeNote + noCustomNote }];
   const status = (s) => onStatus && onStatus(s.phase === "writing" ? { ...s, field: "Designing the animations and shots…", labels: [] } : s);
   let { parsed, text } = await streamAndParse({ system: VISUALS_RULES, messages, model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 5, onStatus: status, signal, stage: "Planning animations and shots" });
   let check = checkVisuals(parsed, targets, blocks, fmt);
@@ -2945,7 +2946,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     onStatus && onStatus({ phase: "shape", key: "script", value: { ...shapeOf(vo), searches: searchCount || 0, final: true } });
     try {
       stage("visuals", "active");
-      const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal, lean: plan.lean, free: plan.free, fmt, morph: !!(task && task.morph && (fmt === "article" || fmt === "explainer")) });
+      const vis = await generateVisuals({ voiceover: vo, transcript, title, noSearch, apiKey, model, onStatus, signal, lean: plan.lean, free: plan.free, fmt, noCustom: !!(task && task.noCustom), morph: !!(task && task.morph && (fmt === "article" || fmt === "explainer")) });
       if (vis) {
         // Custom animations: designed and checked now, a few at a time, so
         // they're ready when the package opens. One that fails keeps a note
@@ -2969,6 +2970,8 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
         const headlines = hasStrip ? await latestHeadlines() : null;
         Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.map((g) => (g && g.kind === "pkg" ? pkgGraphic(g, headlines, fmt === "segment" ? "NEWS" : fmt === "clipAnalysis" ? "HILL" : "EXPLAINER") : g)).filter(Boolean); });
         Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.map((g) => (g && g.kind !== "custom" ? toCustom(g) : g)).filter(Boolean); });
+        // custom animations switched off for this task: only the house templates (strip, name plates, places, maps) stay
+        if (task && task.noCustom) Object.values(vis.byId).forEach((b) => { if (Array.isArray(b.graphics)) b.graphics = b.graphics.filter((g) => g && g.pkg); });
         // Hill Desk: never more than four custom animations, whatever the planner sent (first four in the video's order),
         // and the clip plays full screen: nothing but package graphics (lower third, strip) over it
         if (fmt === "clipAnalysis") {

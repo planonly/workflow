@@ -535,6 +535,18 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
       Morphing animation
     </label>
   ) : null;
+  // every desk: custom animations (the designed ones on V3) can be switched off before generating (remembered per task);
+  // the strip, name plates, places and maps are house templates and stay
+  const [customOn, setCustomOnState] = useState(true);
+  useEffect(() => { try { setCustomOnState(!(selectedTask && localStorage.getItem(`wfc-nocustom-${selectedTask.id}`) === "1")); } catch (e) { setCustomOnState(true); } }, [selectedTask && selectedTask.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setCustomOn = (v) => { setCustomOnState(v); try { if (selectedTask) localStorage.setItem(`wfc-nocustom-${selectedTask.id}`, v ? "0" : "1"); } catch (e) { /* private mode */ } };
+  const customToggle = selectedTask ? (
+    <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer select-none" style={{ color: customOn ? "rgba(255,255,255,0.7)" : "#FF5A26" }} data-testid="ws-custom-toggle"
+      title="Custom animations are designed one by one for V3. Off: only the house graphics (strip, name plates, places, maps). Cheaper and faster.">
+      <input type="checkbox" checked={customOn} onChange={(e) => setCustomOn(e.target.checked)} style={{ accentColor: "#FF5A26" }} />
+      Custom animations
+    </label>
+  ) : null;
   // an Explainer Desk task whose source is an article (the article watcher's, or one made by hand):
   // its source text is the article, so the screen asks for that, not a transcript
   const isArticle = !!(selectedTask && selectedTask.outputType === "voiceover" && selectedTask.sourceKind === "article");
@@ -849,7 +861,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         history: next, apiKey: keys.anthropic, model: keys.model, mode: keys.voMode, designFree: keys.designFree,
         signal: controller.signal, wantReactionScript: voRun ? false : wantReactionScript, noSearch,
         transcript, title: selectedTask ? selectedTask.title : "",
-        task: voRun ? { ...(taskContext || {}), verifiedPeople, adOptions: keys.adOptions, ...(isExplainer && morphOn ? { morph: true } : {}), ...(forced || {}) } : undefined,
+        task: voRun ? { ...(taskContext || {}), verifiedPeople, adOptions: keys.adOptions, ...(isExplainer && morphOn ? { morph: true } : {}), ...(customOn ? {} : { noCustom: true }), ...(forced || {}) } : undefined,
         onStatus: (s) => {
           lastStatusAtRef.current = Date.now();
           const nowMs = Date.now() - runStartRef.current;
@@ -1117,8 +1129,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     const news = !!(forResult && forResult.desk === "news");
     const nw = video.newsworthy || {};
     const excerpt = momentExcerpt(transcript, video.segmentStartsWith, video.segmentEndsWith);
-    const ctx = news ? { ...(taskContext || {}), title: video.segmentLabel && video.segmentStartsWith ? video.segmentLabel : (taskContext && taskContext.title) || "", verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions, ...(forced || {}) }
-      : { ...(taskContext || {}), outputType: "voiceover", voFormat: "clipAnalysis", voAngle: nw.angle || "", momentWhy: nw.why || "",
+    const ctx = news ? { ...(taskContext || {}), ...(customOn ? {} : { noCustom: true }), title: video.segmentLabel && video.segmentStartsWith ? video.segmentLabel : (taskContext && taskContext.title) || "", verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions, ...(forced || {}) }
+      : { ...(taskContext || {}), ...(customOn ? {} : { noCustom: true }), outputType: "voiceover", voFormat: "clipAnalysis", voAngle: nw.angle || "", momentWhy: nw.why || "",
       title: video.titleDescriptive || video.titleQuote || (taskContext && taskContext.title) || "", verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions, ...(forced || {}) };
     setHillProg({ key, i, n, stage: "Starting", t0: Date.now() });
     setHillVo({ stages: {}, anims: [], thought: "", preview: null, searches: [] });
@@ -2540,6 +2552,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
           Options <span style={{ color: WS.muted, fontWeight: 500, fontSize: 11, marginLeft: 6 }}>{optionsSummary}</span>
         </button>
         {!busy && morphToggle}
+        {!busy && customToggle}
         {busy ? (
           <button onClick={() => abortControllerRef.current && abortControllerRef.current.abort()} data-testid="ws-cancel"
             style={{ ...wsBtn, borderColor: COLORS.danger, fontWeight: 700 }}>Cancel</button>
@@ -2958,6 +2971,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       className="disabled:cursor-not-allowed">{isSegment ? "Generate news segment" : isVoTask ? "Generate explainer video" : hillDesk ? (wantMultipleVideos ? "Generate videos" : "Generate video") : "Generate package"}</button>
                     <button onClick={() => setOptionsOpen(true)} style={wsBtn}>Change options</button>
                     {morphToggle}
+                    {customToggle}
                   </div>
                   {!transcript.trim() && <p style={{ color: WS.muted }} className="text-xs">{isArticle ? "Add the article's text first." : "Add a transcript first."}</p>}
                 </div>
