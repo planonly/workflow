@@ -1801,6 +1801,10 @@ export const NEWS_SEGMENT_FORMAT = `FORMAT: NEWS SEGMENT (the News Desk). The so
   - AN OPINION SHOW (a host's commentary or monologue, not reporting): it becomes The Founding Press's own opinion segment. The host's argument is told as our view, in our words, said plainly as ours, never credited back to the host or the show ("Hannity argued" is never used). Facts in it are still checked and still credited where a viewer would want to know. Clips come from the newsmakers the host played, not from the host.
   CLIPS: soundbites together stay at about a third of the running time at most (more and YouTube treats it as reused content); when the source has more, keep the strongest and report the rest in narration.
   FACT CHECK: your searches are only for checking what the segment says: names and titles, numbers, dates, places and claims. The transcript is made automatically and mishears numbers and names; where it or the segment is wrong, say it correctly (and record it in "misheard"). Never add a fact the segment didn't have, except a correction.
+  A CORRECTION goes in the first narration after the wrong claim (right after the cold open, if the cold open made it), and is stated as the fact, with who says so: "The Pentagon's own count is lower: four bombs, from four F-35s." Never announce it: no "a correction", "to correct", "to clarify", "for the record", "actually". If the cold open's wrong claim can't be corrected in a sentence, end the cold open before it.
+  EVERY SENTENCE OF NARRATION is either a line of the segment in our words or a correction. Never a sentence about how someone framed things, what they chose to lead with, what they did or didn't say, or what it means: that is a take. Never "reporting says…" or "it remains unclear": a fact has a named source or it is left out.
+  CONTEXT: every person, place and event mentioned is clear to someone who saw nothing else (who is celebrating, and what).
+  CLIPS start where the speaker's thought starts: never describe in narration part of a soundbite and then play the soundbite without it. Their footage (cold open and clips together) stays at a third of the running time or less: cut a soundbite to its essential lines rather than paraphrase around it.
   LENGTH: about the source's own length; it covers what the source covers, no more.
   TONE: a network news anchor. Authoritative, clear, sentences that connect into a story (never a list of facts), active verbs, names and titles in full the first time. It's a YouTube video, watched any time: never "tonight" or "this evening".`;
 
@@ -1933,7 +1937,7 @@ const layoutSpec = (fmt) => PACKAGING_ASK(fmt).split("Choose the layout the app 
 // THE PACKAGE, DECIDED FIRST: before any script, two or three candidate videos, each a story with the thumbnail
 // and title that sell it and what the opening must deliver. One is chosen; the script is written from it.
 const PLAN_PACKAGES = (fmt) => `You plan YouTube news videos for The Founding Press. Before anything is written, decide what the video IS, the way a viewer will meet it: the thumbnail first (seen at about 170 pixels wide on a phone), the title beside it, then the first seconds, which must confirm the click, and the rest, which must deliver it.
-${fmt === "segment" ? "The source is another outlet's news segment, possibly hours old. FIRST search for what has happened since it aired (two or three searches): the story today may not be the story the segment told. Build on the newest facts.\n" : fmt === "clipAnalysis" ? "The source is a hearing or session transcript. The story is almost always in it: the clash, the admission, the sharpest exchange. Choose the moment; research comes later.\n" : "The source is a news article. It is the whole story: decide from it alone, no outside facts.\n"}
+${fmt === "segment" ? "The source is another outlet's news segment, and the video remakes it as it is: plan the packaging from the segment itself, with no research. The thumbnail and title can only promise what the segment says.\n" : fmt === "clipAnalysis" ? "The source is a hearing or session transcript. The story is almost always in it: the clash, the admission, the sharpest exchange. Choose the moment; research comes later.\n" : "The source is a news article. It is the whole story: decide from it alone, no outside facts.\n"}
 Write TWO or THREE candidate packages: genuinely different ways into the same source (different stories, not three thumbnails for one story). Each is a whole video:
   "story": what this video is about, in one sentence;
   "question": the question it answers for the viewer;
@@ -1945,12 +1949,12 @@ ${layoutSpec(fmt)}
     with "photos" (each described so closely an editor who doesn't know the story recognises the right picture; for a thumbnail the face and its expression matter most: tense, mid-sentence, looking at the other person, never a flat official portrait unless that is all there is): [ { "slot": "a", "what": "exactly who or what, and the moment", "look": { "frame": "how close (face close-up, head and shoulders, wide)", "detail": "who exactly, their expression or action, which way they face, the background", "when": "the event and date it must come from", "avoid": "what would be the wrong picture (an old portrait, someone else, stock)", "else": "the next best picture" }, "find": [ { "q": "a search, exact names in quotes", "where": "images" } ] } ];
   "title": the title beside it, under 70 characters, telling one story with the thumbnail without repeating its words (it gives who, what and the stakes);
   "opening": what the first ten seconds must say to confirm the click.
-Every candidate must be fully supported by the source${fmt === "segment" ? " and your searches" : ""}: no promise the facts can't keep, no framing the facts don't support. Then choose the strongest: the clearest story, the one the facts carry best, the one a viewer would most want explained.
+Every candidate must be fully supported by the source: no promise the facts can't keep, no framing the facts don't support. Then choose the strongest: the clearest story, the one the facts carry best, the one a viewer would most want explained.
 Return ONLY JSON: { "candidates": [ { "story": "", "question": "", "promise": "", "ending": "", "thumb": {}, "title": "", "opening": "" } ], "chosen": 0, "why": "one sentence" }`;
 
 async function planPackages({ source, fmt, apiKey, model, signal, onStatus, noSearch }) {
   const { parsed, searchCount } = await streamAndParse({ system: PLAN_PACKAGES(fmt), messages: [{ role: "user", content: String(source).slice(0, 90000) }], model, apiKey, maxTokens: 8000,
-    maxSearches: fmt === "segment" && !noSearch ? 3 : 0, onStatus, signal, stage: "The package: what this video is" });
+    maxSearches: 0, onStatus, signal, stage: "The package: what this video is" });
   const cands = (parsed && Array.isArray(parsed.candidates) ? parsed.candidates : []).filter((c) => c && c.story && c.thumb && c.title).slice(0, 3);
   if (!cands.length) return null;
   const chosen = Math.max(0, Math.min(cands.length - 1, +parsed.chosen || 0));
@@ -2437,6 +2441,8 @@ export function listyFlaws(vo) {
     const first = ss[0] || "";
     if (wordsIn(first) <= 10 && !/\d/.test(first) && !/^our (view|take)\b/i.test(first) && /\b(is|are|comes?|turns?|rests?|matters?|remains?|starts?|begins?|hinges?|centers?|lies)\b/i.test(first))
       out.push({ id: b.id, line: first, why: "opens by announcing the block's topic instead of telling it. Start with the fact itself" });
+    ss.forEach((x) => { if (/\b(a |one )?(correction|correcting|to correct|to clarify|clarification|for the record)\b/i.test(x)) out.push({ id: b.id, line: x, why: "announces a correction. State the right fact with who says so, and nothing about correcting" }); });
+    ss.forEach((x) => { if (/\b(reporting|reports) (on [^,.]{0,40})?(says?|suggests?|indicates?)\b|\bremains? unclear\b/i.test(x)) out.push({ id: b.id, line: x, why: "vague: name who reported it, or leave it out" }); });
     ss.forEach((x) => { if (CITE.test(x)) out.push({ id: b.id, line: x, why: "a legal citation on air (section number, case name). Say what the law or ruling does to people instead" }); });
     ss.forEach((x) => { if (/\b(tonight|this evening|good evening)\b/i.test(x)) out.push({ id: b.id, line: x, why: "a YouTube video is watched any time: no 'tonight' or 'this evening'" }); });
   });
@@ -2828,7 +2834,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     const fmtNote = formatNote(fmt) + (vo.wordBudget ? hillBudgetNote(vo.wordBudget) : "");
     onStatus && onStatus({ phase: "shape", key: "script", value: { ...shapeOf(vo), searches: searchCount || 0 } });
     // a broadcast source opens on the intro the writer was given (picked from the transcript before writing)
-    const intro = broadcastSource(task) ? anchorIntro(cleanTranscript(transcript)) : null;
+    const intro = broadcastSource(task) ? anchorIntro(cleanTranscript(transcript), { maxWords: fmt === "segment" ? 55 : 90 }) : null;
     if (intro) vo.coldOpen = { ...intro, why: (vo.coldOpen && vo.coldOpen.why) || intro.why };
     // the cold open starts on the story, not on the anchor's handoff into it ("We do want to get to some other news.")
     if (vo.coldOpen && vo.coldOpen.quote) {

@@ -69,7 +69,7 @@ export function snapClip(clip, transcript, { withQuestion = true, maxWords = 45 
 // A cold open never ends on the anchor's handoff ("Here is the FBI's director, Kash Patel, on Saturday…",
 // "Take a listen", "Joining us now…"): the viewer would be promised someone the video never plays. The handoff
 // sentence (and anything after it) is dropped, as long as at least one sentence of the intro is left.
-const HANDOFF = /^(?:here(?:'s| is| are| was)\b|take a listen|listen to\b|let's (?:listen|hear|go|take a listen)|we (?:go|turn) (?:now )?to\b|joining (?:us|me)\b|.{0,60}\bjoins us\b|more (?:now )?from\b|(?:he|she|they) (?:spoke|sat down|talked) (?:with|to)\b|watch\b)/i;
+const HANDOFF = /^(?:here(?:'s| is| are| was)\b|take a listen|have a listen|listen(?:ing)? (?:to|in)\b|let'?s (?:listen|hear|go|take a (?:listen|look)|play|roll|bring (?:in|up)|check (?:in|out))\b|(?:we'?ll|we will|we want to|i want to) (?:play|show|hear|listen)\b|(?:play|roll) (?:it|that|the (?:tape|sound|clip))\b|we (?:go|turn) (?:now )?to\b|joining (?:us|me)\b|.{0,60}\bjoins us\b|more (?:now )?from\b|(?:he|she|they) (?:spoke|sat down|talked) (?:with|to)\b|watch\b)/i;
 export function dropHandoff(clip) {
   if (!clip || !clip.quote) return clip;
   const sentences = String(clip.quote).match(/[^.!?]+(?:[.!?]+["”’)]*|$)/g) || [];
