@@ -2485,22 +2485,70 @@ STRICT
 
 Return ONLY JSON: { "blocks": [ { "id": "the block id", "text": "the narration, in full" } ] } — one entry for every narration block, in order.`;
 
-async function writeNarration({ vo, transcript, apiKey, model, onStatus, signal, extra = "" }) {
+async function writeNarration({ vo, transcript, apiKey, model, onStatus, signal, extra = "", fmt = "" }) {
+  const news = fmt === "segment";
   const parts = [];
   if (vo.coldOpen && (vo.coldOpen.quote || vo.coldOpen.startsWith)) parts.push(`COLD OPEN (source clip) — ${vo.coldOpen.speaker || ""}: "${vo.coldOpen.quote || vo.coldOpen.startsWith}"`);
   vo.blocks.forEach((b) => parts.push(b.type === "vo"
-    ? `[${b.id}] NARRATION — beat: ${b.label || ""}\n  learns: ${b.learns || "(not planned)"}\n  open at the end: ${b.open || "(none — closing block)"}${Array.isArray(b.pictures) && b.pictures.length ? `\n  pictures it carries: ${b.pictures.join(" | ")}` : ""}\n  first draft (for its facts only; rewrite it): ${b.text}`
+    ? `[${b.id}] NARRATION — beat: ${b.label || ""}${news ? "" : `\n  learns: ${b.learns || "(not planned)"}\n  open at the end: ${b.open || "(none — closing block)"}`}${Array.isArray(b.pictures) && b.pictures.length ? `\n  pictures it carries: ${b.pictures.join(" | ")}` : ""}\n  first draft (for its facts only; rewrite it): ${b.text}`
     : `[${b.id}] SOURCE CLIP — ${b.speaker || ""}: "${b.quote || b.startsWith || ""}"`));
   const st = vo.story || {};
-  const plan = `THE STORY\nAngle: ${vo.angle || ""}\nInsight (what a viewer who saw the broadcast still learns): ${st.insight || ""}\nQuestion: ${st.question || ""}\nPromise: ${st.promise || ""}\nPayoff: ${st.payoff || ""}\nArc: ${(st.arc || []).join(" → ")}${researchText(vo)}`;
+  const plan = news ? `THE SEGMENT: ${vo.angle || ""}${researchText(vo)}` : `THE STORY\nAngle: ${vo.angle || ""}\nInsight (what a viewer who saw the broadcast still learns): ${st.insight || ""}\nQuestion: ${st.question || ""}\nPromise: ${st.promise || ""}\nPayoff: ${st.payoff || ""}\nArc: ${(st.arc || []).join(" → ")}${researchText(vo)}`;
   onStatus && onStatus({ phase: "writing", field: "Writing the narration as one story…", labels: [] });
   const { parsed } = await streamAndParse({
-    system: WRITER_RULES,
+    system: news ? NEWS_WRITER_RULES : WRITER_RULES,
     messages: [{ role: "user", content: `${plan}\n\nTHE VIDEO, IN ORDER:\n\n${parts.join("\n\n")}\n\nTHE SOURCE TRANSCRIPT (for facts only):\n${String(transcript || "").slice(0, 40000)}${extra}` }],
     model, apiKey, maxTokens: 16000, maxSearches: 0, signal, stage: "Writer pass",
   });
   return parsed && Array.isArray(parsed.blocks) ? parsed.blocks : null;
 }
+
+// NEWS DESK has its own writer and viewer's read. The general ones ask for depth, open questions and a payoff; a
+// remake wants none of those, and an override at the end of the request lost to them too often.
+const NEWS_WRITER_RULES = `You write the anchor's narration for a news segment on The Founding Press, a YouTube news channel. The segment remakes another outlet's segment: the same story, told in the same order, with the same soundbites, in our own words, with the facts checked. The clips and their order are fixed. You rewrite the narration between them, every line, for the ear.
+
+WHAT YOU MAY SAY. Every sentence is one of these, and nothing else:
+  - a line of the source segment, in our words;
+  - a corrected fact, stated plainly with who says so ("The Pentagon's own count is four."), never announced as a correction;
+  - a clause of settled background that makes a person, a place or an event clear to someone who saw nothing else.
+NEVER:
+  - a take: what it means, why it matters, how someone framed it, what they left out, what to watch for. If a sentence judges, interprets or predicts and nobody in the segment said it, cut it.
+  - a question to the viewer, a tease, a withheld answer, or a line that only leads into the next clip ("Then he said what comes next").
+  - a line about the broadcast or its anchors, or about our checking ("reporting says", "it remains unclear").
+  - a fact that is not in the draft, the transcript or the RESEARCH list.
+A view someone in the segment gives stays theirs, with their name.
+THE ONE EXCEPTION: if the draft tells an opinion show's argument as The Founding Press's own, keep it as ours, plainly, and add no argument of your own.
+
+HOW IT SOUNDS
+  - A network anchor: clear, active, authoritative. The newest and strongest fact first in each block.
+  - Connected sentences, each following from the one before, with varied lengths. Never a list of short standalone facts.
+  - The first narration carries straight on from the anchor's last words in the cold open, with the next fact. It repeats nothing the anchor said.
+  - Into a clip: the fact that makes the soundbite clear, and who is speaking if the viewer hasn't met them. Out of a clip: straight to the next fact. Never repeat or sum up what the clip says.
+  - Full name and role the first time, short after that. Attribution short and after the fact, only for claims that are disputed or just reported.
+  - Each number and date once. Words in full ("percent"), numbers as a newsreader says them. No abbreviations, symbols, brackets, "tonight" or "this evening".
+  - The last block ends where the segment ends, on its last fact. No summary, no sign-off about what it all means.
+  - Keep each block about its draft's length. Drop no fact the segment carries.
+
+Return ONLY JSON: { "blocks": [ { "id": "the block id", "text": "the narration, in full" } ] }, one entry for every narration block, in order.`;
+const NEWS_REVIEW_RULES = `You are the senior producer who reads a news segment before it airs. It remakes another outlet's segment as it was: same story, same order, same soundbites, our words, checked facts. Retelling the segment is the job, not a fault. Never ask for more depth, analysis, stakes or suspense.
+
+Fix the narration wherever you find:
+  - a take: any sentence that interprets, judges, predicts, says why it matters, or comments on how someone framed something, when nobody in the segment said it. Cut it; put nothing in its place unless a fact is missing.
+  - a question to the viewer, a tease, or a line that only introduces the next clip or sums up the last one
+  - a fact that isn't in the script, the transcript or the RESEARCH list, or a correction that announces itself
+  - someone or something a viewer who saw nothing else couldn't place: add the clause that places them, from the transcript or the research
+  - a string of short standalone facts: join them into the sentences they make together
+  - the same fact, number or date said twice; a line about the broadcast, its anchors or our checking; "tonight"
+  - an opening that repeats the cold open instead of carrying on from it
+THE ONE EXCEPTION: a segment made from an opinion show tells that argument as our own view. Keep it, and add nothing to it.
+If the request lists LINES THAT MUST BE FIXED, every one of them is gone from your rewrites.
+Change only what is wrong, and leave clips as they are. Plain spoken English for a synthetic voice, words in full, no stage directions.
+
+Return ONLY JSON:
+{ "verdict": "one sentence: is it ready, and what is the weakest spot",
+  "map": [ { "id": "block id, or \"open\" for the cold open", "hold": "strong" | "ok" | "weak", "note": "a few words" } ],
+  "rewrites": [ { "id": "a voice-over block id", "text": "the new narration, in full" } ] }
+"map" covers every block in order. "rewrites" holds only the blocks you changed; [] if none needed.`;
 
 // What the script's research found, for the passes that rewrite it: facts
 // from here may be used, credited; anything else must come from the source.
@@ -2619,16 +2667,17 @@ function articleFlaws(vo, source) {
 }
 const flawText = (flaws) => flaws.map((f) => `[${f.id}] "${f.line}" — ${f.why}`).join("\n");
 
-async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal, mustFix = [], extra = "" }) {
+async function reviewRetention({ vo, transcript, apiKey, model, onStatus, signal, mustFix = [], extra = "", fmt = "" }) {
+  const news = fmt === "segment";
   const parts = [];
   if (vo.coldOpen && (vo.coldOpen.quote || vo.coldOpen.startsWith)) parts.push(`[open] COLD OPEN — ${vo.coldOpen.speaker || ""}: "${vo.coldOpen.quote || vo.coldOpen.startsWith}"`);
   vo.blocks.forEach((b) => parts.push(b.type === "vo"
     ? `[${b.id}] VOICE-OVER (${b.label || ""}; about ${Math.round(wordsIn(b.text) / 2.5)}s)\n${b.text}`
     : `[${b.id}] SOURCE CLIP — ${b.speaker || ""} (about ${Math.round(wordsIn(b.quote || "") / 2.5)}s): "${b.quote || b.startsWith || ""}"`));
-  const story = vo.story ? `THE STORY IT MEANS TO TELL\nInsight: ${vo.story.insight || ""}\nQuestion: ${vo.story.question || ""}\nPromise: ${vo.story.promise || ""}\nArc: ${(vo.story.arc || []).join(" → ")}${researchText(vo)}\n\n` : "";
+  const story = news ? (researchText(vo) ? `${researchText(vo).trim()}\n\n` : "") : vo.story ? `THE STORY IT MEANS TO TELL\nInsight: ${vo.story.insight || ""}\nQuestion: ${vo.story.question || ""}\nPromise: ${vo.story.promise || ""}\nArc: ${(vo.story.arc || []).join(" → ")}${researchText(vo)}\n\n` : "";
   onStatus && onStatus({ phase: "writing", field: "Reading it as a viewer would…", labels: [] });
   const { parsed } = await streamAndParse({
-    system: RETENTION_RULES,
+    system: news ? NEWS_REVIEW_RULES : RETENTION_RULES,
     messages: [{ role: "user", content: `${extra ? `${extra.trim()}\n\n` : ""}${story}THE SCRIPT, IN ORDER:\n\n${parts.join("\n\n")}${mustFix.length ? `\n\nLINES THAT MUST BE FIXED (each one breaks a hard rule):\n${flawText(mustFix)}` : ""}\n\nTHE SOURCE TRANSCRIPT (for facts only):\n${String(transcript || "").slice(0, 40000)}` }],
     model, apiKey, maxTokens: 16000, maxSearches: 0, signal, stage: "Retention review",
   });
@@ -2950,7 +2999,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     // first draft stands.
     try {
       stage("script", "done"); stage("writer", "active");
-      const written = await writeNarration({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, extra: (plan.steps && fmt !== "segment" ? STEP_WRITE_EXAMPLE : "") + fmtNote });
+      const written = await writeNarration({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, extra: (plan.steps && fmt !== "segment" ? STEP_WRITE_EXAMPLE : "") + (fmt === "segment" ? "" : fmtNote), fmt });
       if (written) {
         const byId = {};
         written.forEach((w) => { if (w && w.id && typeof w.text === "string" && wordsIn(w.text) >= 6) byId[w.id] = w.text.trim(); });
@@ -2971,7 +3020,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
       const first = narrationFlaws(vo, fmt, transcript);
       // step by step: the free checks decide; one targeted rewrite only where they find problems
       const noTease = fmt === "article" ? "\n\nTHIS IS AN ARTICLE VIDEO: fix only the listed lines. Never add a question, a teaser or a cliffhanger, and never hand an argument back to the outlet." : "";
-      const rev = (plan.steps || fmt === "article") && !first.length ? null : await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, mustFix: first, extra: fmtNote + noTease });
+      const rev = (plan.steps || fmt === "article") && !first.length ? null : await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus, signal, mustFix: first, extra: (fmt === "segment" ? "" : fmtNote) + noTease, fmt });
       if (rev) {
         apply(rev);
         vo.retention = { verdict: String(rev.verdict || ""), map: (rev.map || []).filter((m) => m && m.id).map((m) => ({ id: String(m.id), hold: ["strong", "ok", "weak"].includes(m.hold) ? m.hold : "ok", note: String(m.note || "") })), rewrote: [] };
@@ -2980,7 +3029,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
       // step by step keeps to one targeted rewrite; anything left is shown to the editor
       if (left.length && !plan.steps) {
         onStatus && onStatus({ phase: "writing", field: "Tightening the lines that still drag…", labels: [] });
-        const again = await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus: null, signal, mustFix: left, extra: fmtNote + noTease });
+        const again = await reviewRetention({ vo, transcript, apiKey, model: plan.writer, onStatus: null, signal, mustFix: left, extra: (fmt === "segment" ? "" : fmtNote) + noTease, fmt });
         if (again) apply(again);
       }
       if (vo.retention) vo.retention.rewrote = [...rewrote];
