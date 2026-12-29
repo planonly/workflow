@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
-import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL, slotOf, SFX_LEN, soundSlot, captionsOf } from "../lib/voPlan";
+import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL, slotOf, SFX_LEN, soundSlot } from "../lib/voPlan";
 import { speakTimed, audioSeconds, familyOf, tagsWorkWith } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 import ShortStudio from "./ShortStudio";
@@ -914,7 +914,6 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
       )}
     </div>
   );
-  const downloadCaptions = () => { const url = URL.createObjectURL(new Blob([captionsOf(plan)], { type: "text/plain" })); const a = document.createElement("a"); a.href = url; a.download = `${safe(title || "captions")}.srt`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); };
   const timelineView = (
     <div className="flex flex-col gap-4" data-testid="vo-timeline">
       <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs" style={{ color: COLORS.textMuted }}>
@@ -924,7 +923,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
         <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, border: `1px dashed ${TONE.vo.solid}` }} />Voice-over with no audio yet (length estimated)</span>
       </div>
       {picker && <ClipPicker transcript={transcript} after={nameOf(picker).toLowerCase()} hasSource={!!assets.files.source} onAdd={(c) => addClip({ ...c, label: "" })} onFile={addOwnClip} onClose={() => setPicker(null)} />}
-      <FilesBar assets={assets} plan={plan} items={items} finish={{ busy: finishing, note: finishNote, make: makeFinished, cancel: () => finishAbort.current && finishAbort.current.abort(), as: exportAs, setAs: setExportAs, captions: downloadCaptions }} checks={finishChecks} onJump={(id) => { setSelected(id); setTimeout(() => { const el = document.querySelector('[data-testid="tl-selected-shot"], [data-testid="tl-selected-gfx"], [data-testid="tl-selected"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 50); }} />
+      <FilesBar assets={assets} plan={plan} items={items} finish={{ busy: finishing, note: finishNote, make: makeFinished, cancel: () => finishAbort.current && finishAbort.current.abort(), as: exportAs, setAs: setExportAs }} checks={finishChecks} onJump={(id) => { setSelected(id); setTimeout(() => { const el = document.querySelector('[data-testid="tl-selected-shot"], [data-testid="tl-selected-gfx"], [data-testid="tl-selected"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 50); }} />
       <Editor plan={plan} files={assets.files} under={under} compositorArgs={compositorArgs} voiceBlob={voiceBlob} title={title}
         onDropFile={(slot, file, where) => { if (String(slot).startsWith("own:")) { const c = items.find((x) => x.id === slot.slice(4)); if (c) replaceClip(c, file); return; } if (slot === "sfx") { editsApi.addSfxFile(file, where && where.t); return; } assets.add(slot, file, { accept: slot === "source" ? ["video"] : slot === "music" ? ["audio"] : ["photo", "video"], shot: slot !== "source" && slot !== "music" }); if (slot !== "music") setSelected(slot === "source" ? (items.find((x) => x.type !== "vo") || {}).id : slot); }}
         compKey={`${Object.entries(localDesigns).map(([k, v]) => `${k}:${(v && v.code ? v.code.length : 0)}`).join(",")}|${JSON.stringify(localVertical)}|${JSON.stringify(((serverPkg || {}).verticalShots) || {})}`}

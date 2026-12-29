@@ -562,25 +562,3 @@ export function transcriptTurns(transcript) {
   });
   return out;
 }
-
-// Captions for the finished video (SRT): the narration on its real word times when the audio is made, the clips'
-// words spread over their length. Two lines at most, never across two blocks.
-export function captionsOf(plan) {
-  const out = [], T = (s) => { const ms = Math.max(0, Math.round(s * 1000)); return `${[Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60].map((n) => String(n).padStart(2, "0")).join(":")},${String(ms % 1000).padStart(3, "0")}`; };
-  plan.items.forEach((it) => {
-    // a clip swapped for the editor's own file says something this script doesn't know
-    if (it.own && it.own.mode === "full") return;
-    const ws = String(it.type === "vo" ? it.text : it.quote || "").split(/\s+/).filter(Boolean); if (!ws.length) return;
-    const tm = it.type === "vo" && it.audio && !it.stale && it.audio.timing && Array.isArray(it.audio.timing.s) && it.audio.timing.s.length === ws.length ? it.audio.timing : null;
-    const at = (i, end) => (tm ? (end ? tm.e[i] : tm.s[i]) : ((end ? i + 1 : i) / ws.length) * it.seconds);
-    for (let a = 0; a < ws.length;) {
-      let b = a, n = 0; while (b < ws.length && n + ws[b].length + 1 <= 74) { n += ws[b].length + 1; b += 1; if (/[.!?]["”’]?$/.test(ws[b - 1]) && n > 24) break; }
-      if (b === a) b += 1;
-      const line = ws.slice(a, b).join(" "); let text = line;
-      if (line.length > 40) { const mid = line.length / 2; let k = -1; for (let i = 0; i < line.length; i += 1) if (line[i] === " " && (k < 0 || Math.abs(i - mid) < Math.abs(k - mid))) k = i; if (k > 0) text = `${line.slice(0, k)}\n${line.slice(k + 1)}`; }
-      const from = it.at + at(a, false), to = Math.min(it.at + it.seconds, it.at + at(b - 1, true));
-      out.push({ from, to: Math.max(from + 0.4, to), text }); a = b;
-    }
-  });
-  return out.map((c, i) => `${i + 1}\n${T(c.from)} --> ${T(out[i + 1] ? Math.min(c.to, Math.max(c.from + 0.1, out[i + 1].from)) : c.to)}\n${c.text}\n`).join("\n");
-}

@@ -291,7 +291,6 @@ export function FilesBar({ assets, plan, items, checks = [], onJump = null, fini
                   </select>
                 </span>
               )}
-              {finish.captions && <button type="button" onClick={finish.captions} title="An SRT file to upload with the video. Make the voice-over audio first for exact times" style={{ borderColor: COLORS.border, color: COLORS.textPrimary }} className="rounded-lg border px-3 py-1.5 text-xs font-semibold" data-testid="vo-captions">Captions (.srt)</button>}
               <span style={{ color: COLORS.textMuted }} className="text-xs">{(() => { const a = finish.as || { size: 1080, fps: 30 }; const px = a.size >= 2160 ? "3840×2160" : a.size <= 720 ? "1280×720" : "1920×1080"; const slow = (a.size >= 2160 ? 4 : a.size <= 720 ? 0.6 : 1) * (a.fps / 30); return `Everything on the timeline, in one ${px} file at ${a.fps} fps. ${slow >= 2 ? `About ${Math.round(slow)}× as long to make as 1080p at 30 fps.` : "Takes a few minutes."} Chrome or Edge on a computer.`; })()}</span>
             </div>
           )}
