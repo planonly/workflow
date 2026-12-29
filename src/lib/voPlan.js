@@ -238,6 +238,11 @@ export const SFX_LEN = { whoosh: 0.7, hit: 1.2, riser: 2, tick: 0.15 };
 //   own[id]                 one source clip (or the cold open) swapped for the editor's own file, the others untouched:
 //                           { mode: "full", parts: [{ k, slot, in, out }] }  its picture and its sound; its length is the part used
 //                           { mode: "picture", slot, off }                  only the picture: the source's words play under it
+//   order = [ids]           the running order as the editor set it (the cold open always first); a block not in it keeps its neighbour
+//   addClips = [{ id, after, speaker, startsWith, endsWith, quote }]   source clips the editor added, each after a block
+//   addShots = [{ id, blockId, off }]                                  shots added over a voice-over, off seconds into it
+//   addPlates = [{ id, blockId, off, seconds, pkg, fields }]           name plates and locations added
+//   addStrips = [{ id, blockId, off, headline }], stripDrop[key]       headlines added, and ones taken out (the one before holds on)
 //   plate[id] = { name, role, place, ... }   a name plate's or locator's words, as the editor wrote them
 export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed = 1, voice = null, cut = null, sourceName = "" } = {}) {
   if (!voiceover) return null;
@@ -284,7 +289,15 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   };
   if (co && (co.startsWith || co.quote)) items.push(...pieces({ id: "open", type: "open", label: "Cold open", ...co }, trimmed("open", locateClip(clean, co))).flatMap(swapped));
   let n = { vo: 0, clip: 0 };
-  (voiceover.blocks || []).forEach((b) => {
+  // the script's blocks, with the editor's own clips put in where they were added
+  const script = [...(voiceover.blocks || [])], firsts = [];
+  ((cut && cut.addClips) || []).forEach((c) => {
+    if (!c || !c.id) return;
+    const blk = { type: "clip", graphics: [], ...c, added: true }, i = script.findIndex((b) => b.id === c.after);
+    if (i >= 0) script.splice(i + 1, 0, blk); else if (c.after === "open" || !c.after) firsts.push(blk); else script.push(blk);
+  });
+  script.unshift(...firsts);
+  script.forEach((b) => {
     if (b.type === "clip") {
       n.clip += 1;
       items.push(...pieces({ ...b, number: n.clip }, trimmed(b.id, locateClip(clean, b))).flatMap(swapped));
@@ -307,6 +320,16 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   });
   // blocks the editor took out: the edit closes up behind them
   for (let k = items.length - 1; k >= 0; k -= 1) if (drop[items[k].id]) items.splice(k, 1);
+  if (cut && Array.isArray(cut.order) && cut.order.length) {
+    const was = [...items], by = new Map(was.map((x) => [x.id, x])), out = cut.order.map((id) => by.get(id)).filter((x) => x && x.type !== "open"), put = new Set(out);
+    was.forEach((x, i) => { if (put.has(x) || x.type === "open") return; let j = i - 1; while (j >= 0 && !put.has(was[j])) j -= 1; out.splice(j >= 0 ? out.indexOf(was[j]) + 1 : 0, 0, x); put.add(x); });
+    items.splice(0, items.length, ...was.filter((x) => x.type === "open"), ...out);
+  }
+  // numbered as they now run (the pieces of one razored clip share its number)
+  if (cut && (cut.order || cut.addClips)) {
+    const seen = new Map(); let a = 0, c = 0;
+    items.forEach((x) => { if (x.type === "vo") { a += 1; x.number = a; } else if (x.type === "clip") { const base = String(x.id).split(/[@~]/)[0]; if (!seen.has(base)) { c += 1; seen.set(base, c); } x.number = seen.get(base); } });
+  }
   let at = 0;
   items.forEach((it) => { it.at = at; at += it.seconds; });
   // Animations: each one placed over the line of narration it covers.
@@ -316,7 +339,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     // News Desk headline strips go on their own track (V5): taken out here, laid end to end below
     if (Array.isArray(it.graphics) && it.graphics.some(isStrip)) {
       const text = it.type === "vo" ? it.text : it.quote || "";
-      it.graphics.filter(isStrip).forEach((g) => { const sp = coverSpan(text, g.covers); strips.push({ g, at: it.at + (sp ? sp.from : 0) * it.seconds, blockId: it.id }); });
+      it.graphics.filter(isStrip).forEach((g, k) => { const sp = coverSpan(text, g.covers); strips.push({ key: `${it.id}/s${k}`, g, at: it.at + (sp ? sp.from : 0) * it.seconds, blockId: it.id }); });
       it.graphics = it.graphics.filter((g) => !isStrip(g));
     }
     if (it.type === "clip" && Array.isArray(it.graphics) && it.graphics.length) {
@@ -408,6 +431,11 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     });
     // shots taken out: the one before holds on (the first left starts with the block)
     it.shots = splitShots.filter((sh) => !drop[sh.id]);
+    // shots the editor added: each runs from where it was put until the next one starts
+    ((cut && cut.addShots) || []).filter((x) => x && x.blockId === it.id && !drop[x.id] && Number(x.off) < it.seconds - 0.4).forEach((x) => {
+      it.shots.push({ id: x.id, show: "Your shot", searches: [], links: [], blockId: it.id, at: it.at + Math.max(it.shots.length ? 0.5 : 0, Number(x.off) || 0), seconds: 1, found: true, added: true, ...(x.from ? { fileOf: x.from, mediaOffset: Number(x.skip) || 0 } : {}) });
+    });
+    it.shots.sort((a, b) => a.at - b.at);
     it.shots.forEach((sh, i, arr) => {
       const start = i === 0 ? it.at : sh.at;
       const end = i + 1 < arr.length ? arr[i + 1].at : it.at + it.seconds;
@@ -430,33 +458,39 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   // THE STRIP TRACK: one clip per headline, each from where its words start to where the next headline's do,
   // so they butt together and the strip never leaves the screen. It starts with the first narration and runs
   // to the end. Every clip carries the first strip's topic, ticker and place, so only the headline changes.
-  const track = [];
+  const track = [], stripOut = (cut && cut.stripDrop) || {};
+  for (let k = strips.length - 1; k >= 0; k -= 1) if (stripOut[strips[k].key]) strips.splice(k, 1);
+  // the script's first headline is up from the start; one the editor adds later in the cold open changes it there
+  if (strips.length) strips.reduce((m, x) => (x.at < m.at ? x : m)).at = 0;
+  ((cut && cut.addStrips) || []).forEach((x) => { const it = x && items.find((y) => y.id === x.blockId); if (it && !stripOut[x.id]) strips.push({ key: x.id, added: true, at: it.at + Math.max(0, Math.min(it.seconds - 0.5, Number(x.off) || 0)), blockId: it.id, g: { kind: "custom", pkg: "strip", overlay: true, title: "Headline strip", fields: { headline: x.headline || "" } } }); });
   strips.sort((a, b) => a.at - b.at).forEach((x) => {
     const f = x.g.fields || {}, last = track[track.length - 1];
-    if (last && String((last.g.fields || {}).headline || "").trim().toLowerCase() === String(f.headline || "").trim().toLowerCase()) return;
-    if (last && x.at - last.at < 3) { last.g = x.g; return; } // too close to the one before: it takes that place
+    if (last && !x.added && String((last.g.fields || {}).headline || "").trim().toLowerCase() === String(f.headline || "").trim().toLowerCase()) return;
+    if (last && !x.added && !last.added && x.at - last.at < 3) { last.g = x.g; last.key = x.key; return; } // too close to the one before: it takes that place
     track.push({ ...x });
   });
   // the strip is up from the first frame, over the cold open too
   if (track.length) track[0].at = 0;
   // the editor's moves of a headline change
   track.forEach((x, i) => {
-    const o = i > 0 && cut && cut.strip && cut.strip[`strip-${i + 1}`];
+    const o = i > 0 && cut && cut.strip && (cut.strip[x.key] || cut.strip[`strip-${i + 1}`]);
     const blk = o && items.find((y) => y.id === x.blockId);
     if (o && blk) x.at = Math.max(track[i - 1].at + 1, blk.at + (Number(o.off) || 0));
   });
   for (let i = 1; i < track.length; i += 1) if (track[i].at <= track[i - 1].at + 1) track[i].at = track[i - 1].at + 1;
   // the editor's own words for a strip, and the topic and place every strip carries
   const sText = (cut && cut.stripText) || {}, sHead = (cut && cut.stripHead) || {};
-  const headOf = (i) => (sText[`strip-${i + 1}`] != null ? String(sText[`strip-${i + 1}`]) : String((track[i].g.fields || {}).headline || ""));
+  // (kept by the strip's own key; by its place in the row on edits made before strips could be added or moved)
+  const ownText = (i) => (sText[track[i].key] != null ? sText[track[i].key] : sText[`strip-${i + 1}`]);
+  const headOf = (i) => (ownText(i) != null ? String(ownText(i)) : String((track[i].g.fields || {}).headline || ""));
   const head = track.length ? { ...(track[0].g.fields || {}), ...Object.fromEntries(Object.entries(sHead).filter(([, v]) => v != null)) } : {};
   const stripTrack = track.map((x, i) => {
     const end = i + 1 < track.length ? track[i + 1].at : at;
-    const f = { ...(x.g.fields || {}), headline: headOf(i), second: "", topic: head.topic || (x.g.fields || {}).topic, ticker: head.ticker || [], place: head.place || "", breaking: !!head.breaking, desk: head.desk || "NEWS", edited: sText[`strip-${i + 1}`] != null };
+    const f = { ...(x.g.fields || {}), headline: headOf(i), second: "", topic: head.topic || (x.g.fields || {}).topic, ticker: head.ticker || [], place: head.place || "", breaking: !!head.breaking, desk: head.desk || "NEWS", edited: !x.added && ownText(i) != null };
     const prev = i ? { headline: headOf(i - 1) } : null;
     const seconds = Math.max(1, end - x.at);
     return {
-      ...x.g, fields: f, code: pressTemplate("strip", f) || x.g.code, id: `strip-${i + 1}`, blockId: x.blockId, at: x.at, seconds, found: true,
+      ...x.g, fields: f, code: pressTemplate("strip", f) || x.g.code, id: `strip-${i + 1}`, key: x.key, added: !!x.added, blockId: x.blockId, at: x.at, seconds, found: true,
       title: `Strip ${i + 1} of ${track.length} · ${f.headline || ""}`,
       stripClock: { off: Math.round((x.at - track[0].at) * 1000) / 1000, from: prev ? prev.headline || "" : "", fromSecond: "", last: i === track.length - 1, out: seconds },
     };
@@ -474,6 +508,14 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     const clipBetween = next && items.some((x) => x.type !== "vo" && x.at >= bt.blockEnd - 0.05 && x.at < next.at);
     const end = next && !clipBetween ? next.at : bt.blockEnd;
     return { ...bt, id: `morph-${i + 1}`, seconds: Math.max(1, end - bt.at) };
+  });
+  // name plates and locations the editor added
+  ((cut && cut.addPlates) || []).forEach((x) => {
+    const it = x && !drop[x.id] && items.find((y) => y.id === x.blockId), code = it && pressTemplate(x.pkg, x.fields || {});
+    if (!code) return;
+    const o = (cut.gfx && cut.gfx[x.id]) || x, seconds = Math.max(1.5, Math.min(it.seconds, Number(o.seconds) || 5));
+    graphics.push({ kind: "custom", pkg: x.pkg, overlay: true, added: true, id: x.id, blockId: it.id, fields: x.fields || {}, code, seconds, at: it.at + Math.max(0, Math.min(it.seconds - seconds, Number(o.off) || 0)), found: true, cues: [], cuesFrom: "estimate", covers: "",
+      title: `${x.pkg === "locator" ? "Location" : "Name plate"} · ${(x.fields || {}).name || (x.fields || {}).place || ""}` });
   });
   // name plates and locators in the editor's own words
   graphics.forEach((g) => {
@@ -504,4 +546,41 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     .map(({ o, fx }) => ({ id: `fx:${o.id}`, auto: true, type: "sfx", kind: fx.sound, db: -7, at: Math.max(0, o.at - 0.12), seconds: Math.min(SFX_LEN[fx.sound] || 0.7, at - o.at) }));
   plan.sfx = [...plan.sfx, ...fxSounds].sort((a, b) => a.at - b.at);
   return plan;
+}
+
+// The transcript as turns of words, to pick a new source clip from: [{ speaker, tc, words }]
+export function transcriptTurns(transcript) {
+  const text = cleanTranscript(transcript || ""), parts = text.split(/(\[\d{2}:\d{2}:\d{2}(?:-\d{2}:\d{2}:\d{2})?\])/), out = [];
+  let tc = "";
+  parts.forEach((p) => {
+    if (/^\[\d{2}:/.test(p)) { tc = p.slice(1, -1); return; }
+    p.split(/\n+/).map((x) => x.trim()).filter(Boolean).forEach((line) => {
+      const m = line.match(/^([A-Z][^:.!?"]{1,70}):\s+(.*)$/), speaker = m ? m[1].trim() : "", body = m ? m[2] : line, last = out[out.length - 1];
+      const w = body.split(/\s+/).filter(Boolean); if (!w.length) return;
+      if (!speaker && last && last.tc === tc) last.words.push(...w); else out.push({ speaker: speaker || (last ? last.speaker : ""), tc, words: w });
+    });
+  });
+  return out;
+}
+
+// Captions for the finished video (SRT): the narration on its real word times when the audio is made, the clips'
+// words spread over their length. Two lines at most, never across two blocks.
+export function captionsOf(plan) {
+  const out = [], T = (s) => { const ms = Math.max(0, Math.round(s * 1000)); return `${[Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60].map((n) => String(n).padStart(2, "0")).join(":")},${String(ms % 1000).padStart(3, "0")}`; };
+  plan.items.forEach((it) => {
+    // a clip swapped for the editor's own file says something this script doesn't know
+    if (it.own && it.own.mode === "full") return;
+    const ws = String(it.type === "vo" ? it.text : it.quote || "").split(/\s+/).filter(Boolean); if (!ws.length) return;
+    const tm = it.type === "vo" && it.audio && !it.stale && it.audio.timing && Array.isArray(it.audio.timing.s) && it.audio.timing.s.length === ws.length ? it.audio.timing : null;
+    const at = (i, end) => (tm ? (end ? tm.e[i] : tm.s[i]) : ((end ? i + 1 : i) / ws.length) * it.seconds);
+    for (let a = 0; a < ws.length;) {
+      let b = a, n = 0; while (b < ws.length && n + ws[b].length + 1 <= 74) { n += ws[b].length + 1; b += 1; if (/[.!?]["”’]?$/.test(ws[b - 1]) && n > 24) break; }
+      if (b === a) b += 1;
+      const line = ws.slice(a, b).join(" "); let text = line;
+      if (line.length > 40) { const mid = line.length / 2; let k = -1; for (let i = 0; i < line.length; i += 1) if (line[i] === " " && (k < 0 || Math.abs(i - mid) < Math.abs(k - mid))) k = i; if (k > 0) text = `${line.slice(0, k)}\n${line.slice(k + 1)}`; }
+      const from = it.at + at(a, false), to = Math.min(it.at + it.seconds, it.at + at(b - 1, true));
+      out.push({ from, to: Math.max(from + 0.4, to), text }); a = b;
+    }
+  });
+  return out.map((c, i) => `${i + 1}\n${T(c.from)} --> ${T(out[i + 1] ? Math.min(c.to, Math.max(c.from + 0.1, out[i + 1].from)) : c.to)}\n${c.text}\n`).join("\n");
 }

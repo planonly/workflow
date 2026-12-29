@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
-import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL, slotOf, SFX_LEN, soundSlot } from "../lib/voPlan";
+import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL, slotOf, SFX_LEN, soundSlot, captionsOf } from "../lib/voPlan";
 import { speakTimed, audioSeconds, familyOf, tagsWorkWith } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 import ShortStudio from "./ShortStudio";
+import ClipPicker from "./ClipPicker";
 import { useAssets, FileSlot, FilesBar, ThumbSection, LookNote, ClipTrimmer, ReplaceClip } from "./AssemblePanel";
 import { makeUnder } from "../lib/footage";
 import { mapData } from "./CustomCard";
@@ -239,7 +240,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
   // the edits model the timeline drags against: what each block's edges and body can do
   const fr = (v) => Math.round(v * 30) / 30;
   const mixSet = cut.mix ? Object.entries(cut.mix).filter(([k, v]) => (k === "vol" ? Object.keys(v || {}).length : (k === "fadeIn" ? v !== 1 : k === "fadeOut" ? v !== 2 : v !== 0))).length : 0;
-  const cutCount = ["clip", "cut", "gfx", "strip", "drop", "split", "fx", "frame", "stripText", "stripHead", "own", "plate"].reduce((n, k) => n + Object.keys(cut[k] || {}).length, 0) + (cut.sfx || []).length + mixSet + (cut.fxAll ? 1 : 0);
+  const cutCount = ["clip", "cut", "gfx", "strip", "drop", "split", "fx", "frame", "stripText", "stripHead", "own", "plate", "addClips", "addShots", "addPlates", "addStrips", "stripDrop"].reduce((n, k) => n + Object.keys(cut[k] || {}).length, 0) + (cut.sfx || []).length + mixSet + (cut.fxAll ? 1 : 0) + (cut.order ? 1 : 0);
   const uid = () => Math.random().toString(36).slice(2, 9);
   // ONE CLIP SWAPPED for the editor's own file (kept in its own slot, so the source video and every other clip stay)
   const setOwnPart = (c, it, patch) => { const o = (c.own || {})[it.own.key]; return !o ? c : { ...c, own: { ...c.own, [it.own.key]: { ...o, parts: (o.parts || []).map((p) => ((p.k || "") === it.own.k ? { ...p, ...patch } : p)) } } }; };
@@ -260,7 +261,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
     });
     setSelected(it.id);
   };
-  const restoreClip = (it) => { applyCut((c) => { const { [it.own.key]: _o, ...own } = c.own || {}; const { [it.id]: _f, ...frame } = c.frame || {}; return { ...c, own, frame }; }); setSelected(it.own.key); };
+  const restoreClip = (it) => { if (it.added && !it.quote) { applyCut((c) => ({ ...c, drop: { ...(c.drop || {}), [it.id]: true } })); return; } applyCut((c) => { const { [it.own.key]: _o, ...own } = c.own || {}; const { [it.id]: _f, ...frame } = c.frame || {}; return { ...c, own, frame }; }); setSelected(it.own.key); };
   // picture and sound, or the picture only with the source's words under it
   const clipMode = (it, mode) => {
     if (it.own.mode === mode) return;
@@ -269,13 +270,53 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
     applyCut((c) => ({ ...c, own: { ...(c.own || {}), [it.own.key]: mode === "picture" ? { mode, slot: it.own.slot, off: 0 }
       : { mode, parts: [{ k: "", slot: it.own.slot, in: fr((f.inAt || 0) + (it.own.off || 0)), out: fr(Math.max((f.inAt || 0) + (it.own.off || 0) + 0.5, Math.min(f.duration || 1e9, (f.inAt || 0) + (it.own.off || 0) + it.seconds))) }] } } }));
   };
+  // ADDING AND MOVING. Strips edited before they had keys of their own were kept by their place in the row: they get
+  // their keys before anything can change that place.
+  const rekey = (c) => {
+    const by = Object.fromEntries((plan.strips || []).map((g) => [g.id, g.key])), fix = (m) => (m ? Object.fromEntries(Object.entries(m).map(([k, v]) => [by[k] || k, v])) : m);
+    return { ...c, ...(c.stripText ? { stripText: fix(c.stripText) } : {}), ...(c.strip ? { strip: fix(c.strip) } : {}) };
+  };
+  const runOrder = () => items.filter((x) => x.type !== "open").map((x) => x.id);
+  const blockAt = (T) => items.find((x) => T >= x.at && T < x.at + x.seconds) || items[items.length - 1] || null;
+  const baseOf = (id) => String(id || "open").split(/[@~]/)[0];
+  const moveBlock = (id, index) => { const rest = runOrder().filter((x) => x !== id); rest.splice(Math.max(0, Math.min(rest.length, index)), 0, id); if (rest.join() !== runOrder().join()) applyCut((c) => ({ ...rekey(c), order: rest })); };
+  const [picker, setPicker] = useState(null); // the block a new clip goes after
+  const addClip = (blk, own = null) => {
+    const id = `x${uid()}`, a = picker, ord = runOrder(); ord.splice(a && a.type !== "open" ? ord.indexOf(a.id) + 1 : 0, 0, id);
+    applyCut((c) => ({ ...rekey(c), order: ord, addClips: [...(c.addClips || []), { ...blk, id, after: baseOf(a && a.id) }], ...(own ? { own: { ...(c.own || {}), [id]: { mode: "full", parts: [{ k: "", ...own }] } } } : {}) }));
+    setPicker(null); setSelected(id);
+  };
+  const addOwnClip = async (file) => {
+    const slot = `own-${uid()}`, d = await assets.add(slot, file, { accept: ["video"] });
+    if (d) addClip({ speaker: "", quote: "", label: "Your clip" }, { slot, in: 0, out: fr(Math.max(0.5, Math.min(d.duration || 10, 20))) }); else setPicker(null);
+  };
   const editsApi = {
+    // a block earlier or later in the running order (the cold open stays first)
+    move: (id, by) => { const o = runOrder(), i = o.indexOf(id); if (i >= 0) moveBlock(id, i + by); },
+    canMove: (id, by) => { const o = runOrder(), i = o.indexOf(id); return i >= 0 && i + by >= 0 && i + by < o.length; },
+    // something new at the playhead; returns what to tell the editor
+    add: (kind, T) => {
+      const it = blockAt(T); if (!it) return "";
+      const id = `n${uid()}`, off = fr(Math.max(0, Math.min(it.seconds - 0.5, T - it.at)));
+      if (kind === "clip") { setPicker(it); return ""; }
+      if (kind === "shot") {
+        if (it.type !== "vo") return "A shot goes over a voice-over: put the playhead on one first. To cover a source clip, select it and use Replace this clip, picture only.";
+        applyCut((c) => ({ ...c, addShots: [...(c.addShots || []), { id, blockId: it.id, off }] })); setSelected(id); return "Shot added at the playhead. Add its photo or clip.";
+      }
+      if (kind === "strip") { applyCut((c) => ({ ...rekey(c), addStrips: [...(c.addStrips || []), { id, blockId: it.id, off, headline: "New headline" }] })); setSelected(id); return "The headline changes here. Write its words."; }
+      const st = story.strip || {}, [name, ...role] = String(it.type === "vo" ? "" : it.speaker || "").replace(/^ANCHOR\s+/, "").split(",");
+      const fields = { desk: format === "segment" ? "NEWS" : clipAnalysis ? "HILL" : "EXPLAINER", ...(kind === "locator" ? { place: st.place || "Place", detail: "" } : { name: name.trim() || "Full name", role: role.join(",").trim() || "Title", place: "", tag: "" }) };
+      applyCut((c) => ({ ...c, addPlates: [...(c.addPlates || []), { id, blockId: it.id, off: Math.min(off, Math.max(0, it.seconds - 5)), seconds: 5, pkg: kind, fields }] })); setSelected(id);
+      return kind === "locator" ? "Location added. Write the place." : "Name plate added. Check the name and title.";
+    },
     count: cutCount, canUndo: cutPast.current.length > 0, canRedo: cutFuture.current.length > 0,
     undo: () => { if (!cutPast.current.length) return; cutFuture.current.push(cut); saveCut(cutPast.current.pop()); },
     redo: () => { if (!cutFuture.current.length) return; cutPast.current.push(cut); saveCut(cutFuture.current.pop()); },
     reset: () => { if (window.confirm("Put every trim, cut, level, framing, strip edit, transition and sound effect back to how Clip Studio made it?")) applyCut(() => ({})); },
     // take a block out (a sound effect is removed from the list)
     drop: (id) => {
+      const st = (plan.strips || []).find((x) => x.id === id);
+      if (st) { applyCut((c) => ({ ...rekey(c), stripDrop: { ...(c.stripDrop || {}), [st.key]: true } })); return; }
       if (String(id).startsWith("fx:")) { editsApi.setFxPart(id.slice(3), { q: true }); return; }
       if ((cut.sfx || []).some((x) => x.id === id)) { applyCut((c) => ({ ...c, sfx: (c.sfx || []).filter((x) => x.id !== id) })); assets.drop(`sfx:${id}`); return; }
       applyCut((c) => ({ ...c, drop: { ...(c.drop || {}), [id]: true } }));
@@ -288,6 +329,8 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
         applyCut((c) => ({ ...c, own: { ...(c.own || {}), [o.own.key]: { ...c.own[o.own.key], parts: c.own[o.own.key].parts.flatMap((p) => ((p.k || "") === o.own.k ? [{ ...p, out: at0 }, { ...p, k: uid(), in: at0 }] : [p])) } } }));
       } else if (o.blockId) {
         const blk = items.find((x) => x.id === o.blockId); if (!blk) return;
+        // a shot the editor added: the second half is another one, carrying the same file on
+        if (o.added) { applyCut((c) => ({ ...c, addShots: [...(c.addShots || []), { id: `n${uid()}`, blockId: o.blockId, off: fr(T - blk.at), from: o.fileOf || o.id, skip: fr((o.mediaOffset || 0) + (T - o.at)) }] })); return; }
         const base = o.fileOf || o.id, off = fr(T - blk.at);
         applyCut((c) => ({ ...c, split: { ...(c.split || {}), [base]: [...(((c.split || {})[base]) || []), off] } }));
       } else if (o.sourceIn != null) {
@@ -354,6 +397,10 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
           move: { value: o.at, min: it.at, max: Math.max(it.at, bEnd - o.seconds), ignore: [o.at, end], preview: (v) => ghost(v == null ? null : { [o.id]: { at: v, seconds: o.seconds } }), commit: done((v) => set(v, o.seconds)) },
         };
       }
+      // dragged along the timeline, a block passes a neighbour once its leading edge is over that one's middle
+      const mover = () => (o.type === "open" || items.length < 3 ? null : { value: o.at, min: 0, max: Math.max(0, plan.total - o.seconds), ignore: [o.at, o.at + o.seconds], preview: (v) => ghost(v == null ? null : { [o.id]: { at: v, seconds: o.seconds } }),
+        commit: (v) => { ghost(null); moveBlock(o.id, items.filter((x) => x.type !== "open" && x.id !== o.id && (x.at > o.at ? v + o.seconds > x.at + x.seconds / 2 : v > x.at + x.seconds / 2)).length); } });
+      if (kind === "vo") return { move: mover() };
       if (kind === "clip") {
         const key = o.trimKey || o.id, full = o.own && o.own.mode === "full";
         const end = o.at + o.seconds, prior = (cut.clip || {})[key] || {};
@@ -362,6 +409,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
           ? { srcIn: fr(Math.max(0, o.sourceIn + dIn)), srcOut: fr(o.sourceOut + dOut) }
           : { in: fr((Number(prior.in) || 0) + dIn), out: fr((Number(prior.out) || 0) + dOut) } } });
         return {
+          move: mover(),
           left: { value: o.at, min: o.at - (o.sourceIn != null ? Math.min(30, o.sourceIn) : 10), max: end - 0.5, ignore: [o.at], preview: (v) => ghost(v == null ? null : { [o.id]: { at: o.at, seconds: o.seconds - (v - o.at) } }), commit: done((v) => set(v - o.at, 0)) },
           right: { value: end, min: o.at + 0.5, max: end + (fileEnd ? Math.max(0, Math.min(30, fileEnd - o.sourceOut)) : 30), ignore: [end], preview: (v) => ghost(v == null ? null : { [o.id]: { at: o.at, seconds: v - o.at } }), commit: done((v) => set(0, v - end)) },
         };
@@ -375,7 +423,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
         const list = plan.strips || []; const i = list.findIndex((x) => x.id === o.id);
         const prev = list[i - 1], next = list[i + 1];
         const offOf = (g, v) => { const b = items.find((x) => x.id === g.blockId); return fr(v - (b ? b.at : 0)); };
-        const set = (g) => (v) => (c) => ({ ...c, strip: { ...(c.strip || {}), [g.id]: { off: offOf(g, v) } } });
+        const set = (g) => (v) => (c) => ({ ...c, strip: { ...(c.strip || {}), [g.key || g.id]: { off: offOf(g, v) } } });
         return {
           left: prev ? { value: o.at, min: prev.at + 1, max: o.at + o.seconds - 1, ignore: [o.at], preview: (v) => ghost(v == null ? null : { [prev.id]: { at: prev.at, seconds: v - prev.at }, [o.id]: { at: v, seconds: o.at + o.seconds - v } }), commit: done(set(o)) } : null,
           right: next ? { value: next.at, min: o.at + 1, max: next.at + next.seconds - 1, ignore: [next.at], preview: (v) => ghost(v == null ? null : { [o.id]: { at: o.at, seconds: v - o.at }, [next.id]: { at: v, seconds: next.at + next.seconds - v } }), commit: done(set(next)) } : null,
@@ -407,6 +455,8 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
     if (bad.length) out.push({ key: "unreadable", ok: false, label: `${bad.length} file${bad.length > 1 ? "s" : ""} this browser can't read`, detail: "convert to MP4 (H.264)", jump: bad[0].id });
     const noAudio = items.filter((it) => it.type === "vo" && !(it.audio && !it.stale));
     out.push({ key: "audio", ok: !noAudio.length, label: noAudio.length ? `${noAudio.length} voice-over block${noAudio.length > 1 ? "s" : ""} without audio` : "All voice-over audio made", detail: noAudio.length ? `first: ${clock(noAudio[0].at)}` : "", jump: noAudio[0] && noAudio[0].id });
+    const blank = [...plan.graphics.filter((g) => g.added && ["Full name", "Title", "Place"].some((w) => [(g.fields || {}).name, (g.fields || {}).role, (g.fields || {}).place].includes(w))), ...(plan.strips || []).filter((g) => g.added && (g.fields || {}).headline === "New headline")];
+    if (blank.length) out.push({ key: "blank", ok: false, label: `${blank.length} added graphic${blank.length > 1 ? "s" : ""} still to be written`, detail: "a name, title, place or headline is a placeholder", jump: blank[0].id });
     const broken = plan.graphics.filter((g) => g.kind === "custom" && !g.code && !(designFor(g.id) || {}).code);
     if (broken.length) out.push({ key: "gfx", ok: false, label: `${broken.length} animation${broken.length > 1 ? "s" : ""} not designed yet`, detail: broken[0].title || "", jump: broken[0].id });
     return out;
@@ -418,7 +468,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
     return { strip: f("strip"), loc: f("locator") };
   })();
   const selMorph = (plan.morph || []).find((m) => m.id === selected) || null;
-  const selGfx = plan.graphics.find((g) => g.id === selected) || (plan.strips || []).find((g) => g.id === selected) || null;
+  const selGfx = plan.graphics.find((g) => g.id === selected) || (plan.strips || []).find((g) => g.id === selected || g.key === selected) || null;
   const selShot = selGfx || selMorph ? null : plan.shots.find((sh) => sh.id === selected) || null;
   const sel = (selGfx && items.find((i) => i.id === selGfx.blockId)) || (selShot && items.find((i) => i.id === selShot.blockId)) || items.find((i) => i.id === selected) || items.find((i) => i.type === "clip") || items[0];
   const pending = items.filter((i) => i.type === "vo" && (!i.audio || i.stale));
@@ -780,27 +830,9 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
 
   const prev = sel ? items[items.indexOf(sel) - 1] : null;
   const next = sel ? items[items.indexOf(sel) + 1] : null;
-  const timelineView = (
-    <div className="flex flex-col gap-4" data-testid="vo-timeline">
-      <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs" style={{ color: COLORS.textMuted }}>
-        {[["open", "Cold open"], ["clip", "Source clip"], ["vo", "Voice-over"], ["vis", "Footage & photos"], ...(plan.graphics.length ? [["gfx", "Animation"]] : [])].map(([k, l]) => (
-          <span key={k} className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: TONE[k].solid }} />{l}</span>
-        ))}
-        <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, border: `1px dashed ${TONE.vo.solid}` }} />Voice-over with no audio yet (length estimated)</span>
-      </div>
-      <FilesBar assets={assets} plan={plan} items={items} finish={{ busy: finishing, note: finishNote, make: makeFinished, cancel: () => finishAbort.current && finishAbort.current.abort(), as: exportAs, setAs: setExportAs }} checks={finishChecks} onJump={(id) => { setSelected(id); setTimeout(() => { const el = document.querySelector('[data-testid="tl-selected-shot"], [data-testid="tl-selected-gfx"], [data-testid="tl-selected"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 50); }} />
-      <Editor plan={plan} files={assets.files} under={under} compositorArgs={compositorArgs} voiceBlob={voiceBlob} title={title}
-        onDropFile={(slot, file, where) => { if (String(slot).startsWith("own:")) { const c = items.find((x) => x.id === slot.slice(4)); if (c) replaceClip(c, file); return; } if (slot === "sfx") { editsApi.addSfxFile(file, where && where.t); return; } assets.add(slot, file, { accept: slot === "source" ? ["video"] : slot === "music" ? ["audio"] : ["photo", "video"], shot: slot !== "source" && slot !== "music" }); if (slot !== "music") setSelected(slot === "source" ? (items.find((x) => x.type !== "vo") || {}).id : slot); }}
-        compKey={`${Object.entries(localDesigns).map(([k, v]) => `${k}:${(v && v.code ? v.code.length : 0)}`).join(",")}|${JSON.stringify(localVertical)}|${JSON.stringify(((serverPkg || {}).verticalShots) || {})}`}
-        selectedId={selected === "music" || (plan.sfx || []).some((x) => x.id === selected) ? selected : selGfx ? selGfx.id : selShot ? selShot.id : selMorph ? selMorph.id : sel && sel.id} onSelect={setSelected}
-        markers={markers} onMarkers={saveMarkers} edits={editsApi} saveNote={saveNote}
-        onGrabFrame={async (T) => {
-          const c = Object.assign(document.createElement("canvas"), { width: 1920, height: 1080 });
-          if (!(await under.draw(c.getContext("2d"), T, 1920, 1080))) return "There's no footage at the playhead to use.";
-          const b = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.93));
-          await assets.add("thumb-a", new File([b], `frame-${clock(T).replace(":", "m")}s.jpg`, { type: "image/jpeg" }), { accept: ["photo"] });
-          return "This frame is now the thumbnail's photo. The thumbnail is below the timeline.";
-        }} />
+  // what the selected block is and what can be done to it: beside the viewer on a wide screen, under the tracks on a narrow one
+  const selectedPanel = (
+    <div className="flex flex-col gap-4">
       {selMorph && (
         <div style={{ ...box, borderColor: "#F5F3EE" }} className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-3" data-testid="tl-selected-morph">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -880,6 +912,31 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
           </div>
         </div>
       )}
+    </div>
+  );
+  const downloadCaptions = () => { const url = URL.createObjectURL(new Blob([captionsOf(plan)], { type: "text/plain" })); const a = document.createElement("a"); a.href = url; a.download = `${safe(title || "captions")}.srt`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); };
+  const timelineView = (
+    <div className="flex flex-col gap-4" data-testid="vo-timeline">
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs" style={{ color: COLORS.textMuted }}>
+        {[["open", "Cold open"], ["clip", "Source clip"], ["vo", "Voice-over"], ["vis", "Footage & photos"], ...(plan.graphics.length ? [["gfx", "Animation"]] : [])].map(([k, l]) => (
+          <span key={k} className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: TONE[k].solid }} />{l}</span>
+        ))}
+        <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, border: `1px dashed ${TONE.vo.solid}` }} />Voice-over with no audio yet (length estimated)</span>
+      </div>
+      {picker && <ClipPicker transcript={transcript} after={nameOf(picker).toLowerCase()} hasSource={!!assets.files.source} onAdd={(c) => addClip({ ...c, label: "" })} onFile={addOwnClip} onClose={() => setPicker(null)} />}
+      <FilesBar assets={assets} plan={plan} items={items} finish={{ busy: finishing, note: finishNote, make: makeFinished, cancel: () => finishAbort.current && finishAbort.current.abort(), as: exportAs, setAs: setExportAs, captions: downloadCaptions }} checks={finishChecks} onJump={(id) => { setSelected(id); setTimeout(() => { const el = document.querySelector('[data-testid="tl-selected-shot"], [data-testid="tl-selected-gfx"], [data-testid="tl-selected"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 50); }} />
+      <Editor plan={plan} files={assets.files} under={under} compositorArgs={compositorArgs} voiceBlob={voiceBlob} title={title}
+        onDropFile={(slot, file, where) => { if (String(slot).startsWith("own:")) { const c = items.find((x) => x.id === slot.slice(4)); if (c) replaceClip(c, file); return; } if (slot === "sfx") { editsApi.addSfxFile(file, where && where.t); return; } assets.add(slot, file, { accept: slot === "source" ? ["video"] : slot === "music" ? ["audio"] : ["photo", "video"], shot: slot !== "source" && slot !== "music" }); if (slot !== "music") setSelected(slot === "source" ? (items.find((x) => x.type !== "vo") || {}).id : slot); }}
+        compKey={`${Object.entries(localDesigns).map(([k, v]) => `${k}:${(v && v.code ? v.code.length : 0)}`).join(",")}|${JSON.stringify(localVertical)}|${JSON.stringify(((serverPkg || {}).verticalShots) || {})}`}
+        selectedId={selected === "music" || (plan.sfx || []).some((x) => x.id === selected) ? selected : selGfx ? selGfx.id : selShot ? selShot.id : selMorph ? selMorph.id : sel && sel.id} onSelect={setSelected}
+        markers={markers} onMarkers={saveMarkers} edits={editsApi} saveNote={saveNote} panel={selectedPanel}
+        onGrabFrame={async (T) => {
+          const c = Object.assign(document.createElement("canvas"), { width: 1920, height: 1080 });
+          if (!(await under.draw(c.getContext("2d"), T, 1920, 1080))) return "There's no footage at the playhead to use.";
+          const b = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.93));
+          await assets.add("thumb-a", new File([b], `frame-${clock(T).replace(":", "m")}s.jpg`, { type: "image/jpeg" }), { accept: ["photo"] });
+          return "This frame is now the thumbnail's photo. The thumbnail is below the timeline.";
+        }} />
       <ThumbSection onUsePackage={onUsePackage} packages={vo.packages} packageChosen={vo.packageChosen} packageWhy={vo.packageWhy} desk={deskOf(clipAnalysis ? "clipAnalysis" : format)} title={title} meta={(result.videos && result.videos[0]) || {}} short={vo.short} strip={(plan.strips && plan.strips[0] && plan.strips[0].fields) || null} assets={assets} saved={thumbEdit} onSave={saveThumb} />
     </div>
   );
