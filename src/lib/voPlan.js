@@ -65,17 +65,19 @@ export function searchesOf(sh) {
   if (!sh) return [];
   const list = Array.isArray(sh.find) ? sh.find : [sh.find, ...(Array.isArray(sh.extra) ? sh.extra : []), ...(Array.isArray(sh.also) ? sh.also : [])];
   const seen = new Set();
-  return list.map((f) => (typeof f === "string" ? { q: f, where: "images" } : f && typeof f.q === "string" ? { q: f.q, where: WHERE.includes(f.where) ? f.where : "images" } : null))
+  return list.map((f) => (typeof f === "string" ? { q: f, where: "images" } : f && typeof f.q === "string" ? { q: f.q, where: WHERE.includes(f.where) ? f.where : "images", recent: !!f.recent } : null))
     .filter((f) => f && f.q.trim() && !seen.has(f.where + f.q) && seen.add(f.where + f.q)).slice(0, 4);
 }
 // Page links Clip Studio found while researching: kept only if they look like real web addresses.
 function linksOf(sh) {
   return (Array.isArray(sh && sh.links) ? sh.links : []).filter((l) => l && typeof l.url === "string" && /^https?:\/\/[^\s/]+\.[^\s]+$/.test(l.url.trim())).map((l) => ({ label: String(l.label || "").trim() || new URL(l.url.trim()).hostname.replace(/^www\./, ""), url: l.url.trim() })).slice(0, 4);
 }
-export const searchUrl = ({ q, where }) => where === "video" ? `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`
-  : where === "news" ? `https://www.google.com/search?tbm=nws&q=${encodeURIComponent(q)}`
+// A search as a link. "recent" (a search for this story's own coverage) shows only the last week's results:
+// YouTube's "this week" filter, Google's past-week filter; X is always newest first.
+export const searchUrl = ({ q, where, recent }) => where === "video" ? `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}${recent ? "&sp=EgIIAw%253D%253D" : ""}`
+  : where === "news" ? `https://www.google.com/search?tbm=nws&q=${encodeURIComponent(q)}${recent ? "&tbs=qdr:w" : ""}`
   : where === "x" ? `https://x.com/search?q=${encodeURIComponent(q)}&f=live`
-  : `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`;
+  : `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}${recent ? "&tbs=qdr:w" : ""}`;
 export const WHERE_LABEL = { video: "YouTube", images: "Images", news: "News", x: "X" };
 
 const GRAPHIC_KINDS = ["map", "number", "bars", "timeline", "card", "scene", "custom"];

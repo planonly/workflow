@@ -1720,13 +1720,14 @@ SHOTS — footage and photos only:
   - "look": the picture described closely enough that an editor who has never heard of the story can recognise the right one when they see it: "look": { "frame": "how close: a close-up of the face, head and shoulders, waist up, a wide shot of the place, an aerial", "detail": "what makes it the right picture: who exactly, their expression or action, which way they face, what is behind them, the light (night, rally lights, a hearing-room desk with the nameplate)", "when": "the event and the date or period it must come from, so an old or unrelated picture isn't used", "avoid": "what would be wrong: another person with the same name, an old official portrait, a stock or staged image, a different event", "else": "the next best picture if that exact one can't be found" }. For footage from the source ("from"), only "detail" is needed.
   - "show" is what the viewer sees, concretely, in a few words: "Haren Prison's main gate from the road", "Jessica Lancini, the police wanted photo". Not a direction to the editor ("establishing shot of…", "use B-roll of…").
   - "from": if it is in the source video, "source HH:MM:SS" (or the first words spoken over it when there are no timestamps); otherwise empty, and then "find" and "links" say where the exact picture is.
-  - "find": two or three searches, each with where to run it: "video" (YouTube), "images" (Google Images), "news" (Google News) or "x" (posts on X). Write them the way a picture editor actually types into a search box: SHORT (three to six words), the way people and outlets title their pictures, so the first page of results is usable:
-      · the most specific first, then one wider so there is always a result: "Pete Hegseth Senate hearing" then "Pete Hegseth"; "Brown University shooting vigil" then "Brown University campus".
-      · a person: their name and the occasion or the setting ("Chuck Schumer Senate floor", "Kristi Noem press conference"); a portrait: just the full name and title ("Senator Tim Kaine").
-      · a place: its common name and city ("Rayburn House Office Building", "Union Station Washington"); an event: the name people use for it and the year if it isn't this year.
-      · a document or post: its title or number and who issued it ("Raise the Age law New York", "Trump Truth Social tariff post").
-      · names exactly as the source or your research gives them; never a detail you invented, never a date unless it is the only thing that tells two events apart, never quotation marks around more than a name, never padding words ("footage of", "image of", "photo", "B-roll", "high quality").
-      · never generic ("police car", "courtroom", "money"): if nothing specific exists, the closest real thing the sentence is about, named.
+  - "find": two or three searches, each with where to run it: "video" (YouTube), "images" (Google Images), "news" (Google News) or "x" (posts on X), and "recent": true when it looks for THIS story's own coverage (the link then shows only the last week's results). Write them the way a picture editor types into a search box: SHORT (three to six words), the words outlets put in the titles of their pictures and videos, so the first page of results is the right picture:
+      · FIRST, THE STORY ITSELF: the main name plus the story's own words, the way this week's coverage is titled ("Jeffries Cuba war powers", "Little Havana celebration Cuba strike", "F-35 strike Cuba", "Hegseth Senate hearing Venezuela"), "recent": true. "video" first: other outlets' reports of the same story carry the footage.
+      · THEN WIDER, so there's always a result: the person or place on its own ("Hakeem Jeffries"; "Little Havana Miami"), "recent": false.
+      · someone posted about it (a statement, a reaction): "x" with their name and the story's word ("Jeffries Cuba"), "recent": true.
+      · the picture must show what THIS sentence says. A sentence with no picture of its own (a schedule, a plan, a process, a reaction) is pictured by the story's own people and places doing or saying it, searched with the story's words. Never a generic building, room or stock scene ("House chamber Capitol floor", "Capitol dome", "House vote on the floor"); that is only ever the "else".
+      · footage in the source video (the anchor's live shots, the scene, the speaker) is better than any search: use "from" for it.
+      · names exactly as the source or your research gives them; never a detail you invented; never quotation marks around more than a name; never padding words ("footage of", "image of", "photo", "B-roll", "high quality").
+  - "look"."when": this story's own days (today's date is given above), never "2025 or 2026" or a past Congress.
   - "links": pages your own web searches turned up that show or carry this exact footage or photo — the outlet's article or video page, the agency's post, the official page — with a short label ("NBC New York video, Dec 11"). Only addresses that appeared in your search results, copied exactly; never build or guess an address. [] when you found none.
   - Empty "find" and "links" when "from" is set. Never for someone who appears in the source footage.
   - One shot covers one to two sentences. A thirty-second block has three to five shots or graphics, not one.
@@ -2226,6 +2227,21 @@ PACKAGE GRAPHICS go in "graphics" as { "kind": "pkg", "type": ..., "covers": "th
 CUSTOM ANIMATIONS: only when the story needs something explained that a picture of the person, the place or the document can't show: where places are relative to each other, the scale of a number, how a process works. Usually none; at most two in the whole segment. Each is "kind": "custom" with a brief, as described above, drawn in the house style.
 FOOTAGE AND PHOTOS still cover every sentence, with search terms: that is most of what the viewer sees.`;
 
+// After the editor rewrites a voice-over block: new footage and photos for its words (animations stay as they are).
+export async function redoShots({ block, transcript = "", title = "", apiKey, model, signal }) {
+  const shotRules = VISUALS_RULES.slice(VISUALS_RULES.indexOf("SHOTS — footage and photos only:"), VISUALS_RULES.indexOf("BESIDE A LONG CLIP"));
+  const { parsed } = await streamAndParse({
+    system: `You plan the footage and photos an editor fetches for one voice-over block of a news video. Answer for every sentence.\n\n${shotRules}\nReturn ONLY JSON: { "shots": [ { "covers": "the sentence or two, copied exactly from the block", "show": "", "look": { "frame": "", "detail": "", "when": "", "avoid": "", "else": "" }, "from": "", "find": [ { "q": "", "where": "video", "recent": true } ], "links": [] } ] }`,
+    messages: [{ role: "user", content: `TODAY: ${todayIs()}\nVIDEO: ${title}\n\nTHE BLOCK:\n${block.text}\n\nTHE SOURCE TRANSCRIPT (for "from" times):\n${String(transcript || "").slice(0, 40000)}` }],
+    model, apiKey, maxTokens: 6000, maxSearches: 0, signal, stage: "Footage for the edited lines",
+  });
+  const shots = (parsed && Array.isArray(parsed.shots) ? parsed.shots : []).filter((x) => x && (x.show || (x.find && x.find.length)));
+  return shots.map((x) => ({ covers: String(x.covers || ""), show: String(x.show || ""), look: x.look && typeof x.look === "object" ? x.look : null, from: String(x.from || ""), find: Array.isArray(x.find) ? x.find.slice(0, 3) : [], links: Array.isArray(x.links) ? x.links : [] }));
+}
+
+// the date, for the model: it doesn't know it, and asks for last year's pictures otherwise
+export const todayIs = () => new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+
 export async function generateVisuals({ voiceover, transcript = "", title = "", noSearch = false, apiKey, model, onStatus, signal, lean = false, free = false, fmt = "explainer", morph = false }) {
   // lean: no searching here; the script step already searched, and every search is a cent
   if (lean) noSearch = true;
@@ -2239,7 +2255,8 @@ export async function generateVisuals({ voiceover, transcript = "", title = "", 
   const total = targets.reduce((a, t) => a + t.need, 0);
   const st = voiceover.story || {};
   const questions = [st.question, ...blocks.filter((b) => b.type === "vo" && b.open).map((b) => `${b.open} (open at the end of ${b.id})`)].filter(Boolean);
-  const user = `VIDEO: ${title || voiceover.angle || ""}
+  const user = `TODAY: ${todayIs()}
+VIDEO: ${title || voiceover.angle || ""}
 ${voiceover.angle ? `ANGLE: ${voiceover.angle}\n` : ""}${questions.length ? `THE QUESTIONS THIS VIDEO ASKS (the first is the main one; see THE QUESTION MOMENT: at most one animation is built around a question; never show an answer before the narration gives it${st.payoff ? `: the answer, "${st.payoff}", is revealed only in its payoff block` : ""}):\n${questions.map((q) => `  - ${q}`).join("\n")}\n` : ""}
 THE SCRIPT, IN ORDER (voice-over blocks carry the ids you answer for):
 
@@ -2797,6 +2814,11 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
   if (pick && history.length) {
     const last = history[history.length - 1];
     history = [...history.slice(0, -1), { ...last, content: `${typeof last.content === "string" ? last.content : JSON.stringify(last.content)}${packageBrief(pick, fmt)}` }];
+  }
+  // the script knows today's date (for "this week", for what is still current, for the fact check)
+  if (history.length) {
+    const last = history[history.length - 1];
+    if (typeof last.content === "string" && !last.content.startsWith("TODAY:")) history = [...history.slice(0, -1), { ...last, content: `TODAY: ${todayIs()}\n\n${last.content}` }];
   }
   const { parsed, text, truncated, searchCount, cacheInfo, stats } = plan.steps
     ? await stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, transcript, fixedAngle: pick })

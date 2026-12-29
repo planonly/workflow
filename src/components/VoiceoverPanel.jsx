@@ -133,7 +133,11 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
     await onUpdatePackage(packageId, { [`motionAssets.${gid}.${slot}`]: url });
     return "saved";
   };
-  const vo = result && result.voiceover;
+  // footage redone after the editor rewrote a block's words (saved on the package as voShots)
+  const [localShots, setLocalShots] = useState({});
+  const shotsOver = { ...((serverPkg || {}).voShots || {}), ...localShots };
+  const vo0 = result && result.voiceover;
+  const vo = useMemo(() => (vo0 && Object.keys(shotsOver).length ? { ...vo0, blocks: (vo0.blocks || []).map((b) => (shotsOver[b.id] ? { ...b, shots: shotsOver[b.id] } : b)) } : vo0), [vo0, JSON.stringify(shotsOver)]); // eslint-disable-line react-hooks/exhaustive-deps
   const [view, setViewState] = useState(() => { try { return localStorage.getItem("vo-view") === "timeline" ? "timeline" : "package"; } catch (e) { return "package"; } });
   const setView = (v) => { setViewState(v); try { localStorage.setItem("vo-view", v); } catch (e) {} };
   const [localAudio, setLocalAudio] = useState({});
@@ -421,11 +425,29 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
       window.open(it.audio.url, "_blank", "noopener");
     }
   };
+  // a block whose words the editor changed, with footage still planned over words that are no longer there
+  const normW = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  const shotsStale = (it) => !!edits[it.id] && !shotsOver[it.id] && (it.shots || []).some((x) => !x.whole && x.covers && !normW(it.text).includes(normW(x.covers).slice(0, 60)));
+  const [redoing, setRedoing] = useState({});
+  const redoFootage = async (it) => {
+    setRedoing((r) => ({ ...r, [it.id]: "busy" }));
+    try {
+      const { redoShots, getKeys } = await import("../lib/ai");
+      const keys = getKeys();
+      if (!keys.anthropic) throw new Error("Add the Anthropic key in Profile → Clip Studio first.");
+      const shots = await redoShots({ block: { text: it.text }, transcript, title, apiKey: keys.anthropic, model: "claude-haiku-5-5" });
+      if (!shots.length) throw new Error("No footage came back. Try again.");
+      setLocalShots((x) => ({ ...x, [it.id]: shots }));
+      if (packageId && onUpdatePackage) onUpdatePackage(packageId, { [`voShots.${it.id}`]: shots });
+      setRedoing((r) => { const { [it.id]: _x, ...rest } = r; return rest; });
+    } catch (e) { setRedoing((r) => ({ ...r, [it.id]: (e && e.message) || "Couldn't plan the footage." })); }
+  };
   const saveEdit = async (it) => {
     const text = draft.trim();
     setEditing(null);
     if (!text || text === it.text) return;
     setLocalEdits((x) => ({ ...x, [it.id]: text }));
+    if (shotsOver[it.id]) { setLocalShots((x) => { const { [it.id]: _x, ...rest } = x; return rest; }); if (packageId && onUpdatePackage) onUpdatePackage(packageId, { [`voShots.${it.id}`]: null }); }
     if (packageId && onUpdatePackage) onUpdatePackage(packageId, { [`voEdits.${it.id}`]: text });
   };
   const copyScript = async () => {
@@ -617,6 +639,15 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
         {((it.shots || []).length > 0 || (it.graphics || []).length > 0) && (
           <div className="flex flex-col gap-2" data-testid={`vo-screen-${it.id}`}>
             <Label color={TONE.vis.text}>On screen, line by line</Label>
+            {shotsStale(it) && (
+              <div style={{ backgroundColor: "rgba(255,90,38,0.08)", borderColor: "rgba(255,90,38,0.4)" }} className="rounded-xl border px-3 py-2 flex flex-wrap items-center gap-3" data-testid={`vo-shots-stale-${it.id}`}>
+                <span style={{ color: COLORS.textPrimary }} className="text-xs flex-1 min-w-[220px]">You changed these words, but the footage below was planned for the old ones.</span>
+                <button type="button" disabled={!!redoing[it.id]} onClick={() => redoFootage(it)} style={{ backgroundColor: COLORS.orange, color: "#0B0B0C" }} className="rounded-lg px-3 py-1.5 text-xs font-bold" data-testid={`vo-shots-redo-${it.id}`}>
+                  {redoing[it.id] === "busy" ? "Planning the footage…" : "Update the footage"}
+                </button>
+                {redoing[it.id] && redoing[it.id] !== "busy" && <span style={{ color: COLORS.orange }} className="text-xs w-full">{redoing[it.id]}</span>}
+              </div>
+            )}
             {[...(it.shots || []).map((x) => ({ ...x, isShot: true })), ...(it.graphics || [])].sort((x, y) => x.at - y.at).map((x) => x.isShot ? (
               shotCard(x)
             ) : gfxWithVertical(x, x.id))}
