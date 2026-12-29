@@ -50,7 +50,7 @@ export function pressTemplate(type, g = {}) {
     case "strip": {
       const ticker = (Array.isArray(g.ticker) ? g.ticker : []).map((x) => clean(x, 90)).filter(Boolean).slice(0, 5);
       const place = clean(g.place, 28);
-      return `${F({ headline: clean(g.headline, 90), second: clean(g.second, 110), topic: clean(g.topic, 20) || "Politics", breaking: !!g.breaking, ticker, loop: g.noLoop ? "" : "cycle", words: cycleWords(g, g.breaking ? "Just In" : ""), flip: [place, g.date ? clean(g.date, 20) : today()].filter(Boolean) })}// On the News Desk's strip track (data.strip): each headline is its own clip, drawn on the segment's clock
+      return `${F({ headline: clean(g.headline, 90), second: clean(g.second, 110), topic: clean(g.topic, 20) || "Politics", breaking: !!g.breaking, ticker, loop: g.noLoop ? "" : "cycle", words: cycleWords(g, g.breaking ? "Just In" : ""), flip: [place].filter(Boolean) })}// On the News Desk's strip track (data.strip): each headline is its own clip, drawn on the segment's clock
 // (off = seconds since the first strip started), so clips butted end to end meet on identical frames. A clip after
 // the first starts fully built and only its headline changes (from = the headline before it); the last one wipes
 // out at "out" seconds, in the tail the editor trims.
@@ -132,7 +132,7 @@ return { seconds: ${g.seconds || 6}, draw(ctx, t) {
 } };`;
     case "verticalStrip": {
       const n = String(g.number || "").trim();
-      return `${F({ headline: clean(g.headline, 70), second: clean(g.second, 90), topic: clean(g.topic, 20) || "Politics", place: clean(g.place, 40), detail: clean(g.detail, 40), kicker: clean(g.kicker, 40), number: clean(n, 14), quote: clean(g.quote, 160), name: clean(g.name, 60), line: clean(g.line, 160), breaking: !!g.breaking, loop: g.noLoop ? "" : "cycle", words: cycleWords(g, g.breaking ? "Just In" : ""), flip: [g.date ? clean(g.date, 20) : today()] })}return { seconds: ${secondsFor(g, 6, 30)}, draw(ctx, t) {
+      return `${F({ headline: clean(g.headline, 70), second: clean(g.second, 90), topic: clean(g.topic, 20) || "Politics", place: clean(g.place, 40), detail: clean(g.detail, 40), kicker: clean(g.kicker, 40), number: clean(n, 14), quote: clean(g.quote, 160), name: clean(g.name, 60), line: clean(g.line, 160), breaking: !!g.breaking, loop: g.noLoop ? "" : "cycle", words: cycleWords(g, g.breaking ? "Just In" : ""), flip: [] })}return { seconds: ${secondsFor(g, 6, 30)}, draw(ctx, t) {
   pr.frame(ctx, t, { slug: "VIDEO", code: F.desk });
   const X = 1343, Y = 130, Wd = 481, Ht = 856, r = pr.p(t, 0.05, 0.6), o = pr.pop(t, 0.3, 0.6) * (18 + 7 * pr.breathe(t, 1.5, 4));
   ctx.save(); ctx.fillStyle = C.signal; ctx.fillRect(X - o, Y + o, Wd, Ht * r); ctx.restore();
