@@ -209,8 +209,9 @@ export const SFX_LEN = { whoosh: 0.7, hit: 1.2, riser: 2, tick: 0.15 };
 //   fxAll, fx[id]           transitions: "dissolve" into every cut, or into one block ("cut" undoes it for that one)
 //   sfx = [{ id, t, kind, db, name, seconds }]   sound effects on A4 (kind: whoosh, hit, riser, tick, file)
 //   frame[id] = { s, x, y }  a clip's or shot's framing: scale (1 fills the frame), and a shift as a share of the frame
-//   stripText[id] = "..."   a headline strip's words, as the editor wrote them; stripHead = { topic, place } for every strip
-export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed = 1, voice = null, cut = null } = {}) {
+//   stripText[id] = "..."   a headline strip's words, as the editor wrote them; stripHead = { topic, place, source } for every strip
+//                           (source: the outlet credited on the strip's tab while their footage plays)
+export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed = 1, voice = null, cut = null, sourceName = "" } = {}) {
   if (!voiceover) return null;
   const clean = cleanTranscript(transcript || "");
   const items = [];
@@ -397,7 +398,8 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     if (last && x.at - last.at < 3) { last.g = x.g; return; } // too close to the one before: it takes that place
     track.push({ ...x });
   });
-  if (track.length && vo.length) track[0].at = Math.min(track[0].at, vo[0].at);
+  // the strip is up from the first frame, over the cold open too
+  if (track.length) track[0].at = 0;
   // the editor's moves of a headline change
   track.forEach((x, i) => {
     const o = i > 0 && cut && cut.strip && cut.strip[`strip-${i + 1}`];
@@ -445,6 +447,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     mix: { A1: 0, A2: 0, A3: 0, A4: 0, vol: {}, fadeIn: 1, fadeOut: 2, ...((cut && cut.mix) || {}) },
     fx: { all: (cut && cut.fxAll) || null, each: (cut && cut.fx) || {} },
     frame: { ...((cut && cut.frame) || {}) },
+    credit: String((cut && cut.stripHead && cut.stripHead.source != null ? cut.stripHead.source : sourceName) || "").trim(),
     sfx: (Array.isArray(cut && cut.sfx) ? cut.sfx : []).filter((x) => x && x.t >= 0 && x.t < at).map((x) => ({ ...x, type: "sfx", at: x.t, seconds: Math.max(0.1, Math.min(at - x.t, Number(x.seconds) || SFX_LEN[x.kind] || 1)) })).sort((a, b) => a.at - b.at),
     otherClips: (voiceover.otherClips || []).filter((o) => o && o.what),
   };

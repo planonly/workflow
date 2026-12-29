@@ -20,12 +20,24 @@ function plate(ctx, T) {
   for (let y = 0; y < H; y += 96) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); ctx.stroke(); }
 }
 function credit(ctx, text) {
-  const t = `FILE: ${String(text).toUpperCase()}`.slice(0, 60);
+  const t = (/^(FILE|SOURCE): /i.test(text) ? String(text) : `FILE: ${text}`).toUpperCase().slice(0, 60);
   ctx.save(); ctx.font = '700 26px "JetBrains Mono", monospace';
   const w = ctx.measureText(t).width;
   ctx.fillStyle = "rgba(11,11,12,0.78)"; ctx.fillRect(W - w - 104, 56, w + 48, 48);
   ctx.fillStyle = "#FF5A26"; ctx.fillRect(W - w - 104, 56, 6, 48);
   ctx.fillStyle = "#F5F3EE"; ctx.fillText(t, W - w - 76, 89);
+  ctx.restore();
+}
+
+// The credit as a tab on top of the headline strip, at the right end of its label row: "SOURCE: FOX NEWS" while the
+// outlet's footage plays, "FILE: …" over a file the editor credited. It slides in as its footage starts.
+function stripCredit(ctx, text, k) {
+  const t = String(text).toUpperCase().slice(0, 60);
+  ctx.save(); ctx.font = '700 19px "JetBrains Mono", monospace'; if ("letterSpacing" in ctx) ctx.letterSpacing = "2px";
+  const w = ctx.measureText(t).width + 44, x = 1824 - w, y = 830, e = 1 - Math.pow(1 - Math.max(0, Math.min(1, k)), 3);
+  ctx.beginPath(); ctx.rect(x - 4, y, w + 4, 44); ctx.clip(); ctx.translate(w * (1 - e), 0);
+  ctx.fillStyle = "#0B0B0C"; ctx.fillRect(x, y, w, 44); ctx.fillStyle = "#FF5A26"; ctx.fillRect(x, y, 6, 44);
+  ctx.fillStyle = "#F5F3EE"; ctx.textBaseline = "middle"; ctx.fillText(t, x + 24, y + 23);
   ctx.restore();
 }
 
@@ -140,9 +152,20 @@ export async function makeCompositor({ plan, items, files, graphics, verticals =
         b.close();
       }
       if (footage && !covered) {
-        const s = plan.shots.filter((x) => T >= x.at && T < x.at + x.seconds).pop();
+        // whose footage this is: the outlet's own clip (credited on the strip), or a file the editor credited
+        const clip = !hidden.V1 && items.find((it) => it.type !== "vo" && T >= it.at && T < it.at + it.seconds);
+        const s = !clip && plan.shots.filter((x) => T >= x.at && T < x.at + x.seconds).pop();
         const f = s && files[slotOf(s, files).slot];
-        if (f && f.source) { ctx.save(); ctx.setTransform(sx, 0, 0, sx, 0, 0); credit(ctx, f.source); ctx.restore(); }
+        const text = clip ? (plan.credit ? `SOURCE: ${plan.credit}` : "") : f && f.source ? `FILE: ${f.source}` : "";
+        const strip = !hidden.V5 && (plan.strips || []).find((x) => T >= x.at && T < x.at + x.seconds);
+        const from = clip ? clip.at : s ? s.at : T;
+        if (text) {
+          ctx.save(); ctx.setTransform(sx, 0, 0, sx, 0, 0);
+          // on the strip once it has built in (it starts with the video); before that, and with no strip, top right
+          if (strip && T >= (plan.strips[0].at + 1.1)) stripCredit(ctx, text, Math.min((T - Math.max(from, plan.strips[0].at + 1.1)) / 0.35, 1));
+          else if (!strip) credit(ctx, text);
+          ctx.restore();
+        }
       }
     },
     pause() { under.pauseAll(); },

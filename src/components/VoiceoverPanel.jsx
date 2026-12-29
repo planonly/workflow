@@ -45,7 +45,7 @@ function Label({ children, color }) {
 }
 const ghost = "min-h-[40px] px-3 rounded-lg border text-[13px] font-semibold hover:brightness-125 transition-all disabled:opacity-40";
 
-export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = null, result, transcript, packageId, serverPkg, aiConfig, aiConfigReady = true, isSupervisor, onUpdatePackage, onUploadAudio, onUploadAsset, onDesign, title, clipAnalysis = false, format = "" }) {
+export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = null, sourceName = "", result, transcript, packageId, serverPkg, aiConfig, aiConfigReady = true, isSupervisor, onUpdatePackage, onUploadAudio, onUploadAsset, onDesign, title, clipAnalysis = false, format = "" }) {
   // Screenshots and photos editors add to 3D animations: shown at once from
   // this browser, then saved with the package so everyone sees them.
   const [localAssets, setLocalAssets] = useState({});
@@ -183,7 +183,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
   const [localMarkers, setLocalMarkers] = useState(null);
   const markers = localMarkers || ((serverPkg || result || {}).timelineMarkers) || [];
   const saveMarkers = (list) => { setLocalMarkers(list); if (packageId && onUpdatePackage) onUpdatePackage(packageId, { timelineMarkers: list }); };
-  const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed, voice, cut }), [vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), JSON.stringify(cut), speed, voice.voiceId, voice.model, JSON.stringify(localTone), JSON.stringify(server.voTone || {}), voiceKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const plan = useMemo(() => buildPlan(vo, transcript, { audio, edits, speed, voice, cut, sourceName }), [sourceName, vo, transcript, JSON.stringify(audio, (k, v) => (k === "blob" ? undefined : v)), JSON.stringify(edits), JSON.stringify(cut), speed, voice.voiceId, voice.model, JSON.stringify(localTone), JSON.stringify(server.voTone || {}), voiceKey]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!plan) return null;
   const items = plan.items;
   // the editor's files under the graphics, for footage in their green

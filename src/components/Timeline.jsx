@@ -524,8 +524,8 @@ function Framing({ id, fr, edits, previewFrame }) {
 // a headline strip's words (this strip), and the topic and place every strip carries
 function StripEditor({ plan, strip, edits }) {
   const f = strip.fields || {}, first = (plan.strips || [])[0] || strip, f0 = first.fields || {};
-  const [head, setHead] = useState(f.headline || ""), [topic, setTopic] = useState(f0.topic || ""), [place, setPlace] = useState(f0.place || "");
-  useEffect(() => { setHead(f.headline || ""); setTopic(f0.topic || ""); setPlace(f0.place || ""); }, [strip.id, f.headline, f0.topic, f0.place]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [head, setHead] = useState(f.headline || ""), [topic, setTopic] = useState(f0.topic || ""), [place, setPlace] = useState(f0.place || ""), [src, setSrc] = useState(plan.credit || "");
+  useEffect(() => { setHead(f.headline || ""); setTopic(f0.topic || ""); setPlace(f0.place || ""); setSrc(plan.credit || ""); }, [strip.id, f.headline, f0.topic, f0.place, plan.credit]); // eslint-disable-line react-hooks/exhaustive-deps
   const field = { backgroundColor: COLORS.bg, color: COLORS.textPrimary, borderColor: COLORS.border };
   const keyDone = (e) => { if (e.key === "Enter") e.currentTarget.blur(); e.stopPropagation(); };
   const n = (plan.strips || []).indexOf(strip) + 1;
@@ -539,9 +539,11 @@ function StripEditor({ plan, strip, edits }) {
       {f.edited && <button type="button" onClick={() => edits.setStripText(strip.id, null)} style={{ color: COLORS.textMuted, borderColor: COLORS.border }} className="rounded-lg border px-2 py-1 text-[11px] font-semibold">Back to Clip Studio's words</button>}
       <span className="flex items-center gap-1.5"><span style={{ color: COLORS.textMuted }} className="text-xs">Topic</span>
         <input value={topic} onChange={(e) => setTopic(e.target.value)} onKeyDown={keyDone} maxLength={20} data-testid="tl-strip-topic" onBlur={() => { if (topic !== (f0.topic || "")) edits.setStripHead({ topic: topic.trim() }); }} style={field} className="w-[120px] rounded-lg border px-2 py-1 text-[12px]" /></span>
+      <span className="flex items-center gap-1.5"><span style={{ color: COLORS.textMuted }} className="text-xs">Source credit</span>
+        <input value={src} onChange={(e) => setSrc(e.target.value)} onKeyDown={keyDone} maxLength={40} placeholder="the outlet" data-testid="tl-strip-source" onBlur={() => { if (src !== (plan.credit || "")) edits.setStripHead({ source: src.trim() }); }} style={field} className="w-[170px] rounded-lg border px-2 py-1 text-[12px]" /></span>
       <span className="flex items-center gap-1.5"><span style={{ color: COLORS.textMuted }} className="text-xs">Place</span>
         <input value={place} onChange={(e) => setPlace(e.target.value)} onKeyDown={keyDone} maxLength={28} placeholder="none" data-testid="tl-strip-place" onBlur={() => { if (place !== (f0.place || "")) edits.setStripHead({ place: place.trim() }); }} style={field} className="w-[140px] rounded-lg border px-2 py-1 text-[12px]" /></span>
-      <span style={{ color: COLORS.textFaint }} className="text-[11px] w-full">The headline is this strip's; topic and place change on every strip.</span>
+      <span style={{ color: COLORS.textFaint }} className="text-[11px] w-full">The headline is this strip's; topic, place and source credit change on every strip. The source credit shows as "SOURCE: …" on top of the strip while the outlet's footage plays; a file you credited shows as "FILE: …" there.</span>
     </div>
   );
 }

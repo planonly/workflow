@@ -1733,7 +1733,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
               )}
 
               {result.kind === "voiceover" && result.voiceover && (
-                <VoiceoverPanel onUsePackage={isVoTask ? usePackage : null} sharedFilesId={taskId ? `hill:${taskId}` : null} result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""} clipAnalysis={!!(taskContext && taskContext.voFormat === "clipAnalysis")} format={taskContext && taskContext.outputType === "segment" ? "segment" : taskContext && taskContext.sourceKind === "article" ? "article" : ""}
+                <VoiceoverPanel onUsePackage={isVoTask ? usePackage : null} sharedFilesId={taskId ? `hill:${taskId}` : null} sourceName={sourceOutlet} result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""} clipAnalysis={!!(taskContext && taskContext.voFormat === "clipAnalysis")} format={taskContext && taskContext.outputType === "segment" ? "segment" : taskContext && taskContext.sourceKind === "article" ? "article" : ""}
                   packageId={viewedPkg ? viewedPkg.id : savedPkgId}
                   serverPkg={(clipPackages || []).find((p) => p.id === (viewedPkg ? viewedPkg.id : savedPkgId)) || viewedPkg || null}
                   aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
@@ -1863,7 +1863,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       <p style={{ color: "rgba(255,255,255,0.55)" }} className="text-xs">{newsRes ? "Waiting: the videos are made one story at a time." : "Waiting: the videos are made one moment at a time."}</p>
                     ) : null}
                     {aPkg && aPkg.voiceover && !prog && (
-                      <VoiceoverPanel result={aPkg} onUsePackage={hillProg ? null : (pkgPick, all) => makeAllAnalyses(result, pkgId, key, { forcedPackage: pkgPick, packageCandidates: all })} sharedFilesId={taskId ? `hill:${taskId}` : null} transcript={aPkg.momentExcerpt || transcript} title={activeVideo.titleDescriptive || (taskContext && taskContext.title) || ""} clipAnalysis={!newsRes} format={newsRes ? "segment" : ""}
+                      <VoiceoverPanel result={aPkg} sourceName={sourceOutlet} onUsePackage={hillProg ? null : (pkgPick, all) => makeAllAnalyses(result, pkgId, key, { forcedPackage: pkgPick, packageCandidates: all })} sharedFilesId={taskId ? `hill:${taskId}` : null} transcript={aPkg.momentExcerpt || transcript} title={activeVideo.titleDescriptive || (taskContext && taskContext.title) || ""} clipAnalysis={!newsRes} format={newsRes ? "segment" : ""}
                         packageId={aId} serverPkg={(aId && (clipPackages || []).find((p) => p.id === aId)) || null}
                         aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
                         onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript: aPkg.momentExcerpt || transcript, outlet: (selectedTask && selectedTask.event && selectedTask.event.organization) || "", apiKey: keys.anthropic, ...(() => { const p = voPlanFor(keys.voMode); return { model: p.design, lean: p.lean, free: keys.designFree }; })() })) : null} />
@@ -2420,6 +2420,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     wantAnchorScript ? "Anchor" : null, wantInterviewScript ? "Interview" : null, wantReactionScript ? "Reaction" : null,
   ].filter(Boolean).join(" · ");
   const WS = { bg: "#0A0B0E", bar: "#121419", rail: "#0E1014", card: "#161920", line: "#262B34", text: "#F4F5F7", soft: "#C9CED8", muted: "#9BA2B0" };
+  // the outlet whose footage this is, credited on the headline strip ("SOURCE: FOX NEWS")
+  const sourceOutlet = (taskContext && ((taskContext.event && taskContext.event.organization) || (taskContext.autoSource && taskContext.autoSource.channelName))) || "";
   const transcriberEl = transFile ? createPortal(
     <Transcriber file={transFile} elevenKey={(aiConfig && aiConfig.elevenKey) || ""} keyterms={transKeyterms()} moreTerms={() => import("../lib/congressId").then(({ loadPeople }) => loadPeople()).then((ps) => ps.map((x) => x.name).filter(Boolean))}
       suggest={keys.anthropic ? (lines, signal) => suggestSpeakers({ lines, task: taskContext, apiKey: keys.anthropic, model: voPlanFor("lean").think, signal }) : null}
