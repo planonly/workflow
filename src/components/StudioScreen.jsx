@@ -976,7 +976,23 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   // a voice-over package counts every call it made; older packages only had the first
   const cost = stats && isSupervisor ? (stats.cost && stats.cost.usd != null ? { usd: stats.cost.usd } : estimateCost(stats.model, stats.usage)) : null;
   const shownUsage = stats && stats.cost && stats.cost.total ? stats.cost.total : stats && stats.usage;
+  // a run that made its videos one by one (News Desk, Hill Desk): the report adds up every video's own package
+  const runStats = () => {
+    if (!result || result.kind !== "hill") return stats;
+    const kids = (result.videos || []).map((v) => { const a = analysisFor(v); return a && a.aPkg && a.aPkg.stats; }).filter((x) => x && x.cost);
+    if (!kids.length) return stats;
+    const stages = [], total = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, searches: 0 };
+    let usd = 0, calls = 0, priced = true, ms = 0;
+    kids.forEach((k) => {
+      ms += k.durationMs || 0; calls += k.cost.calls || 0;
+      if (k.cost.usd == null) priced = false; else usd += k.cost.usd;
+      Object.keys(total).forEach((x) => { total[x] += (k.cost.total && k.cost.total[x]) || 0; });
+      (k.cost.stages || []).forEach((r) => { let row = stages.find((y) => y.stage === r.stage); if (!row) { row = { ...r, models: [...(r.models || [])] }; stages.push(row); return; } ["usd", "calls", "input", "output", "searches"].forEach((x) => { row[x] = (row[x] || 0) + (r[x] || 0); }); (r.models || []).forEach((m) => { if (!row.models.includes(m)) row.models.push(m); }); });
+    });
+    return { ...kids[0], durationMs: ms, log: kids.length === 1 ? kids[0].log : [], usage: { ...total }, cost: { stages, total, usd: priced ? usd : null, calls } };
+  };
   const downloadReport = () => {
+    const stats = runStats();
     if (!stats) return;
     const leftOut = notUsed.length;
     const summary = `${videos.length} video${videos.length === 1 ? "" : "s"}${leftOut ? `, ${leftOut} part${leftOut === 1 ? "" : "s"} left out` : ""}, ${stats.usage ? stats.usage.searches : 0} search${stats.usage && stats.usage.searches === 1 ? "" : "es"}`;

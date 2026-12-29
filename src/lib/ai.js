@@ -1558,7 +1558,7 @@ export function estimateCost(model, usage) {
 }
 
 const clock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
-const span = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); const m = Math.floor(s / 60); return m ? `${m}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`; };
+const span = (ms) => { const s = Math.max(0, Math.round((Number(ms) || 0) / 1000)); const m = Math.floor(s / 60); return m ? `${m}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`; };
 
 // Where the time went. Each event opens a phase that lasts until the next
 // event, so the phases always add up to the total.
