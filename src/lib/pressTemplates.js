@@ -76,7 +76,7 @@ return { seconds: ${secondsFor(g, 8, 20)}, draw(ctx, t, dur) {
     case "source":
       return `${F({ outlet: clean(g.outlet, 40), label: clean(g.label, 16) || "Source" })}return { seconds: 5, draw(ctx, t, dur) {
   pr.overlay(ctx);
-  pr.source(ctx, t, { outlet: F.outlet, label: F.label, at: 0.1 });
+  pr.source(ctx, t, { outlet: F.outlet, label: F.label, at: 0.1, out: Math.max(1.6, dur - 0.75) });
 } };`;
     case "sourcePlace":
       return `${F({ place: clean(g.place, 40), detail: clean(g.outlet, 40) ? "Source: " + clean(g.outlet, 40) : "" })}return { seconds: 5, draw(ctx, t, dur) {

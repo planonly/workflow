@@ -329,10 +329,22 @@ function makePress(kit) {
       ctx.save(); ctx.font = pr.mono(700, 19); if ("letterSpacing" in ctx) ctx.letterSpacing = "2px"; const lw = ctx.measureText(lab).width + 40;
       ctx.font = pr.sans(800, 26); if ("letterSpacing" in ctx) ctx.letterSpacing = "1px"; const ow = ctx.measureText(outlet).width + 44; ctx.restore();
       const x = R - lw - ow;
+      // THE EXIT (o.out, 0.7s): the SOURCE chip slides away behind the outlet, the outlet panel leans out and snaps back into
+      // its orange edge on the right, then the edge folds shut. Never faded (a fade over the green screen keys green).
+      const e = o.out != null ? clamp((t - o.out) / 0.7) : 0;
+      if (e >= 1) return { w: lw + ow };
+      const eL = backIn(clamp(e / 0.4)), eO = backIn(clamp((e - 0.2) / 0.5)), eE = smooth(clamp((e - 0.62) / 0.38));
+      const left = x + (lw + ow - 8) * eO;
+      ctx.save(); ctx.beginPath(); ctx.rect(Math.max(x + lw * eL, left), y + 26 * eE, R - Math.max(x + lw * eL, left), 52 * (1 - eE)); ctx.clip();
       pr.sweep(ctx, t, x, y, lw, 52, at, () => pr.bite(ctx, x, y, lw, 52, P.ink, 10), { dur: 0.45 });
       pr.rise(ctx, t, lab, x + 20, y + 33, pr.mono(700, 19), P.signal, at + 0.2, { clip: [x, y, lw, 52], tracking: "2px" });
       pr.sweep(ctx, t, x + lw, y, ow, 52, at + 0.15, () => { ctx.fillStyle = P.paper; ctx.fillRect(x + lw, y, ow, 52); ctx.fillStyle = P.signal; ctx.fillRect(R - 8, y, 8, 52); }, { dur: 0.5 });
+      // WHILE IT HOLDS: a light passes over the outlet every few seconds, and a paper tick runs down the orange edge
+      const held = at + 1.3;
+      if (!e) pr.glint(ctx, t, x + lw, y, ow - 8, 52, held, 4.5);
+      if (t > held && !e) { const ph = ((t - held) % 3.2) / 0.8; if (ph < 1) { const yy = y + (52 + 18) * smooth(ph) - 18; ctx.fillStyle = P.paper; ctx.fillRect(R - 6, yy, 4, 18); } }
       pr.rise(ctx, t, outlet, x + lw + 20, y + 36, pr.sans(800, 26), P.ink, at + 0.35, { clip: [x + lw, y, ow, 52], tracking: "1px" });
+      ctx.restore();
       return { w: lw + ow };
     },
     // a photo (an ImageBitmap) made ready for pr.dots: cropped to fill w x h around o.focus (0..1, default upper middle),
