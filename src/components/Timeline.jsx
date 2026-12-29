@@ -246,6 +246,33 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
     if (String(selectedId).startsWith("strip-") || String(selectedId).startsWith("morph-")) { say("Headline strips and the morphing animation can't be taken out here."); return; }
     edits.drop(selectedId); onSelect && onSelect(null); say("Taken out. Ctrl/⌘ Z brings it back.");
   };
+  // REFRAMING: with a shot or clip selected and the playhead on it, drag the picture in the viewer to move it.
+  // The plan's frame map is a copy, so the drag previews live and is saved (one undo step) when let go.
+  const frameable = (id) => !!id && (plan.shots.some((x) => x.id === id) || items.some((x) => x.id === id && x.type !== "vo"));
+  const previewFrame = (id, fr) => { plan.frame[id] = fr; if (!playing) paint(clk.get(), false); };
+  const drag = useRef(null), dragged = useRef(false);
+  const onViewerDown = (e) => {
+    if (!edits || !edits.setFrame || !frameable(selectedId)) return;
+    const o = [...plan.shots, ...items].find((x) => x.id === selectedId), T = clk.get();
+    if (!o || T < o.at || T >= o.at + o.seconds) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    drag.current = { id: selectedId, x0: e.clientX, y0: e.clientY, w: r.width, h: r.height, fr0: { s: 1, x: 0, y: 0, ...(plan.frame[selectedId] || {}) }, moved: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onViewerMove = (e) => {
+    const d = drag.current; if (!d) return;
+    const dx = e.clientX - d.x0, dy = e.clientY - d.y0;
+    if (!d.moved && Math.hypot(dx, dy) < 5) return;
+    d.moved = true;
+    previewFrame(d.id, { ...d.fr0, x: Math.max(-1, Math.min(1, d.fr0.x + dx / d.w)), y: Math.max(-1, Math.min(1, d.fr0.y + dy / d.h)) });
+  };
+  const onViewerUp = () => {
+    const d = drag.current; drag.current = null; if (!d || !d.moved) return;
+    dragged.current = true; edits.setFrame(d.id, plan.frame[d.id]);
+  };
+  const viewerClick = () => { if (dragged.current) { dragged.current = false; return; } toggle(); };
+  const canFrame = frameable(selectedId) && edits && edits.setFrame;
+
   // full screen, and the safe-area guides
   const fullRef = useRef(null);
   const [full, setFull] = useState(false);
@@ -297,7 +324,8 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
       {/* the viewer */}
       <div ref={fullRef} style={{ ...box, ...(full ? { display: "flex", flexDirection: "column", height: "100vh", borderRadius: 0 } : {}) }} className="rounded-2xl border overflow-hidden" data-testid="tl-viewer-box">
         <div className="flex justify-center items-center" style={{ background: "#050506", ...(full ? { flex: 1, minHeight: 0 } : {}) }}>
-          <canvas ref={canvasRef} width={VW} height={VH} onClick={toggle} onDoubleClick={toggleFull} data-testid="tl-viewer" style={{ height: full ? "100%" : "min(540px, 44vh)", width: "auto", maxWidth: "100%", aspectRatio: "16 / 9", display: "block", cursor: "pointer" }} />
+          <canvas ref={canvasRef} width={VW} height={VH} onClick={viewerClick} onDoubleClick={toggleFull} onPointerDown={onViewerDown} onPointerMove={onViewerMove} onPointerUp={onViewerUp} onPointerCancel={onViewerUp} data-testid="tl-viewer"
+            title={canFrame ? "Drag to move the picture · click to play" : undefined} style={{ height: full ? "100%" : "min(540px, 44vh)", width: "auto", maxWidth: "100%", aspectRatio: "16 / 9", display: "block", cursor: canFrame ? "move" : "pointer", touchAction: canFrame ? "none" : undefined }} />
         </div>
         <Transport clk={clk} total={total} playing={playing} onToggle={toggle} onSeek={seek} onStep={step} onEdit={nextEdit} loop={loop} setLoop={setLoop}
           onMarker={onMarkers ? addMarker : null} onHelp={() => setHelp((h) => !h)} edits={edits} full={full} onFull={toggleFull} safe={safe} onSafe={() => setSafe(!safe)} />
@@ -306,7 +334,7 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
       {help && <ShortcutCard onClose={() => setHelp(false)} />}
       <Tracks plan={plan} files={files} under={under} clk={clk} onSeek={seek} playing={!!playing} selectedId={selectedId} onSelect={onSelect}
         zoom={zoom} setZoom={setZoom} hidden={hidden} toggleHidden={setHidden} muted={muted} toggleMuted={setMuted}
-        markers={markers} onMarkers={onMarkers} sound={sound} edits={edits} points={points} onDropFile={onDropFile} onRazor={razor} onRemove={remove} />
+        markers={markers} onMarkers={onMarkers} sound={sound} edits={edits} points={points} onDropFile={onDropFile} onRazor={razor} onRemove={remove} previewFrame={previewFrame} />
     </div>
   );
 }
@@ -438,11 +466,13 @@ function SfxMenu({ onAdd, onHear, onAuto, hasGfx }) {
 }
 
 // what the selected block can do: its level, the transition into it, cut, take out; the music's fades
-function Inspector({ plan, items, files, selectedId, edits, mix, onRazor, onRemove }) {
+function Inspector({ plan, items, files, selectedId, edits, mix, onRazor, onRemove, previewFrame }) {
   if (!selectedId) return null;
   const it = items.find((x) => x.id === selectedId), sh = plan.shots.find((x) => x.id === selectedId);
   const g = plan.graphics.find((x) => x.id === selectedId), fx = (plan.sfx || []).find((x) => x.id === selectedId);
   const isMusic = selectedId === "music" && files.music;
+  const strip = (plan.strips || []).find((x) => x.id === selectedId);
+  if (strip && edits.setStripText) return <StripEditor plan={plan} strip={strip} edits={edits} />;
   if (!it && !sh && !g && !fx && !isMusic) return null;
   const name = it ? (it.type === "vo" ? `VO ${it.number}` : it.type === "open" ? "Cold open" : `Clip ${it.number}`) + (it.pieces > 1 ? `, part ${it.piece}` : "")
     : sh ? `Shot: ${sh.show || ""}` : g ? `Animation: ${gfxName(g)}` : fx ? `Sound effect: ${fx.kind === "file" ? fx.name || "file" : fx.kind}` : "Music";
@@ -457,6 +487,7 @@ function Inspector({ plan, items, files, selectedId, edits, mix, onRazor, onRemo
       {canDissolve && <span className="flex items-center gap-1.5"><span style={{ color: COLORS.textMuted }} className="text-xs">Into it</span>
         <button type="button" {...btn(!own)} onClick={() => edits.setFx(selectedId, "cut")}>Cut</button>
         <button type="button" {...btn(!!own)} onClick={() => edits.setFx(selectedId, "dissolve")} data-testid="tl-fx-dissolve">Dissolve</button></span>}
+      {(sh || (it && it.type !== "vo")) && edits.setFrame && <Framing id={selectedId} fr={plan.frame[selectedId]} edits={edits} previewFrame={previewFrame} />}
       {isMusic && <span className="flex items-center gap-2"><span style={{ color: COLORS.textMuted }} className="text-xs">Fade in</span>
         <select value={mix.fadeIn} onChange={(e) => edits.setMix({ fadeIn: Number(e.target.value) })} data-testid="tl-fade-in" style={{ backgroundColor: COLORS.bg, color: COLORS.textPrimary, borderColor: COLORS.border }} className="rounded-md border px-1.5 py-0.5 text-xs">{[0, 0.5, 1, 2, 3, 5, 8].map((v) => <option key={v} value={v}>{v ? `${v}s` : "none"}</option>)}</select>
         <span style={{ color: COLORS.textMuted }} className="text-xs">Fade out</span>
@@ -468,8 +499,55 @@ function Inspector({ plan, items, files, selectedId, edits, mix, onRazor, onRemo
   );
 }
 
+// a clip's or shot's framing: scale (drag the picture in the viewer to move it), fit the whole picture, reset
+function Framing({ id, fr, edits, previewFrame }) {
+  const cur = { s: 1, x: 0, y: 0, ...(fr || {}) };
+  const [s, setS] = useState(cur.s);
+  useEffect(() => { setS(cur.s); }, [id, cur.s]); // eslint-disable-line react-hooks/exhaustive-deps
+  const commit = () => { if (Number(s) !== Number(cur.s)) edits.setFrame(id, { ...cur, s: Number(s) }); };
+  const btn = { color: COLORS.textMuted, borderColor: COLORS.border };
+  const changed = cur.s !== 1 || cur.x || cur.y;
+  return (
+    <span className="flex items-center gap-2" data-testid="tl-framing">
+      <span style={{ color: COLORS.textMuted }} className="text-xs">Scale</span>
+      <input type="range" min="50" max="300" step="1" value={Math.round(s * 100)} aria-label="Scale" data-testid="tl-scale"
+        onChange={(e) => { const v = Number(e.target.value) / 100; setS(v); previewFrame(id, { ...cur, s: v }); }} onPointerUp={commit} onKeyUp={commit} onBlur={commit}
+        onPointerDown={(e) => e.stopPropagation()} style={{ width: 110, accentColor: BLUE }} />
+      <span style={{ color: COLORS.textMuted, fontVariantNumeric: "tabular-nums" }} className="text-[10.5px] w-[36px]">{Math.round(s * 100)}%</span>
+      <button type="button" style={btn} className="rounded-lg border px-2 py-1 text-[11px] font-semibold" title="Show the whole picture, with black around it" onClick={() => edits.setFrame(id, { s: 0.75, x: 0, y: 0 })} data-testid="tl-fit">Fit whole</button>
+      {changed ? <button type="button" style={btn} className="rounded-lg border px-2 py-1 text-[11px] font-semibold" onClick={() => edits.setFrame(id, null)} data-testid="tl-frame-reset">Reset</button> : null}
+      <span style={{ color: COLORS.textFaint }} className="text-[11px]">Drag the picture in the viewer to move it</span>
+    </span>
+  );
+}
+
+// a headline strip's words (this strip), and the topic and place every strip carries
+function StripEditor({ plan, strip, edits }) {
+  const f = strip.fields || {}, first = (plan.strips || [])[0] || strip, f0 = first.fields || {};
+  const [head, setHead] = useState(f.headline || ""), [topic, setTopic] = useState(f0.topic || ""), [place, setPlace] = useState(f0.place || "");
+  useEffect(() => { setHead(f.headline || ""); setTopic(f0.topic || ""); setPlace(f0.place || ""); }, [strip.id, f.headline, f0.topic, f0.place]); // eslint-disable-line react-hooks/exhaustive-deps
+  const field = { backgroundColor: COLORS.bg, color: COLORS.textPrimary, borderColor: COLORS.border };
+  const keyDone = (e) => { if (e.key === "Enter") e.currentTarget.blur(); e.stopPropagation(); };
+  const n = (plan.strips || []).indexOf(strip) + 1;
+  return (
+    <div style={{ backgroundColor: "#111318", borderColor: COLORS.border }} className="rounded-xl border px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="tl-strip-editor">
+      <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-bold">Headline strip {n} of {(plan.strips || []).length}</span>
+      <input value={head} onChange={(e) => setHead(e.target.value)} onKeyDown={keyDone} maxLength={90} data-testid="tl-strip-headline"
+        onBlur={() => { if (head.trim() && head !== (f.headline || "")) edits.setStripText(strip.id, head.trim()); }}
+        style={field} className="flex-1 min-w-[280px] rounded-lg border px-2.5 py-1.5 text-[13px]" />
+      <span style={{ color: COLORS.textMuted }} className="text-[11px]">{head.length}/90</span>
+      {f.edited && <button type="button" onClick={() => edits.setStripText(strip.id, null)} style={{ color: COLORS.textMuted, borderColor: COLORS.border }} className="rounded-lg border px-2 py-1 text-[11px] font-semibold">Back to Clip Studio's words</button>}
+      <span className="flex items-center gap-1.5"><span style={{ color: COLORS.textMuted }} className="text-xs">Topic</span>
+        <input value={topic} onChange={(e) => setTopic(e.target.value)} onKeyDown={keyDone} maxLength={20} data-testid="tl-strip-topic" onBlur={() => { if (topic !== (f0.topic || "")) edits.setStripHead({ topic: topic.trim() }); }} style={field} className="w-[120px] rounded-lg border px-2 py-1 text-[12px]" /></span>
+      <span className="flex items-center gap-1.5"><span style={{ color: COLORS.textMuted }} className="text-xs">Place</span>
+        <input value={place} onChange={(e) => setPlace(e.target.value)} onKeyDown={keyDone} maxLength={28} placeholder="none" data-testid="tl-strip-place" onBlur={() => { if (place !== (f0.place || "")) edits.setStripHead({ place: place.trim() }); }} style={field} className="w-[140px] rounded-lg border px-2 py-1 text-[12px]" /></span>
+      <span style={{ color: COLORS.textFaint }} className="text-[11px] w-full">The headline is this strip's; topic and place change on every strip.</span>
+    </div>
+  );
+}
+
 // ---- the tracks ----
-function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect, zoom, setZoom, hidden, toggleHidden, muted, toggleMuted, markers, onMarkers, sound, edits, points, onDropFile, onRazor, onRemove }) {
+function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect, zoom, setZoom, hidden, toggleHidden, muted, toggleMuted, markers, onMarkers, sound, edits, points, onDropFile, onRazor, onRemove, previewFrame }) {
   const items = plan.items;
   const boxRef = useRef(null);
   const [width, setWidth] = useState(1000);
@@ -681,7 +759,7 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
           <button type="button" onClick={() => setZoom(1)} aria-pressed={zoom === 1} data-testid="tl-zoom-fit" style={zoom === 1 ? { backgroundColor: "#262B35", color: COLORS.textPrimary } : { color: COLORS.textMuted }} className="px-2.5 py-1 rounded-md text-xs font-bold">Fit</button>
         </div>
       </div>
-      {edits && edits.drop && <Inspector plan={plan} items={items} files={files} selectedId={selectedId} edits={edits} mix={mix} onRazor={onRazor} onRemove={onRemove} />}
+      {edits && edits.drop && <Inspector plan={plan} items={items} files={files} selectedId={selectedId} edits={edits} mix={mix} onRazor={onRazor} onRemove={onRemove} previewFrame={previewFrame} />}
       <div ref={boxRef} tabIndex={0} style={{ borderColor: COLORS.border, backgroundColor: rowBg }} className="relative rounded-2xl border overflow-x-auto outline-none focus-visible:ring-2 select-none" data-testid="tl-scroller">
         <div style={{ width: HEAD + lane }} className="relative flex flex-col">
           {/* the ruler */}

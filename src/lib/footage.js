@@ -20,9 +20,14 @@ export function keyGreen(img) {
   return img;
 }
 
-function cover(ctx, src, sw, sh, w, h, zoom = 1) {
-  const s = Math.max(w / sw, h / sh) * zoom, iw = sw * s, ih = sh * s;
-  ctx.drawImage(src, (w - iw) / 2, (h - ih) * 0.4, iw, ih);
+// a picture filling the frame (cropped from a little above the middle), then the editor's framing:
+// fr.s scales it (below 1 the whole picture shows, with black around it), fr.x / fr.y move it by a share of the frame
+function cover(ctx, src, sw, sh, w, h, zoom = 1, fr = null) {
+  const k = fr && fr.s ? Math.max(0.3, Math.min(4, Number(fr.s))) : 1;
+  const s = Math.max(w / sw, h / sh) * zoom * k, iw = sw * s, ih = sh * s;
+  const dx = fr ? (Number(fr.x) || 0) * w : 0, dy = fr ? (Number(fr.y) || 0) * h : 0;
+  if (k < 1) { ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, h); }
+  ctx.drawImage(src, (w - iw) / 2 + dx, (h - ih) * 0.4 + dy, iw, ih);
 }
 
 export function makeUnder({ plan, items, files }) {
@@ -96,12 +101,13 @@ export function makeUnder({ plan, items, files }) {
       return api.drawOne(ctx, m, a, w, h, opt);
     },
     async drawOne(ctx, m, a, w, h, opt = {}) {
-      if (m.kind === "photo") { cover(ctx, m.el, m.w, m.h, w, h, 1 + 0.06 * Math.min(1, a.offset / Math.max(1, a.span || 6))); return true; }
+      const fr = (plan && plan.frame && plan.frame[a.id]) || null;
+      if (m.kind === "photo") { cover(ctx, m.el, m.w, m.h, w, h, 1 + 0.06 * Math.min(1, a.offset / Math.max(1, a.span || 6)), fr); return true; }
       // a V2 video plays from the editor's in point; past its out point (or its end) the last frame holds
       const rec = files[a.slot] || {};
       const end = Math.min(m.dur || Infinity, rec.outAt != null ? rec.outAt : Infinity);
       const t = Math.max(0, a.slot === "source" ? Math.min((m.dur || 1e9) - 0.05, a.offset) : Math.min((isFinite(end) ? end : 1e9) - 0.05, (rec.inAt || 0) + a.offset));
-      if (opt.still) { cover(ctx, m.el, m.w, m.h, w, h, 1); return true; }
+      if (opt.still) { cover(ctx, m.el, m.w, m.h, w, h, 1, fr); return true; }
       if (opt.live) {
         const loud = a.slot === "source" && !!opt.sound;
         const vol = opt.volumeOf && a.clip ? opt.volumeOf(a.clip) : opt.volume;
@@ -113,7 +119,7 @@ export function makeUnder({ plan, items, files }) {
         m.el.muted = true;
         await seek(m.el, t);
       }
-      cover(ctx, m.el, m.w, m.h, w, h, 1);
+      cover(ctx, m.el, m.w, m.h, w, h, 1, fr);
       return true;
     },
     // stop every video (playback stopped)

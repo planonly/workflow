@@ -208,6 +208,8 @@ export const SFX_LEN = { whoosh: 0.7, hit: 1.2, riser: 2, tick: 0.15 };
 //   mix = { A1, A2, A3, A4, vol: { [id]: dB }, fadeIn, fadeOut }   levels in dB, the music's fades in seconds
 //   fxAll, fx[id]           transitions: "dissolve" into every cut, or into one block ("cut" undoes it for that one)
 //   sfx = [{ id, t, kind, db, name, seconds }]   sound effects on A4 (kind: whoosh, hit, riser, tick, file)
+//   frame[id] = { s, x, y }  a clip's or shot's framing: scale (1 fills the frame), and a shift as a share of the frame
+//   stripText[id] = "..."   a headline strip's words, as the editor wrote them; stripHead = { topic, place } for every strip
 export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed = 1, voice = null, cut = null } = {}) {
   if (!voiceover) return null;
   const clean = cleanTranscript(transcript || "");
@@ -403,11 +405,14 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     if (o && blk) x.at = Math.max(track[i - 1].at + 1, blk.at + (Number(o.off) || 0));
   });
   for (let i = 1; i < track.length; i += 1) if (track[i].at <= track[i - 1].at + 1) track[i].at = track[i - 1].at + 1;
-  const head = track.length ? track[0].g.fields || {} : {};
+  // the editor's own words for a strip, and the topic and place every strip carries
+  const sText = (cut && cut.stripText) || {}, sHead = (cut && cut.stripHead) || {};
+  const headOf = (i) => (sText[`strip-${i + 1}`] != null ? String(sText[`strip-${i + 1}`]) : String((track[i].g.fields || {}).headline || ""));
+  const head = track.length ? { ...(track[0].g.fields || {}), ...Object.fromEntries(Object.entries(sHead).filter(([, v]) => v != null)) } : {};
   const stripTrack = track.map((x, i) => {
     const end = i + 1 < track.length ? track[i + 1].at : at;
-    const f = { ...(x.g.fields || {}), second: "", topic: head.topic || (x.g.fields || {}).topic, ticker: head.ticker || [], place: head.place || "", breaking: !!head.breaking, desk: head.desk || "NEWS" };
-    const prev = i ? track[i - 1].g.fields || {} : null;
+    const f = { ...(x.g.fields || {}), headline: headOf(i), second: "", topic: head.topic || (x.g.fields || {}).topic, ticker: head.ticker || [], place: head.place || "", breaking: !!head.breaking, desk: head.desk || "NEWS", edited: sText[`strip-${i + 1}`] != null };
+    const prev = i ? { headline: headOf(i - 1) } : null;
     const seconds = Math.max(1, end - x.at);
     return {
       ...x.g, fields: f, code: pressTemplate("strip", f) || x.g.code, id: `strip-${i + 1}`, blockId: x.blockId, at: x.at, seconds, found: true,
@@ -439,6 +444,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     graphics, shots, strips: stripTrack, morph,
     mix: { A1: 0, A2: 0, A3: 0, A4: 0, vol: {}, fadeIn: 1, fadeOut: 2, ...((cut && cut.mix) || {}) },
     fx: { all: (cut && cut.fxAll) || null, each: (cut && cut.fx) || {} },
+    frame: { ...((cut && cut.frame) || {}) },
     sfx: (Array.isArray(cut && cut.sfx) ? cut.sfx : []).filter((x) => x && x.t >= 0 && x.t < at).map((x) => ({ ...x, type: "sfx", at: x.t, seconds: Math.max(0.1, Math.min(at - x.t, Number(x.seconds) || SFX_LEN[x.kind] || 1)) })).sort((a, b) => a.at - b.at),
     otherClips: (voiceover.otherClips || []).filter((o) => o && o.what),
   };

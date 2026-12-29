@@ -228,13 +228,13 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
   // the edits model the timeline drags against: what each block's edges and body can do
   const fr = (v) => Math.round(v * 30) / 30;
   const mixSet = cut.mix ? Object.entries(cut.mix).filter(([k, v]) => (k === "vol" ? Object.keys(v || {}).length : (k === "fadeIn" ? v !== 1 : k === "fadeOut" ? v !== 2 : v !== 0))).length : 0;
-  const cutCount = ["clip", "cut", "gfx", "strip", "drop", "split", "fx"].reduce((n, k) => n + Object.keys(cut[k] || {}).length, 0) + (cut.sfx || []).length + mixSet + (cut.fxAll ? 1 : 0);
+  const cutCount = ["clip", "cut", "gfx", "strip", "drop", "split", "fx", "frame", "stripText", "stripHead"].reduce((n, k) => n + Object.keys(cut[k] || {}).length, 0) + (cut.sfx || []).length + mixSet + (cut.fxAll ? 1 : 0);
   const uid = () => Math.random().toString(36).slice(2, 9);
   const editsApi = {
     count: cutCount, canUndo: cutPast.current.length > 0, canRedo: cutFuture.current.length > 0,
     undo: () => { if (!cutPast.current.length) return; cutFuture.current.push(cut); saveCut(cutPast.current.pop()); },
     redo: () => { if (!cutFuture.current.length) return; cutPast.current.push(cut); saveCut(cutFuture.current.pop()); },
-    reset: () => { if (window.confirm("Put every trim, cut, level, transition and sound effect back to how Clip Studio made it?")) applyCut(() => ({})); },
+    reset: () => { if (window.confirm("Put every trim, cut, level, framing, strip edit, transition and sound effect back to how Clip Studio made it?")) applyCut(() => ({})); },
     // take a block out (a sound effect is removed from the list)
     drop: (id) => {
       if ((cut.sfx || []).some((x) => x.id === id)) { applyCut((c) => ({ ...c, sfx: (c.sfx || []).filter((x) => x.id !== id) })); assets.drop(`sfx:${id}`); return; }
@@ -252,6 +252,16 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
       }
     },
     setMix: (patch) => applyCut((c) => ({ ...c, mix: { ...(c.mix || {}), ...patch } })),
+    // a clip's or shot's framing (null puts it back to filling the frame)
+    setFrame: (id, fr) => applyCut((c) => {
+      const f = { ...(c.frame || {}) };
+      if (!fr || (Number(fr.s || 1) === 1 && !Number(fr.x) && !Number(fr.y))) delete f[id];
+      else f[id] = { s: Math.round(Number(fr.s || 1) * 100) / 100, x: Math.round(Number(fr.x || 0) * 1000) / 1000, y: Math.round(Number(fr.y || 0) * 1000) / 1000 };
+      return { ...c, frame: f };
+    }),
+    // a strip's words (null: back to Clip Studio's), and the topic and place on every strip
+    setStripText: (id, text) => applyCut((c) => { const t = { ...(c.stripText || {}) }; if (text == null) delete t[id]; else t[id] = String(text).slice(0, 90); return { ...c, stripText: t }; }),
+    setStripHead: (patch) => applyCut((c) => ({ ...c, stripHead: { ...(c.stripHead || {}), ...patch } })),
     setVol: (id, db) => applyCut((c) => ({ ...c, mix: { ...(c.mix || {}), vol: { ...((c.mix || {}).vol || {}), [id]: db } } })),
     setFx: (id, v) => applyCut((c) => ({ ...c, fx: { ...(c.fx || {}), [id]: v } })),
     setFxAll: (v) => applyCut((c) => { const { fxAll: _a, ...rest } = c; return v ? { ...rest, fxAll: v } : rest; }),
