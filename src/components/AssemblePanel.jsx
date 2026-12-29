@@ -3,6 +3,7 @@ import { COLORS } from "../lib/core";
 import { len, searchUrl, WHERE_LABEL, soundSlot } from "../lib/voPlan";
 import { putAsset, dropAsset, listAssets, describeFile } from "../lib/assetStore";
 import { TW, TH, DESK_NAME, drawThumb, thumbDefaults, LAYOUTS, LAYOUT_NAME, photoSlots } from "../lib/thumbTemplates";
+import { THUMB_STYLES, THUMB_COLORS, styleSlots, wordsOf, drawStyle, faceAt } from "../lib/thumbStyles";
 import { shortFontsReady } from "../lib/shortVideo";
 import { loadPeople, searchPeople } from "../lib/congressId";
 
@@ -314,9 +315,51 @@ export function FilesBar({ assets, plan, items, checks = [], onJump = null, fini
   );
 }
 
+// what the editor can change on a thumbnail; every change shows on all the looks at once
+function ThumbControls({ look, o, edit, set, setPhoto, hooks, place }) {
+  const words = wordsOf(String(o.text || "").replace(/\n/g, " ")), hl = o.hl || [];
+  const [text, setText] = useState(o.text || "");
+  useEffect(() => { setText(o.text || ""); }, [o.text]);
+  const chip = (on) => ({ style: on ? { backgroundColor: "rgba(59,142,240,0.16)", color: "#7DB6F7", borderColor: "#3B8EF0" } : { color: COLORS.textMuted, borderColor: COLORS.border }, className: "rounded-lg border px-2.5 py-1 text-xs font-semibold" });
+  const Row = ({ label, children }) => <div className="flex items-center gap-2 flex-wrap"><span style={{ color: COLORS.textMuted, width: 78 }} className="text-xs shrink-0">{label}</span>{children}</div>;
+  const field = { backgroundColor: COLORS.bg, borderColor: COLORS.border, color: COLORS.textPrimary };
+  const photo = (k) => { const q = o[k] || {}; return (
+    <>
+      <input type="range" min="50" max="300" value={Math.round((q.s || 1) * 100)} onChange={(e) => setPhoto(k, { ...q, s: Number(e.target.value) / 100 })} aria-label="Photo zoom" data-testid={`thumb-zoom-${k}`} style={{ width: 130, accentColor: "#3B8EF0" }} />
+      <span style={{ color: COLORS.textMuted }} className="text-[11px] w-9">{Math.round((q.s || 1) * 100)}%</span>
+      <button type="button" onClick={() => setPhoto(k, { ...q, flip: !q.flip })} aria-pressed={!!q.flip} {...chip(!!q.flip)}>Flip</button>
+      {(q.s || q.x || q.y || q.flip) && <button type="button" onClick={() => setPhoto(k, null)} className="text-xs underline" style={{ color: COLORS.textMuted }}>reset</button>}
+    </>); };
+  const n = Object.keys(edit).filter((k) => k !== "style").length;
+  return (
+    <div className="flex flex-col gap-2.5" data-testid="thumb-controls">
+      {hooks.length > 1 && Row({ label: "Ideas", children: hooks.map((h) => <button type="button" key={h.text} onClick={() => set({ text: h.text, hl: h.hl })} {...chip(edit.text === h.text)}>{h.text}</button>) })}
+      {Row({ label: "Words", children: <textarea value={text} rows={2} maxLength={80} data-testid="thumb-words" placeholder="2 to 4 words. A new line starts a new row" onChange={(e) => { const t = e.target.value, c = wordsOf(t).length; setText(t); set({ text: t, hl: edit.picked ? hl.filter((i) => i < c) : Array.from({ length: Math.floor(c / 2) }, (_, i) => c - Math.floor(c / 2) + i) }); }} style={field} className="flex-1 min-w-[220px] rounded-lg border px-2.5 py-1.5 text-sm font-semibold uppercase" /> })}
+      {look !== "banner" && words.length > 0 && Row({ label: "In colour", children: words.map((w, i) => { const on = hl.includes(i); return <button type="button" key={`${w}-${i}`} aria-pressed={on} data-testid={`thumb-hl-${i}`} onClick={() => set({ text: o.text, picked: true, hl: on ? hl.filter((x) => x !== i) : [...hl, i].sort((a, b) => a - b) })} style={on ? { backgroundColor: o.color, color: "#0B0B0C", borderColor: o.color } : { color: COLORS.textPrimary, borderColor: COLORS.border }} className="rounded-lg border px-2 py-1 text-xs font-bold uppercase">{w}</button>; }) })}
+      {Row({ label: "Colour", children: THUMB_COLORS.map(([c, name]) => <button type="button" key={c} onClick={() => set({ color: c })} aria-label={name} title={name} aria-pressed={o.color === c} style={{ width: 26, height: 26, borderRadius: 7, backgroundColor: c, border: `2px solid ${o.color === c ? "#3B8EF0" : "transparent"}` }} />) })}
+      {Row({ label: "Text size", children: <><input type="range" min="60" max="140" value={Math.round((o.size || 1) * 100)} onChange={(e) => set({ size: Number(e.target.value) / 100 })} aria-label="Text size" data-testid="thumb-size" style={{ width: 130, accentColor: "#3B8EF0" }} /><span style={{ color: COLORS.textMuted }} className="text-[11px] w-9">{Math.round((o.size || 1) * 100)}%</span></> })}
+      {Row({ label: "Text sits", children: <>
+        {[["left", "Left"], ...(["side", "paper"].includes(look) ? [] : [["center", "Centre"]]), ["right", "Right"]].map(([k, l]) => <button type="button" key={k} onClick={() => set({ h: k })} aria-pressed={(o.h || "left") === k} data-testid={`thumb-h-${k}`} {...chip((o.h || "left") === k)}>{l}</button>)}
+        {["full", "banner", "punch"].includes(look) && <><span style={{ width: 6 }} />{[["bottom", "Bottom"], ["top", "Top"]].map(([k, l]) => <button type="button" key={k} onClick={() => set({ v: k })} aria-pressed={(o.v || "bottom") === k} data-testid={`thumb-v-${k}`} {...chip((o.v || "bottom") === k)}>{l}</button>)}</>}</> })}
+      {Row({ label: look === "split" ? "First photo" : "Photo", children: photo("photo") })}
+      {look === "split" && Row({ label: "Second", children: photo("photo2") })}
+      {Row({ label: "Photo look", children: [["natural", "Natural"], ["punchy", "Punchy"], ["dark", "Dark"], ["bw", "Black and white"]].map(([k, l]) => <button type="button" key={k} onClick={() => set({ look: k })} aria-pressed={(o.look || "natural") === k} data-testid={`thumb-look-filter-${k}`} {...chip((o.look || "natural") === k)}>{l}</button>) })}
+      {Row({ label: "Extras", children: <>
+        <button type="button" onClick={() => set({ logo: o.logo === false ? undefined : false })} aria-pressed={o.logo !== false} {...chip(o.logo !== false)}>Logo</button>
+        <button type="button" onClick={() => set({ breaking: o.breaking ? undefined : true })} aria-pressed={!!o.breaking} data-testid="thumb-breaking" {...chip(!!o.breaking)}>Breaking</button>
+        <button type="button" onClick={() => set({ arrow: o.arrow ? undefined : { x: 0.6, y: 0.4 } })} aria-pressed={!!o.arrow} data-testid="thumb-arrow" {...chip(!!o.arrow)}>Arrow</button>
+        <button type="button" onClick={() => set({ circle: o.circle ? undefined : { x: 0.7, y: 0.4 } })} aria-pressed={!!o.circle} data-testid="thumb-circle" {...chip(!!o.circle)}>Circle</button></> })}
+      {Row({ label: "Small line", children: <>
+        <input value={o.place || ""} onChange={(e) => set({ place: e.target.value || undefined })} maxLength={26} placeholder={place ? `Over the words, e.g. ${place}` : "A few words over the headline"} aria-label="Small line over the words" data-testid="thumb-place" style={field} className="flex-1 min-w-[150px] rounded-lg border px-2.5 py-1 text-xs" /></> })}
+      <div className="flex items-center gap-3"><span style={{ color: COLORS.textFaint }} className="text-[11px] flex-1">Drag the photo, the arrow or the circle on the picture to move it.</span>
+        {n > 0 && <button type="button" onClick={() => set(Object.fromEntries(Object.keys(edit).filter((k) => k !== "style").map((k) => [k, undefined])))} className="text-xs underline" style={{ color: COLORS.textMuted }} data-testid="thumb-reset">Undo all my changes</button>}</div>
+    </div>
+  );
+}
+
 export function ThumbSection(props) { return <ThumbStudio {...props} />; }
 
-function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null, packageChosen = 0, packageWhy = "", onUsePackage = null }) {
+function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null, packageChosen = 0, packageWhy = "", onUsePackage = null, saved = null, onSave = null }) {
   const { files, add, drop } = assets;
   // the packaging is written with the video's metadata, in the viewer's order (thumbnail, title, first
   // seconds); the editor only adds the photos it asks for
@@ -331,11 +374,36 @@ function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null,
   }, [desk, meta, strip, short, title, pack, cand]);
   const layout = LAYOUTS[fields.layout] ? fields.layout : ({ hill: "faceoff", news: "photo", explainer: "number" })[desk];
   const asks = Array.isArray(fields.photos) ? fields.photos : [];
-  const slots = photoSlots(layout, fields);
+  // THE LOOKS: the layout Clip Studio chose when it's one of the special ones (two people, a quote, a number, a
+  // document), then six ways to lay out the same photo. The editor's changes are kept on the package.
+  const special = layout !== "photo";
+  const looks = useMemo(() => [...(special ? ["house"] : []), ...Object.keys(THUMB_STYLES)], [special]);
+  const [mine, setMine] = useState({}); // in a preview of another candidate, changes stay on screen only
+  const edit = cand ? mine : saved || {};
+  const set = (patch) => { const next = { ...edit, ...patch }; Object.keys(next).forEach((k) => next[k] === undefined && delete next[k]); if (cand || !onSave) setMine(next); else onSave(next); };
+  // a photo's place and zoom belong to one look: what fits the full frame doesn't fit a column
+  const setPhoto = (k, v) => { const all = edit.photos || {}, mineNow = { ...(all[look] || {}) }; if (v) mineNow[k] = v; else delete mineNow[k]; set({ photos: { ...all, [look]: mineNow } }); };
+  const look = looks.includes(edit.style) ? edit.style : looks[0];
+  // the words to choose from: the thumbnail decided with the video, then the other hooks written for it
+  const hooks = useMemo(() => {
+    const out = [], put = (t, hl) => { const text = String(t || "").toUpperCase().replace(/\s+/g, " ").trim(), n = wordsOf(text).length; if (!n || n > 7 || out.some((h) => h.text === text)) return; out.push({ text, hl: hl || Array.from({ length: Math.max(1, Math.floor(n / 2)) }, (_, i) => n - Math.max(1, Math.floor(n / 2)) + i) }); };
+    if (layout === "photo") { const a = wordsOf(fields.line1).length, b = wordsOf(fields.line2).length; put(`${fields.line1 || ""} ${fields.line2 || ""}`, b ? Array.from({ length: b }, (_, i) => a + i) : null); }
+    else if (layout === "custom") (fields.elements || []).filter((e) => e && e.type === "words").forEach((e) => put(Array.isArray(e.lines) ? e.lines.join(" ") : e.text));
+    else if (layout === "number") put(`${fields.of ? `${fields.n} OF ${fields.of}` : fields.figure || fields.n || ""} ${fields.claim || ""}`);
+    else { const q = String(fields.quote || fields.excerpt || "").replace(/^["“]|["”]$/g, ""); if (q) put(`“${q}”`); }
+    if (!cand && meta && meta.thumbWords === "own") [meta.thumbnailTextShort, meta.thumbnailTextMedium, meta.thumbnailTextLong].forEach((t) => put(t));
+    if (!out.length) put(wordsOf(title).slice(0, 4).join(" "));
+    return out;
+  }, [fields, layout, meta, title, cand]);
+  // until the editor sets the words, each look shows a different hook, so the choice is of words as well as layout
+  const optsFor = (key) => { const h = hooks[Math.max(0, looks.indexOf(key) - (special ? 1 : 0)) % Math.max(1, hooks.length)] || { text: "", hl: [] }; return { ...(edit.text == null ? h : {}), color: THUMB_COLORS[0][0], ...edit, ...((edit.photos || {})[key] || {}) }; };
+  const o = optsFor(look);
+  const slots = look === "house" ? photoSlots(layout, fields) : styleSlots(look);
   const [imgs, setImgs] = useState({});
   const [portraits, setPortraits] = useState({});
   const [note, setNote] = useState("");
   const canvasRef = useRef(null), miniRef = useRef(null);
+  const drawLook = (ctx, key) => (key === "house" ? drawThumb(ctx, layout, fields, imgs, desk) : drawStyle(ctx, key, optsFor(key), imgs));
   const nameFor = (k) => (k === "a" ? fields.nameA : k === "b" ? fields.nameB : "");
   // people's official portraits from Congress ID, found by name (face-off and quote layouts)
   useEffect(() => {
@@ -356,6 +424,8 @@ function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null,
         if (f && f.blob) { try { out[k] = await createImageBitmap(f.blob); } catch (e) { /* unreadable */ } }
         else if (portraits[k]) { try { const im = new Image(); im.crossOrigin = "anonymous"; im.src = portraits[k].photo; await im.decode(); out[k] = im; } catch (e) { /* unreachable */ } }
       }
+      if (out.a) out.faceA = faceAt(out.a);
+      if (out.b) out.faceB = faceAt(out.b);
       if (on) setImgs(out);
     })();
     return () => { on = false; };
@@ -364,26 +434,68 @@ function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null,
     let on = true;
     shortFontsReady().then(() => {
       if (!on || !canvasRef.current) return;
-      drawThumb(canvasRef.current.getContext("2d"), layout, fields, imgs, desk);
+      drawLook(canvasRef.current.getContext("2d"), look);
       if (miniRef.current) { const m = miniRef.current.getContext("2d"); m.clearRect(0, 0, 336, 189); m.drawImage(canvasRef.current, 0, 0, 336, 189); }
     });
     return () => { on = false; };
-  }, [layout, desk, fields, imgs]);
-  const download = () => {
-    const c = canvasRef.current; if (!c) return;
-    setNote("");
-    try {
-      c.toBlob((b) => { if (!b) return; const url = URL.createObjectURL(b); const a = document.createElement("a"); a.href = url; a.download = `thumbnail-${String(title || "video").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 50)}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); }, "image/png");
-    } catch (e) { setNote("The Congress ID portrait can't be saved into a file from here. Add the photos yourself and download again."); }
+  }, [layout, desk, fields, imgs, look, JSON.stringify(o)]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the small pictures of every look, redrawn a moment after the last change
+  const tileRefs = useRef({});
+  useEffect(() => {
+    let on = true;
+    const t = setTimeout(() => shortFontsReady().then(() => {
+      const big = document.createElement("canvas"); big.width = TW; big.height = TH; const bc = big.getContext("2d");
+      looks.forEach((k) => { const cv = tileRefs.current[k]; if (!on || !cv) return; bc.clearRect(0, 0, TW, TH); drawLook(bc, k); const x = cv.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(big, 0, 0, cv.width, cv.height); });
+    }), 120);
+    return () => { on = false; clearTimeout(t); };
+  }, [layout, desk, fields, imgs, looks, hooks, JSON.stringify(edit)]); // eslint-disable-line react-hooks/exhaustive-deps
+  // drag on the picture: the arrow or the circle if the pointer is on one, else the photo under it
+  const dragRef = useRef(null);
+  const BOX = { full: [1280, 720], punch: [1280, 720], side: [720, 720], paper: [670, 720], banner: [1280, 544], split: [705, 720] };
+  const at = (e) => { const b = canvasRef.current.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; };
+  const onDown = (e) => {
+    if (look === "house") return;
+    const [x, y] = at(e), near = (q, dx = 0) => q && Math.hypot((x - q.x) * 16, (y - q.y) * 9) < 1.6 + dx;
+    const what = near(o.arrow, 0.6) ? "arrow" : near(o.circle) ? "circle" : look === "split" && x > 0.5 ? "photo2" : "photo";
+    dragRef.current = { what, x, y, from: { x: 0, y: 0, ...(o[what] || {}) } }; e.currentTarget.setPointerCapture(e.pointerId);
   };
+  const onMove = (e) => {
+    const d = dragRef.current; if (!d) return;
+    const [x, y] = at(e), dx = x - d.x, dy = y - d.y, r3 = (v) => Math.round(v * 1000) / 1000;
+    if (d.what === "arrow" || d.what === "circle") set({ [d.what]: { x: r3(Math.max(0.02, Math.min(0.98, d.from.x + dx))), y: r3(Math.max(0.02, Math.min(0.98, d.from.y + dy))) } });
+    else { const [w, h] = BOX[look]; const lim = (v) => Math.max(-1, Math.min(1, v)); setPhoto(d.what, { ...d.from, x: r3(lim(d.from.x + (dx * TW) / w)), y: r3(lim(d.from.y + (dy * TH) / h)) }); }
+  };
+  const onUp = () => { dragRef.current = null; };
+  const saveAs = (cv, name) => new Promise((res, rej) => { try { cv.toBlob((b) => { if (!b) { rej(new Error("empty")); return; } const url = URL.createObjectURL(b); const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => { URL.revokeObjectURL(url); }, 4000); res(); }, "image/png"); } catch (e) { rej(e); } });
+  const base = `thumbnail-${String(title || "video").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 50)}`;
+  // every look that has its photos, one file each: ready for YouTube's thumbnail test
+  const downloadAll = async () => {
+    setNote("");
+    for (const k of looks) {
+      if ((k === "house" ? photoSlots(layout, fields) : styleSlots(k)).some((x) => !imgs[x])) continue;
+      const cv = Object.assign(document.createElement("canvas"), { width: TW, height: TH }); drawLook(cv.getContext("2d"), k);
+      try { await saveAs(cv, `${base}-${k}.png`); } catch (e) { setNote("One of the pictures can't be saved from here. Add the photo yourself and download again."); }
+      await new Promise((x) => setTimeout(x, 350));
+    }
+  };
+  const download = () => { if (canvasRef.current) { setNote(""); saveAs(canvasRef.current, `${base}.png`).catch(() => setNote("The Congress ID portrait can't be saved into a file from here. Add the photos yourself and download again.")); } };
   const missing = slots.filter((k) => !imgs[k]).length;
   const videoTitle = cand ? cand.title : (meta && meta.titleDescriptive) || title;
   return (
     <section className="flex flex-col gap-2" data-testid="vo-thumb">
-      <p style={{ color: COLORS.textMuted }} className="text-[11px] font-bold tracking-[0.12em] uppercase">Packaging · {DESK_NAME[desk]} · {LAYOUT_NAME[layout]}</p>
+      <p style={{ color: COLORS.textMuted }} className="text-[11px] font-bold tracking-[0.12em] uppercase">Packaging · {DESK_NAME[desk]} · {look === "house" ? LAYOUT_NAME[layout] : THUMB_STYLES[look]}</p>
       <div style={card} className="rounded-2xl border p-4 flex flex-col lg:flex-row gap-4">
-        <div className="flex flex-col gap-3 shrink-0" style={{ width: "min(100%, 480px)" }}>
-          <canvas ref={canvasRef} width={TW} height={TH} style={{ width: "100%", borderRadius: 10 }} role="img" aria-label={`${DESK_NAME[desk]} thumbnail preview`} />
+        <div className="flex flex-col gap-3 shrink-0" style={{ width: "min(100%, 560px)" }}>
+          <canvas ref={canvasRef} width={TW} height={TH} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} data-testid="thumb-canvas" title={look === "house" ? undefined : "Drag the photo to move it"}
+            style={{ width: "100%", borderRadius: 10, cursor: look === "house" ? "default" : "move", touchAction: look === "house" ? undefined : "none" }} role="img" aria-label={`${DESK_NAME[desk]} thumbnail preview`} />
+          <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(116px, 1fr))" }} data-testid="thumb-looks">
+            {looks.map((k) => (
+              <button type="button" key={k} onClick={() => set({ style: k })} aria-pressed={look === k} data-testid={`thumb-look-${k}`} style={{ borderColor: look === k ? OR : "transparent" }} className="rounded-lg border-2 p-0.5 flex flex-col gap-1 text-left">
+                <canvas ref={(el) => { tileRefs.current[k] = el; }} width={320} height={180} style={{ width: "100%", borderRadius: 5, display: "block" }} aria-hidden="true" />
+                <span style={{ color: look === k ? COLORS.textPrimary : COLORS.textMuted }} className="text-[11px] font-semibold px-0.5">{k === "house" ? LAYOUT_NAME[layout] : THUMB_STYLES[k]}</span>
+              </button>
+            ))}
+          </div>
           {/* how the viewer meets it: the thumbnail small, the title beside it */}
           <div className="flex gap-3 items-start">
             <canvas width={336} height={189} ref={miniRef} style={{ width: 168, borderRadius: 6, flexShrink: 0 }} aria-hidden="true" />
@@ -414,7 +526,12 @@ function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null,
               );
             })}
           </div>
-          <button type="button" onClick={download} style={{ backgroundColor: OR, color: "#0B0B0C" }} className="rounded-lg px-3 py-2 text-sm font-bold self-start">Download thumbnail (PNG)</button>
+          {look === "house" ? <p style={{ color: COLORS.textMuted }} className="text-xs">This is the layout Clip Studio chose for this story. Pick any other look to change the words, the photo's position, colours and more.</p>
+            : <ThumbControls look={look} o={o} edit={edit} set={set} setPhoto={setPhoto} hooks={hooks} place={fields.place} />}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={download} style={{ backgroundColor: OR, color: "#0B0B0C" }} className="rounded-lg px-3 py-2 text-sm font-bold" data-testid="thumb-download">Download thumbnail (PNG)</button>
+            <button type="button" onClick={downloadAll} style={{ borderColor: COLORS.border, color: COLORS.textPrimary }} className="rounded-lg border px-3 py-2 text-sm font-semibold" data-testid="thumb-download-all" title="One file per look, for YouTube's thumbnail test">Download every look</button>
+          </div>
           {note && <p style={{ color: OR }} className="text-xs">{note}</p>}
           {pack && pack.confirm && <p style={{ color: COLORS.textMuted }} className="text-xs"><span className="font-bold" style={{ color: COLORS.textPrimary }}>Confirms the click:</span> the first seconds say “{pack.confirm}”</p>}
           {pack && Array.isArray(pack.flaws) && pack.flaws.length > 0 && <p style={{ color: OR }} className="text-xs">Packaging check: {pack.flaws.join("; ")}.</p>}

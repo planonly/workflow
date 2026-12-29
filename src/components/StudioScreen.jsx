@@ -1141,6 +1141,11 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   };
   const [bodies, setBodies] = useState({});
   const bodyAsked = useRef(new Set());
+  // News Desk and Hill Desk: the page's own result is only the list of videos; each video's titles, description,
+  // tags, name plates and ad answers are in its own package. These sections read and write that one.
+  const innerRun = result && result.kind === "hill" && !result.parseFailed ? analysisFor(activeVideo) : null;
+  const innerPkg = innerRun && innerRun.aPkg && Array.isArray(innerRun.aPkg.videos) ? innerRun.aPkg : null;
+  const metaVideo = innerPkg ? innerPkg.videos[0] || {} : activeVideo;
   const hillAbortRef = useRef(null);
   const makeAnalysis = async (video, parentId, forResult, signal, i, n, forced) => {
     const key = momentKeyOf(video);
@@ -1223,9 +1228,19 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   // into this one. Capped at 5 versions back per section, most recent first.
   const [sectionHistory, setSectionHistory] = useState({});
   const historyKey = (section) => `${selectedVideoIndex}-${section}`;
-  useEffect(() => { setSectionHistory({}); }, [result]);
+  useEffect(() => { setSectionHistory({}); }, [viewedPkg ? viewedPkg.id : "", result ? result.raw : ""]); // (not on every change of the result: a rewrite must stay undoable)
 
   const applyFieldsToVideo = (fields) => {
+    // kept on the saved package too, so a rewritten title is still there after a reload
+    const saveVideos = (id, list) => { if (id && onUpdatePackage) onUpdatePackage(id, { videos: JSON.parse(JSON.stringify(list)) }); };
+    if (innerPkg) {
+      const next = innerPkg.videos.map((v, i) => (i === 0 ? { ...v, ...fields } : v)), { key, aId } = innerRun;
+      if (analyses[key] && analyses[key].out === innerPkg) setAnalyses((m) => ({ ...m, [key]: { ...m[key], out: { ...m[key].out, videos: next } } }));
+      else if (aId) setBodies((b) => ({ ...b, [aId]: { ...innerPkg, videos: next } }));
+      saveVideos(aId, next);
+      return;
+    }
+    if (result && Array.isArray(result.videos) && result.videos.length) saveVideos(viewedPkg ? viewedPkg.id : savedPkgId, result.videos.map((v, i) => (i === selectedVideoIndex ? { ...v, ...fields } : v)));
     const setter = viewedPkg ? setViewedPkg : setLiveResult;
     setter((prev) => {
       if (!prev) return prev;
@@ -1246,7 +1261,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     // onto the stack rather than just vanishing, so restoring the wrong
     // one isn't a dead end.
     const currentSnapshot = {};
-    Object.keys(version.fields).forEach((k) => { currentSnapshot[k] = activeVideo[k]; });
+    Object.keys(version.fields).forEach((k) => { currentSnapshot[k] = metaVideo[k]; });
     setSectionHistory((h) => {
       const rest = history.filter((_, i) => i !== versionIndex);
       return { ...h, [key]: [{ fields: currentSnapshot, at: Date.now() }, ...rest].slice(0, 5) };
@@ -1301,13 +1316,13 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     regenAbortControllerRef.current = controller;
     try {
       const { fields } = await regenerateSection({
-        transcript,
+        transcript: innerPkg && innerPkg.momentExcerpt ? innerPkg.momentExcerpt : transcript,
         noSearch: noSearch && !["anchorScript", "interviewScript", "reactionScript"].includes(section),
         task: { ...(taskContext || {}), verifiedPeople, adOptions: keys.adOptions, wantAnchorScript, anchorScriptWordTarget, anchorScriptCustomInstructions, wantInterviewScript, wantReactionScript, reactionScriptWantOutro },
         section,
-        video: activeVideo,
+        video: metaVideo,
         // a voice-over package: write for the video as it plays, from its script
-        voContext: result && result.kind === "voiceover" ? voContextFor(result.voiceover) : "",
+        voContext: innerPkg ? voContextFor(innerPkg.voiceover) : result && result.kind === "voiceover" ? voContextFor(result.voiceover) : "",
         apiKey: keys.anthropic,
         // a voice-over package's sections are rewritten by the model its cost setting uses after the script
         model: keys.model,
@@ -1337,7 +1352,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         },
       });
       const previousSnapshot = {};
-      Object.keys(fields).forEach((k) => { previousSnapshot[k] = activeVideo[k]; });
+      Object.keys(fields).forEach((k) => { previousSnapshot[k] = metaVideo[k]; });
       setSectionHistory((h) => {
         const key = historyKey(section);
         const existing = h[key] || [];
@@ -2025,24 +2040,24 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 </div>
               )}
 
-              {result.kind !== "hill" && (<>
+              {(result.kind !== "hill" || innerPkg) && (<>
               <Section accent={COLORS.violet} title="Headline, nameplates & date" delay={0}
                 onRegenerate={(note) => handleRegenerate("headline", note)} regenerating={regeneratingSection === "headline"} regenerateError={regenerateErrors.headline} regenerateStatus={regeneratingSection === "headline" ? regenerateStatus : null}
                   history={sectionHistory[historyKey("headline")]} onRestore={(i) => restoreVersion("headline", i)} onCancelRegenerate={() => regenAbortControllerRef.current && regenAbortControllerRef.current.abort()}>
-                <CopyBlock label="Headline" value={activeVideo.lowerThirdHeadline} />
-                {(activeVideo.nameplates || []).map((np, i) => <NameplateRow key={i} np={np} />)}
-                <CopyBlock label="Date" value={activeVideo.eventDate} />
+                <CopyBlock label="Headline" value={metaVideo.lowerThirdHeadline} />
+                {(metaVideo.nameplates || []).map((np, i) => <NameplateRow key={i} np={np} />)}
+                <CopyBlock label="Date" value={metaVideo.eventDate} />
               </Section>
 
-              {activeVideo.anchorScript && (
+              {metaVideo.anchorScript && (
                 <Section accent={COLORS.violet} title="Anchor script" delay={35}
                   onRegenerate={(note) => handleRegenerate("anchorScript", note)} regenerating={regeneratingSection === "anchorScript"} regenerateError={regenerateErrors.anchorScript} regenerateStatus={regeneratingSection === "anchorScript" ? regenerateStatus : null}
                     history={sectionHistory[historyKey("anchorScript")]} onRestore={(i) => restoreVersion("anchorScript", i)} onCancelRegenerate={() => regenAbortControllerRef.current && regenAbortControllerRef.current.abort()}>
                   <CopyAllButton getText={() => {
-                    const a = activeVideo.anchorScript;
+                    const a = metaVideo.anchorScript;
                     const parts = [];
-                    if (activeVideo.segmentStartsWith) {
-                      parts.push(`INTRO — insert before: "${activeVideo.segmentStartsWith}"\n${a.intro}`);
+                    if (metaVideo.segmentStartsWith) {
+                      parts.push(`INTRO — insert before: "${metaVideo.segmentStartsWith}"\n${a.intro}`);
                     } else {
                       parts.push(`INTRO\n${a.intro}`);
                     }
@@ -2058,10 +2073,10 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                     }
                     return parts.join("\n\n");
                   }} />
-                  {activeVideo.segmentStartsWith ? (
+                  {metaVideo.segmentStartsWith ? (
                     <>
-                      <CopyBlock label="Insert intro before — search this" value={activeVideo.segmentStartsWith} />
-                      {!verifyVerbatim(transcript, activeVideo.segmentStartsWith) && (
+                      <CopyBlock label="Insert intro before — search this" value={metaVideo.segmentStartsWith} />
+                      {!verifyVerbatim(transcript, metaVideo.segmentStartsWith) && (
                         <p style={{ color: COLORS.orange }} className="text-[11px] leading-relaxed mb-3">
                           ⚠ Not found verbatim in the transcript — this may not be an exact quote. Search manually or regenerate this section.
                         </p>
@@ -2072,35 +2087,35 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       This is the only video from this transcript, so the intro plays at the very start of the footage — nothing to search for.
                     </p>
                   )}
-                  <CopyBlock label="Intro" value={activeVideo.anchorScript.intro} multiline />
-                  <CopyBlock label="Insert mid-commentary after — search this" value={activeVideo.anchorScript.midCommentaryInsertAfter} />
-                  {activeVideo.anchorScript.midCommentaryInsertAfter && !verifyVerbatim(transcript, activeVideo.anchorScript.midCommentaryInsertAfter) && (
+                  <CopyBlock label="Intro" value={metaVideo.anchorScript.intro} multiline />
+                  <CopyBlock label="Insert mid-commentary after — search this" value={metaVideo.anchorScript.midCommentaryInsertAfter} />
+                  {metaVideo.anchorScript.midCommentaryInsertAfter && !verifyVerbatim(transcript, metaVideo.anchorScript.midCommentaryInsertAfter) && (
                     <p style={{ color: COLORS.orange }} className="text-[11px] leading-relaxed mb-3">
                       ⚠ Not found verbatim in the transcript — this may not be an exact quote. Search manually or regenerate this section.
                     </p>
                   )}
-                  <CopyBlock label="Mid-clip commentary" value={activeVideo.anchorScript.midCommentary} multiline />
-                  <CopyBlock label="Insert post-clip value after — search this" value={activeVideo.anchorScript.postClipInsertAfter} />
-                  {activeVideo.anchorScript.postClipInsertAfter && !verifyVerbatim(transcript, activeVideo.anchorScript.postClipInsertAfter) && (
+                  <CopyBlock label="Mid-clip commentary" value={metaVideo.anchorScript.midCommentary} multiline />
+                  <CopyBlock label="Insert post-clip value after — search this" value={metaVideo.anchorScript.postClipInsertAfter} />
+                  {metaVideo.anchorScript.postClipInsertAfter && !verifyVerbatim(transcript, metaVideo.anchorScript.postClipInsertAfter) && (
                     <p style={{ color: COLORS.orange }} className="text-[11px] leading-relaxed mb-3">
                       ⚠ Not found verbatim in the transcript — this may not be an exact quote. Search manually or regenerate this section.
                     </p>
                   )}
-                  <CopyBlock label="Post-clip value" value={activeVideo.anchorScript.postClip} multiline />
+                  <CopyBlock label="Post-clip value" value={metaVideo.anchorScript.postClip} multiline />
                 </Section>
               )}
 
-              {activeVideo.interviewScript && activeVideo.interviewScript.replacements && activeVideo.interviewScript.replacements.length > 0 && (
+              {metaVideo.interviewScript && metaVideo.interviewScript.replacements && metaVideo.interviewScript.replacements.length > 0 && (
                 <Section accent={COLORS.violet} title="Interview script" delay={35}
                   onRegenerate={(note) => handleRegenerate("interviewScript", note)} regenerating={regeneratingSection === "interviewScript"} regenerateError={regenerateErrors.interviewScript} regenerateStatus={regeneratingSection === "interviewScript" ? regenerateStatus : null}
                     history={sectionHistory[historyKey("interviewScript")]} onRestore={(i) => restoreVersion("interviewScript", i)} onCancelRegenerate={() => regenAbortControllerRef.current && regenAbortControllerRef.current.abort()}>
                   <CopyAllButton label="Copy all replacements" getText={() => {
-                    const parts = activeVideo.interviewScript.replacements
+                    const parts = metaVideo.interviewScript.replacements
                       .map((q, i) => `CUT ${i + 1} — replaces: "${q.cutStartsWith}" … "${q.cutEndsWith}"\n${q.replacement}`);
-                    if (activeVideo.interviewScript.outro) parts.push(`OUTRO\n${activeVideo.interviewScript.outro}`);
+                    if (metaVideo.interviewScript.outro) parts.push(`OUTRO\n${metaVideo.interviewScript.outro}`);
                     return parts.join("\n\n");
                   }} />
-                  {activeVideo.interviewScript.replacements.map((q, i) => {
+                  {metaVideo.interviewScript.replacements.map((q, i) => {
                     const startOk = verifyVerbatim(transcript, q.cutStartsWith);
                     const endOk = verifyVerbatim(transcript, q.cutEndsWith);
                     return (
@@ -2117,28 +2132,28 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       </div>
                     );
                   })}
-                  {activeVideo.interviewScript.outro && (
+                  {metaVideo.interviewScript.outro && (
                     <div className="mt-4 pt-4" style={{ borderTop: "0.5px solid rgba(255,255,255,0.16)" }}>
-                      <CopyBlock label="Outro" value={activeVideo.interviewScript.outro} multiline />
+                      <CopyBlock label="Outro" value={metaVideo.interviewScript.outro} multiline />
                     </div>
                   )}
                 </Section>
               )}
 
-              {activeVideo.reactionScript && activeVideo.reactionScript.segments && activeVideo.reactionScript.segments.length > 0 && (
+              {metaVideo.reactionScript && metaVideo.reactionScript.segments && metaVideo.reactionScript.segments.length > 0 && (
                 <Section accent={COLORS.violet} title="Reaction script" delay={40}
                   onRegenerate={(note) => handleRegenerate("reactionScript", note)} regenerating={regeneratingSection === "reactionScript"} regenerateError={regenerateErrors.reactionScript} regenerateStatus={regeneratingSection === "reactionScript" ? regenerateStatus : null}
                     history={sectionHistory[historyKey("reactionScript")]} onRestore={(i) => restoreVersion("reactionScript", i)} onCancelRegenerate={() => regenAbortControllerRef.current && regenAbortControllerRef.current.abort()}>
                   <CopyAllButton label="Copy all segments" getText={() => {
-                    const parts = activeVideo.reactionScript.segments.map((seg, i) => {
+                    const parts = metaVideo.reactionScript.segments.map((seg, i) => {
                       if (seg.type === "narration") return `NARRATION\n${seg.text}`;
                       if (seg.hasSpeech) return `CLIP — reference only, not to be read aloud\nCut: "${seg.cutStartsWith}" … "${seg.cutEndsWith}"\n"${seg.transcript}"`;
                       return `CLIP — silent\n${seg.description}`;
                     });
-                    if (activeVideo.reactionScript.outro) parts.push(`OUTRO\n${activeVideo.reactionScript.outro}`);
+                    if (metaVideo.reactionScript.outro) parts.push(`OUTRO\n${metaVideo.reactionScript.outro}`);
                     return parts.join("\n\n");
                   }} />
-                  {activeVideo.reactionScript.segments.map((seg, i) => {
+                  {metaVideo.reactionScript.segments.map((seg, i) => {
                     if (seg.type === "narration") {
                       return (
                         <div key={i} className={i > 0 ? "mt-4 pt-4" : ""} style={i > 0 ? { borderTop: "0.5px solid rgba(255,255,255,0.16)" } : undefined}>
@@ -2171,15 +2186,15 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       </div>
                     );
                   })}
-                  {activeVideo.reactionScript.outro && (
+                  {metaVideo.reactionScript.outro && (
                     <div className="mt-4 pt-4" style={{ borderTop: "0.5px solid rgba(255,255,255,0.16)" }}>
-                      <CopyBlock label="Outro" value={activeVideo.reactionScript.outro} multiline />
+                      <CopyBlock label="Outro" value={metaVideo.reactionScript.outro} multiline />
                     </div>
                   )}
-                  {Array.isArray(activeVideo.reactionScript.corrections) && activeVideo.reactionScript.corrections.length > 0 && (
+                  {Array.isArray(metaVideo.reactionScript.corrections) && metaVideo.reactionScript.corrections.length > 0 && (
                     <div className="mt-4 pt-4" style={{ borderTop: "0.5px solid rgba(255,255,255,0.16)" }}>
                       <p style={{ color: COLORS.teal }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-2">Corrected from source transcript</p>
-                      {activeVideo.reactionScript.corrections.map((c, i) => (
+                      {metaVideo.reactionScript.corrections.map((c, i) => (
                         <div key={i} className="mb-2">
                           <p style={{ color: "rgba(255,255,255,0.4)" }} className="text-xs line-through">{c.original}</p>
                           <p style={{ color: "rgba(255,255,255,0.85)" }} className="text-xs">{c.corrected}</p>
@@ -2188,18 +2203,18 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       ))}
                     </div>
                   )}
-                  {Array.isArray(activeVideo.reactionScript.unverifiedClaims) && activeVideo.reactionScript.unverifiedClaims.length > 0 && (
+                  {Array.isArray(metaVideo.reactionScript.unverifiedClaims) && metaVideo.reactionScript.unverifiedClaims.length > 0 && (
                     <div className="mt-4 pt-4" style={{ borderTop: "0.5px solid rgba(255,255,255,0.16)" }}>
                       <p style={{ color: COLORS.orange }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-2">Unverified — attribute to original source</p>
-                      {activeVideo.reactionScript.unverifiedClaims.map((c, i) => (
+                      {metaVideo.reactionScript.unverifiedClaims.map((c, i) => (
                         <p key={i} style={{ color: "rgba(255,255,255,0.7)" }} className="text-xs mb-1.5">{c.claim}</p>
                       ))}
                     </div>
                   )}
-                  {Array.isArray(activeVideo.reactionScript.freshnessFlags) && activeVideo.reactionScript.freshnessFlags.length > 0 && (
+                  {Array.isArray(metaVideo.reactionScript.freshnessFlags) && metaVideo.reactionScript.freshnessFlags.length > 0 && (
                     <div className="mt-4 pt-4" style={{ borderTop: "0.5px solid rgba(255,255,255,0.16)" }}>
                       <p style={{ color: COLORS.orange }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-2">Check freshness before airing</p>
-                      {activeVideo.reactionScript.freshnessFlags.map((c, i) => (
+                      {metaVideo.reactionScript.freshnessFlags.map((c, i) => (
                         <div key={i} className="mb-2">
                           <p style={{ color: "rgba(255,255,255,0.7)" }} className="text-xs">{c.claim}</p>
                           <p style={{ color: "rgba(255,255,255,0.4)" }} className="text-[10px] italic">{c.note}</p>
@@ -2213,15 +2228,15 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
               <Section accent={COLORS.orange} title="Thumbnail" delay={70}
                 onRegenerate={(note) => handleRegenerate("thumbnail", note)} regenerating={regeneratingSection === "thumbnail"} regenerateError={regenerateErrors.thumbnail} regenerateStatus={regeneratingSection === "thumbnail" ? regenerateStatus : null}
                   history={sectionHistory[historyKey("thumbnail")]} onRestore={(i) => restoreVersion("thumbnail", i)} onCancelRegenerate={() => regenAbortControllerRef.current && regenAbortControllerRef.current.abort()}>
-                <CopyBlock label="Who to feature" value={(activeVideo.thumbnailPeople || []).join(", ")} />
-                {activeVideo.thumbnailVisualShort || activeVideo.thumbnailVisualMedium || activeVideo.thumbnailVisualLong ? (
+                <CopyBlock label="Who to feature" value={(metaVideo.thumbnailPeople || []).join(", ")} />
+                {metaVideo.thumbnailVisualShort || metaVideo.thumbnailVisualMedium || metaVideo.thumbnailVisualLong ? (
                   <>
-                    <ThumbnailVariant optionLabel={activeVideo.thumbWords === "own" ? "Option 1 — strongest" : "Option 1 — short quote"} textLabel={activeVideo.thumbWords === "own" ? "Text (2–4 words)" : "Text (≤30 chars)"}
-                      text={activeVideo.thumbnailTextShort} visual={activeVideo.thumbnailVisualShort} searchTerms={activeVideo.thumbnailSearchTermsShort} first />
-                    <ThumbnailVariant optionLabel={activeVideo.thumbWords === "own" ? "Option 2 — another hook" : "Option 2 — fuller quote"} textLabel={activeVideo.thumbWords === "own" ? "Text (≤6 words)" : "Text (≤100 chars)"}
-                      text={activeVideo.thumbnailTextMedium} visual={activeVideo.thumbnailVisualMedium} searchTerms={activeVideo.thumbnailSearchTermsMedium} />
-                    <ThumbnailVariant optionLabel={activeVideo.thumbWords === "own" ? "Option 3 — with one more fact" : "Option 3 — descriptive"} textLabel={activeVideo.thumbWords === "own" ? "Text (≤70 chars)" : "Text (≤70 chars)"}
-                      text={activeVideo.thumbnailTextLong} visual={activeVideo.thumbnailVisualLong} searchTerms={activeVideo.thumbnailSearchTermsLong} />
+                    <ThumbnailVariant optionLabel={metaVideo.thumbWords === "own" ? "Option 1 — strongest" : "Option 1 — short quote"} textLabel={metaVideo.thumbWords === "own" ? "Text (2–4 words)" : "Text (≤30 chars)"}
+                      text={metaVideo.thumbnailTextShort} visual={metaVideo.thumbnailVisualShort} searchTerms={metaVideo.thumbnailSearchTermsShort} first />
+                    <ThumbnailVariant optionLabel={metaVideo.thumbWords === "own" ? "Option 2 — another hook" : "Option 2 — fuller quote"} textLabel={metaVideo.thumbWords === "own" ? "Text (≤6 words)" : "Text (≤100 chars)"}
+                      text={metaVideo.thumbnailTextMedium} visual={metaVideo.thumbnailVisualMedium} searchTerms={metaVideo.thumbnailSearchTermsMedium} />
+                    <ThumbnailVariant optionLabel={metaVideo.thumbWords === "own" ? "Option 3 — with one more fact" : "Option 3 — descriptive"} textLabel={metaVideo.thumbWords === "own" ? "Text (≤70 chars)" : "Text (≤70 chars)"}
+                      text={metaVideo.thumbnailTextLong} visual={metaVideo.thumbnailVisualLong} searchTerms={metaVideo.thumbnailSearchTermsLong} />
                   </>
                 ) : (
                   // Older, already-saved packages generated before visuals and
@@ -2229,16 +2244,16 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                   // showing the one shared set they actually have rather than
                   // silently dropping data that's still perfectly usable.
                   <>
-                    <CopyBlock label="Text — quote (≤30 chars)" value={activeVideo.thumbnailTextShort} />
-                    <CopyBlock label="Text — quote, fuller (≤100 chars)" value={activeVideo.thumbnailTextMedium} />
-                    <CopyBlock label="Text — descriptive (≤70 chars)" value={activeVideo.thumbnailTextLong} />
-                    <CopyBlock label="Visual direction" value={activeVideo.thumbnailVisual} multiline />
-                    {Array.isArray(activeVideo.thumbnailSearchTerms) && activeVideo.thumbnailSearchTerms.length > 0 && (
+                    <CopyBlock label="Text — quote (≤30 chars)" value={metaVideo.thumbnailTextShort} />
+                    <CopyBlock label="Text — quote, fuller (≤100 chars)" value={metaVideo.thumbnailTextMedium} />
+                    <CopyBlock label="Text — descriptive (≤70 chars)" value={metaVideo.thumbnailTextLong} />
+                    <CopyBlock label="Visual direction" value={metaVideo.thumbnailVisual} multiline />
+                    {Array.isArray(metaVideo.thumbnailSearchTerms) && metaVideo.thumbnailSearchTerms.length > 0 && (
                       <div className="mt-2">
                         <p style={{ color: "rgba(255,255,255,0.4)" }} className="font-mono text-[10px] tracking-[0.15em] uppercase mb-2">
                           Image search — paste into Google, use whatever comes up
                         </p>
-                        {activeVideo.thumbnailSearchTerms.map((term, i) => (
+                        {metaVideo.thumbnailSearchTerms.map((term, i) => (
                           <CopyBlock key={i} label={`Search ${i + 1}`} value={term} />
                         ))}
                       </div>
@@ -2250,14 +2265,14 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
               <Section accent={COLORS.teal} title="YouTube metadata" delay={140}
                 onRegenerate={(note) => handleRegenerate("metadata", note)} regenerating={regeneratingSection === "metadata"} regenerateError={regenerateErrors.metadata} regenerateStatus={regeneratingSection === "metadata" ? regenerateStatus : null}
                   history={sectionHistory[historyKey("metadata")]} onRestore={(i) => restoreVersion("metadata", i)} onCancelRegenerate={() => regenAbortControllerRef.current && regenAbortControllerRef.current.abort()}>
-                <CopyBlock label="Title — quote-led" value={activeVideo.titleQuote} />
-                <CopyBlock label="Title — descriptive" value={activeVideo.titleDescriptive} />
-                <CopyBlock label="Description" value={activeVideo.description} multiline />
-                <CopyBlock label="Tags" value={(activeVideo.tags || []).join(", ")} multiline />
+                <CopyBlock label="Title — quote-led" value={metaVideo.titleQuote} />
+                <CopyBlock label="Title — descriptive" value={metaVideo.titleDescriptive} />
+                <CopyBlock label="Description" value={metaVideo.description} multiline />
+                <CopyBlock label="Tags" value={(metaVideo.tags || []).join(", ")} multiline />
               </Section>
 
-              {activeVideo.shorts && activeVideo.shorts.length > 0 && (
-                <Section accent={COLORS.violet} title={`Shorts found (${activeVideo.shorts.length})`} delay={210}
+              {metaVideo.shorts && metaVideo.shorts.length > 0 && (
+                <Section accent={COLORS.violet} title={`Shorts found (${metaVideo.shorts.length})`} delay={210}
                   onRegenerate={(note) => handleRegenerate("shorts", note)} regenerating={regeneratingSection === "shorts"} regenerateError={regenerateErrors.shorts} regenerateStatus={regeneratingSection === "shorts" ? regenerateStatus : null}
                   history={sectionHistory[historyKey("shorts")]} onRestore={(i) => restoreVersion("shorts", i)} onCancelRegenerate={() => regenAbortControllerRef.current && regenAbortControllerRef.current.abort()}>
                   <p style={{ color: "rgba(255,255,255,0.4)" }} className="text-[10px] mb-3 leading-relaxed">
@@ -2277,15 +2292,15 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                     </div>
                   )}
                   <div className="flex flex-col gap-3">
-                    {activeVideo.shorts.map((sh, i) => (
+                    {metaVideo.shorts.map((sh, i) => (
                       <ShortCard key={i} short={sh} index={i} transcript={transcript}
                         selectable={!!onCreateShortsTask} selected={selectedShortIndices.has(i)} onToggleSelected={() => toggleShortSelected(i)} />
                     ))}
                   </div>
                   {shortsTaskFormOpen && (
                     <ShortsToTaskForm
-                      shorts={Array.from(selectedShortIndices).sort((a, b) => a - b).map((i) => activeVideo.shorts[i])}
-                      videoTitle={activeVideo.titleDescriptive || activeVideo.titleQuote}
+                      shorts={Array.from(selectedShortIndices).sort((a, b) => a - b).map((i) => metaVideo.shorts[i])}
+                      videoTitle={metaVideo.titleDescriptive || metaVideo.titleQuote}
                       channelId={taskContext && taskContext.channelId}
                       channelName={taskContext && taskContext.channelName}
                       sourceLink={taskContext && taskContext.links && taskContext.links[0]}
@@ -2293,8 +2308,8 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       onCancel={() => setShortsTaskFormOpen(false)}
                       onCreate={async (form) => {
                         await onCreateShortsTask({
-                          shorts: Array.from(selectedShortIndices).sort((a, b) => a - b).map((i) => activeVideo.shorts[i]),
-                          videoTitle: activeVideo.titleDescriptive || activeVideo.titleQuote,
+                          shorts: Array.from(selectedShortIndices).sort((a, b) => a - b).map((i) => metaVideo.shorts[i]),
+                          videoTitle: metaVideo.titleDescriptive || metaVideo.titleQuote,
                           sourceLink: taskContext && taskContext.links && taskContext.links[0],
                           channelId: taskContext && taskContext.channelId,
                           ...form,
@@ -2307,7 +2322,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 </Section>
               )}
 
-              {activeVideo.shorts && activeVideo.shorts.length === 0 && (
+              {!innerPkg && result.kind !== "voiceover" && metaVideo.shorts && metaVideo.shorts.length === 0 && (
                 <Section accent={COLORS.violet} title="Shorts" delay={210}
                   onRegenerate={(note) => handleRegenerate("shorts", note)} regenerating={regeneratingSection === "shorts"} regenerateError={regenerateErrors.shorts} regenerateStatus={regeneratingSection === "shorts" ? regenerateStatus : null}
                   history={sectionHistory[historyKey("shorts")]} onRestore={(i) => restoreVersion("shorts", i)} onCancelRegenerate={() => regenAbortControllerRef.current && regenAbortControllerRef.current.abort()}>
@@ -2315,15 +2330,15 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 </Section>
               )}
 
-              {activeVideo.adSuitability && (activeVideo.adSuitability.selections || []).length > 0 && (
+              {metaVideo.adSuitability && (metaVideo.adSuitability.selections || []).length > 0 && (
                 <Section accent={COLORS.orange} title="Ad suitability — what to tick" delay={280}
                   onRegenerate={(note) => handleRegenerate("adSuitability", note)} regenerating={regeneratingSection === "adSuitability"} regenerateError={regenerateErrors.adSuitability} regenerateStatus={regeneratingSection === "adSuitability" ? regenerateStatus : null}
                   history={sectionHistory[historyKey("adSuitability")]} onRestore={(i) => restoreVersion("adSuitability", i)} onCancelRegenerate={() => regenAbortControllerRef.current && regenAbortControllerRef.current.abort()}>
-                  {activeVideo.adSuitability.overall && (
-                    <p style={{ color: "rgba(255,255,255,0.6)" }} className="text-xs mb-3 leading-relaxed">{activeVideo.adSuitability.overall}</p>
+                  {metaVideo.adSuitability.overall && (
+                    <p style={{ color: "rgba(255,255,255,0.6)" }} className="text-xs mb-3 leading-relaxed">{metaVideo.adSuitability.overall}</p>
                   )}
                   {(() => {
-                    const flagged = activeVideo.adSuitability.selections.filter(
+                    const flagged = metaVideo.adSuitability.selections.filter(
                       (sel) => !/^none$/i.test((sel.answer || "").trim())
                     );
                     if (flagged.length === 0) {
@@ -2352,9 +2367,9 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       </div>
                     );
                   })()}
-                  {(activeVideo.adSuitability.unjudgeable || []).length > 0 && (
+                  {(metaVideo.adSuitability.unjudgeable || []).length > 0 && (
                     <p style={{ color: COLORS.orange }} className="text-[11px] mt-3 leading-relaxed">
-                      Judge these yourself from the footage: {activeVideo.adSuitability.unjudgeable.join("; ")}
+                      Judge these yourself from the footage: {metaVideo.adSuitability.unjudgeable.join("; ")}
                     </p>
                   )}
                 </Section>

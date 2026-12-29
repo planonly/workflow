@@ -3,6 +3,7 @@
 // plays. Used to put real footage in the green of a graphic, in its preview and its download.
 
 import { slotOf, fxInto, pictureSlot, soundSlot } from "./voPlan";
+import { drawTransition } from "./transitions";
 
 // Pixels close to the house chroma green (#00B140) become see-through, with a soft edge.
 export function keyGreen(img) {
@@ -69,16 +70,22 @@ export function makeUnder({ plan, items, files }) {
     if (s) { const f = slotOf(s, files); return { slot: f.slot, offset: T - s.at + f.offset, span: s.seconds + f.offset, id: s.id, start: s.at }; }
     return null;
   };
-  // a dissolve into a block: its first half second (or less, in a short block) fades up over the one before
-  const DIS = 0.5;
+  // a transition into a block plays over its first moments: the picture before it, carried on, and this one
   const mixIn = (a, T, skip) => {
-    if (!a || fxInto(plan, a.id) !== "dissolve") return null;
-    const d = Math.min(DIS, (a.span || 99) / 2), k = (T - a.start) / d;
-    if (k >= 1) return null;
+    if (!a) return null;
+    const fx = fxInto(plan, a.id); if (!fx) return null;
+    const k = (T - a.start) / fx.seconds;
+    if (k >= 1 || k < 0) return null;
     const p = at(a.start - 1e-3, skip);
-    if (!p || p.slot === a.slot || !files[p.slot]) return null;
-    return { prev: { ...p, offset: p.offset + (T - a.start) }, k: Math.max(0, k) };
+    // the two halves of one razored shot dissolve into the same picture: nothing to see
+    if (p && fx.kind === "dissolve" && p.slot === a.slot && Math.abs((p.offset + (T - a.start)) - a.offset) < 0.1) return null;
+    if ((!p || !files[p.slot]) && fx.kind === "dissolve") return null;
+    return { prev: p && files[p.slot] ? { ...p, offset: p.offset + (T - a.start) } : null, k, kind: fx.kind };
   };
+  // the two pictures of a transition, each drawn on its own canvas (they may come from the same video)
+  const sheets = {};
+  const sheet = (name, w, h) => { const s = sheets[name] || (sheets[name] = document.createElement("canvas")); if (s.width !== w || s.height !== h) { s.width = w; s.height = h; } return s; };
+  let last = null; // playing live: the newest frame shown, held as the outgoing picture
   const api = {
     // is any file under this stretch?
     has(T0, T1) { for (let T = T0; T <= T1; T += 0.5) { const a = at(T); if (a && files[a.slot] && !files[a.slot].unreadable) return true; } return false; },
@@ -103,12 +110,24 @@ export function makeUnder({ plan, items, files }) {
         }
       }
       const mix = mixIn(a, T, opt.skip || {});
+      const px = Math.max(0.1, ctx.getTransform ? Math.abs(ctx.getTransform().a) || 1 : 1), pw = Math.round(w * px), ph = Math.round(h * px);
       if (mix) {
-        // the block before, carried on under (in the live preview its frame holds), then this one fading up
-        const pm = await media(mix.prev.slot);
-        if (pm) { await api.drawOne(ctx, pm, mix.prev, w, h, { ...opt, live: false, still: !!opt.live }); }
-        const m0 = await media(a.slot); if (!m0) return !!pm;
-        ctx.save(); ctx.globalAlpha = mix.k; await api.drawOne(ctx, m0, a, w, h, opt); ctx.restore();
+        const m0 = await media(a.slot); if (!m0) return false;
+        const A = sheet("a", pw, ph), ac = A.getContext("2d"), B = sheet("b", pw, ph), bc = B.getContext("2d");
+        if (opt.live && last && last.id === (mix.prev && mix.prev.id) && Math.abs(last.T - a.start) < 0.6) ac.drawImage(sheets.last, 0, 0, pw, ph);
+        else {
+          ac.fillStyle = "#0E0E10"; ac.fillRect(0, 0, pw, ph);
+          const pm = mix.prev && (await media(mix.prev.slot));
+          if (pm && !(opt.live && mix.prev.slot === a.slot)) await api.drawOne(ac, pm, mix.prev, pw, ph, { ...opt, live: false, still: !!opt.live });
+        }
+        bc.clearRect(0, 0, pw, ph); await api.drawOne(bc, m0, a, pw, ph, opt);
+        drawTransition(ctx, mix.kind, mix.k, w, h, () => ctx.drawImage(A, 0, 0, 1920, 1080), () => ctx.drawImage(B, 0, 0, 1920, 1080));
+        return true;
+      }
+      if (opt.live) {
+        const m1 = await media(a.slot); if (!m1) return false;
+        await api.drawOne(ctx, m1, a, w, h, opt);
+        const L = sheet("last", 960, 540); await api.drawOne(L.getContext("2d"), m1, a, 960, 540, { ...opt, live: false, still: true }); last = { id: a.id, T };
         return true;
       }
       const m = await media(a.slot); if (!m) return false;
@@ -139,10 +158,10 @@ export function makeUnder({ plan, items, files }) {
     // stop every video (playback stopped)
     pauseAll() { cache.forEach((m) => { if (m && m.kind === "video" && !m.el.paused) m.el.pause(); }); },
     // a still of a file, for its block on the timeline
-    async still(slot, w = 160, h = 90) {
+    async still(slot, w = 160, h = 90, t = null) {
       const m = await media(slot); if (!m) return null;
       const c = Object.assign(document.createElement("canvas"), { width: w, height: h });
-      if (m.kind === "video") await seek(m.el, (files[slot] && files[slot].inAt) || Math.min(1, (m.dur || 2) / 3));
+      if (m.kind === "video") await seek(m.el, t != null ? t : (files[slot] && files[slot].inAt) || Math.min(1, (m.dur || 2) / 3));
       cover(c.getContext("2d"), m.el, m.w, m.h, w, h, 1);
       return c.toDataURL("image/jpeg", 0.7);
     },

@@ -157,7 +157,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
   // A different package on screen starts clean.
   const pkgKey = packageId || (result && result.createdAt) || "live";
   useEffect(() => {
-    setLocalCut(null); setLocalMarkers(null); cutPast.current = []; cutFuture.current = [];
+    setLocalCut(null); setLocalThumb(null); setLocalMarkers(null); cutPast.current = []; cutFuture.current = [];
     setLocalAudio({}); setLocalEdits({}); setLocalTone({}); setLocalVertical({}); setErrors({}); setNotSaved({}); setEditing(null); setSelected(null);
     if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
     setPlaying(null);
@@ -181,7 +181,14 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
   const [localCut, setLocalCut] = useState(null);
   const cut = localCut || ((serverPkg || result || {}).timelineEdit) || {};
   const cutPast = useRef([]), cutFuture = useRef([]);
-  const saveCut = (next) => { setLocalCut(next); if (packageId && onUpdatePackage) onUpdatePackage(packageId, { timelineEdit: next }); };
+  // an edit that couldn't be saved says so (it used to be lost on the next reload without a word)
+  const [saveNote, setSaveNote] = useState("");
+  const keepOnPackage = (fields) => { if (!packageId || !onUpdatePackage) return; Promise.resolve(onUpdatePackage(packageId, fields)).then((ok) => setSaveNote(ok === false ? "Your last edit isn't saved: check the connection, then make any edit to save them all. Don't close this tab yet." : ""), () => setSaveNote("Your last edit isn't saved: check the connection. Don't close this tab yet.")); };
+  const saveCut = (next) => { setLocalCut(next); keepOnPackage({ timelineEdit: next }); };
+  const [localThumb, setLocalThumb] = useState(null);
+  const thumbTimer = useRef(0);
+  const thumbEdit = localThumb || ((serverPkg || result || {}).thumbEdit) || {};
+  const saveThumb = (next) => { setLocalThumb(next); clearTimeout(thumbTimer.current); thumbTimer.current = setTimeout(() => keepOnPackage({ thumbEdit: next }), 700); };
   const applyCut = (fn) => { const next = fn(cut); cutPast.current.push(cut); cutFuture.current = []; saveCut(next); };
   // markers: the editor's notes at points in the video
   const [localMarkers, setLocalMarkers] = useState(null);
@@ -269,6 +276,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
     reset: () => { if (window.confirm("Put every trim, cut, level, framing, strip edit, transition and sound effect back to how Clip Studio made it?")) applyCut(() => ({})); },
     // take a block out (a sound effect is removed from the list)
     drop: (id) => {
+      if (String(id).startsWith("fx:")) { editsApi.setFxPart(id.slice(3), { q: true }); return; }
       if ((cut.sfx || []).some((x) => x.id === id)) { applyCut((c) => ({ ...c, sfx: (c.sfx || []).filter((x) => x.id !== id) })); assets.drop(`sfx:${id}`); return; }
       applyCut((c) => ({ ...c, drop: { ...(c.drop || {}), [id]: true } }));
     },
@@ -304,7 +312,10 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
     setPlate: (id, patch) => applyCut((c) => { const p = { ...(c.plate || {}) }; if (!patch) delete p[id]; else p[id] = { ...(p[id] || {}), ...patch }; return { ...c, plate: p }; }),
     setVol: (id, db) => applyCut((c) => ({ ...c, mix: { ...(c.mix || {}), vol: { ...((c.mix || {}).vol || {}), [id]: db } } })),
     setFx: (id, v) => applyCut((c) => ({ ...c, fx: { ...(c.fx || {}), [id]: v } })),
-    setFxAll: (v) => applyCut((c) => { const { fxAll: _a, ...rest } = c; return v ? { ...rest, fxAll: v } : rest; }),
+    // one part of a block's transition (its length, its sound), on top of what it has now
+    setFxPart: (id, patch) => applyCut((c) => { const now = (c.fx || {})[id] || c.fxAll, o = now && typeof now === "object" ? now : { k: now }; const { on: _on, ...rest } = o; return { ...c, fx: { ...(c.fx || {}), [id]: { ...rest, ...patch } } }; }),
+    // one transition for every cut, or for every source clip (in and out); null: cuts everywhere, and no block keeps its own
+    setFxAll: (v) => applyCut((c) => { const { fxAll: _a, fx: _f, ...rest } = c; return v ? { ...rest, fxAll: v } : rest; }),
     // a sound effect at a time, or a whoosh as every animation comes in
     addSfx: (kind, t) => {
       if (kind === "auto") {
@@ -355,6 +366,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
           right: { value: end, min: o.at + 0.5, max: end + (fileEnd ? Math.max(0, Math.min(30, fileEnd - o.sourceOut)) : 30), ignore: [end], preview: (v) => ghost(v == null ? null : { [o.id]: { at: o.at, seconds: v - o.at } }), commit: done((v) => set(0, v - end)) },
         };
       }
+      if (kind === "sfx" && o.auto) return null;
       if (kind === "sfx") {
         const set = (v) => (c) => ({ ...c, sfx: (c.sfx || []).map((x) => (x.id === o.id ? { ...x, t: v } : x)) });
         return { move: { value: o.at, min: 0, max: Math.max(0, plan.total - 0.1), ignore: [o.at, o.at + o.seconds], preview: (v) => ghost(v == null ? null : { [o.id]: { at: v, seconds: o.seconds } }), commit: done(set) } };
@@ -781,7 +793,14 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
         onDropFile={(slot, file, where) => { if (String(slot).startsWith("own:")) { const c = items.find((x) => x.id === slot.slice(4)); if (c) replaceClip(c, file); return; } if (slot === "sfx") { editsApi.addSfxFile(file, where && where.t); return; } assets.add(slot, file, { accept: slot === "source" ? ["video"] : slot === "music" ? ["audio"] : ["photo", "video"], shot: slot !== "source" && slot !== "music" }); if (slot !== "music") setSelected(slot === "source" ? (items.find((x) => x.type !== "vo") || {}).id : slot); }}
         compKey={`${Object.entries(localDesigns).map(([k, v]) => `${k}:${(v && v.code ? v.code.length : 0)}`).join(",")}|${JSON.stringify(localVertical)}|${JSON.stringify(((serverPkg || {}).verticalShots) || {})}`}
         selectedId={selected === "music" || (plan.sfx || []).some((x) => x.id === selected) ? selected : selGfx ? selGfx.id : selShot ? selShot.id : selMorph ? selMorph.id : sel && sel.id} onSelect={setSelected}
-        markers={markers} onMarkers={saveMarkers} edits={editsApi} />
+        markers={markers} onMarkers={saveMarkers} edits={editsApi} saveNote={saveNote}
+        onGrabFrame={async (T) => {
+          const c = Object.assign(document.createElement("canvas"), { width: 1920, height: 1080 });
+          if (!(await under.draw(c.getContext("2d"), T, 1920, 1080))) return "There's no footage at the playhead to use.";
+          const b = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.93));
+          await assets.add("thumb-a", new File([b], `frame-${clock(T).replace(":", "m")}s.jpg`, { type: "image/jpeg" }), { accept: ["photo"] });
+          return "This frame is now the thumbnail's photo. The thumbnail is below the timeline.";
+        }} />
       {selMorph && (
         <div style={{ ...box, borderColor: "#F5F3EE" }} className="rounded-2xl border p-4 sm:p-5 flex flex-col gap-3" data-testid="tl-selected-morph">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -861,7 +880,7 @@ export default function VoiceoverPanel({ onUsePackage = null, sharedFilesId = nu
           </div>
         </div>
       )}
-      <ThumbSection onUsePackage={onUsePackage} packages={vo.packages} packageChosen={vo.packageChosen} packageWhy={vo.packageWhy} desk={deskOf(clipAnalysis ? "clipAnalysis" : format)} title={title} meta={(result.videos && result.videos[0]) || {}} short={vo.short} strip={(plan.strips && plan.strips[0] && plan.strips[0].fields) || null} assets={assets} />
+      <ThumbSection onUsePackage={onUsePackage} packages={vo.packages} packageChosen={vo.packageChosen} packageWhy={vo.packageWhy} desk={deskOf(clipAnalysis ? "clipAnalysis" : format)} title={title} meta={(result.videos && result.videos[0]) || {}} short={vo.short} strip={(plan.strips && plan.strips[0] && plan.strips[0].fields) || null} assets={assets} saved={thumbEdit} onSave={saveThumb} />
     </div>
   );
 

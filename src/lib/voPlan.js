@@ -6,6 +6,7 @@ import { cleanTranscript } from "./ai";
 import { gapsIn, searchFor } from "./coverage";
 import { pressTemplate } from "./pressTemplates";
 import { dropHandoff } from "./clipSnap";
+import { fxKind } from "./transitions";
 
 const WORDS_PER_SEC = 2.5;
 const MARK = /\[(\d{2}:\d{2}:\d{2})-(\d{2}:\d{2}:\d{2})\]/g;
@@ -199,12 +200,22 @@ export const PLATE_FIELDS = {
   locator: [["place", "Place", 40], ["detail", "Detail", 40]],
   source: [["outlet", "Outlet", 40]],
 };
-// the transition into a block: "dissolve" or null (a cut)
+// the transition into a block: { kind, seconds, sound } or null (a cut). A block's own choice wins over the one set
+// for every cut; "clips" sets it only going into a source clip and coming back out of one.
 export function fxInto(plan, id) {
   const fx = (plan && plan.fx) || {};
   const own = fx.each && fx.each[id];
   const v = own || fx.all || null;
-  return v === "dissolve" ? "dissolve" : null;
+  const o = v && typeof v === "object" ? v : { k: v }, d = fxKind(o.k);
+  if (!d) return null;
+  const items = plan.items || [], sh = (plan.shots || []).find((x) => x.id === id), it = sh ? items.find((x) => x.id === sh.blockId) : items.find((x) => x.id === id);
+  if ((sh ? sh.at : it ? it.at : 0) < 0.05) return null; // nothing before it to come from
+  if (!own && o.on === "clips") {
+    const i = items.indexOf(it), first = sh && Math.abs(sh.at - it.at) < 0.05 && items[i - 1] && items[i - 1].type !== "vo";
+    if (!(it && it.type === "clip" && !sh) && !first) return null;
+  }
+  const room = sh ? sh.seconds : it ? it.seconds : 9;
+  return { kind: d.kind, seconds: Math.max(0.1, Math.min(Number(o.s) || d.seconds, room / 2)), sound: o.q === true ? "" : o.q === false ? d.sound || "whoosh" : d.sound };
 }
 export const SFX_LEN = { whoosh: 0.7, hit: 1.2, riser: 2, tick: 0.15 };
 
@@ -218,7 +229,8 @@ export const SFX_LEN = { whoosh: 0.7, hit: 1.2, riser: 2, tick: 0.15 };
 //   drop[id] = true         a block taken out (voice-over, clip, cold open, shot, animation); the rest closes up
 //   split[id] = [..]        cuts made with the razor: a shot's, in seconds from its block's start; a clip's, in seconds of the source
 //   mix = { A1, A2, A3, A4, vol: { [id]: dB }, fadeIn, fadeOut }   levels in dB, the music's fades in seconds
-//   fxAll, fx[id]           transitions: "dissolve" into every cut, or into one block ("cut" undoes it for that one)
+//   fxAll, fx[id]           transitions into every cut, or into one block: a kind ("dissolve"), or { k: kind, s: seconds, q: true for
+//                           no sound (false: with one), on: "clips" (fxAll only) }; "cut" undoes it for one block
 //   sfx = [{ id, t, kind, db, name, seconds }]   sound effects on A4 (kind: whoosh, hit, riser, tick, file)
 //   frame[id] = { s, x, y }  a clip's or shot's framing: scale (1 fills the frame), and a shift as a share of the frame
 //   stripText[id] = "..."   a headline strip's words, as the editor wrote them; stripHead = { topic, place, source } for every strip
@@ -474,7 +486,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
   });
   // the graphics under it leave the bottom band to the strip
   if (stripTrack.length) graphics.forEach((g) => { g.under = true; });
-  return {
+  const plan = {
     items, total: at, voSeconds, clipSeconds: at - voSeconds,
     voShare: at ? Math.round((voSeconds / at) * 100) : 0,
     voCount: vo.length, withAudio: vo.filter((i) => i.audio && !i.stale).length,
@@ -487,4 +499,9 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     sfx: (Array.isArray(cut && cut.sfx) ? cut.sfx : []).filter((x) => x && x.t >= 0 && x.t < at).map((x) => ({ ...x, type: "sfx", at: x.t, seconds: Math.max(0.1, Math.min(at - x.t, Number(x.seconds) || SFX_LEN[x.kind] || 1)) })).sort((a, b) => a.at - b.at),
     otherClips: (voiceover.otherClips || []).filter((o) => o && o.what),
   };
+  // each transition's own sound, on A4 with the rest (it follows the cut; taking it out makes that transition silent)
+  const fxSounds = [...shots, ...items.filter((x) => x.type !== "vo")].map((o) => ({ o, fx: fxInto(plan, o.id) })).filter((x) => x.fx && x.fx.sound)
+    .map(({ o, fx }) => ({ id: `fx:${o.id}`, auto: true, type: "sfx", kind: fx.sound, db: -7, at: Math.max(0, o.at - 0.12), seconds: Math.min(SFX_LEN[fx.sound] || 0.7, at - o.at) }));
+  plan.sfx = [...plan.sfx, ...fxSounds].sort((a, b) => a.at - b.at);
+  return plan;
 }
