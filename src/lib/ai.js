@@ -775,8 +775,9 @@ export async function splitMoments({ transcript, task, apiKey, model, signal, on
   } finally { meter.stop(); }
 }
 
-export function buildPrompt(transcript, task) {
-  const bits = contextBits(task);
+// what the task says about ads: the categories to answer, or that there are none
+function adBits(task) {
+  const bits = [];
   if (task && task.monetised) {
     if (task.adOptions && task.adOptions.trim()) {
       bits.push("YOUTUBE SELF-CERTIFICATION OPTIONS supplied by the editor (use these instead of the standard categories):");
@@ -795,7 +796,11 @@ export function buildPrompt(transcript, task) {
     bits.push("This channel is NOT monetised. Do not produce ad suitability information — return \"adSuitability\": null.");
     bits.push("");
   }
+  return bits;
+}
 
+export function buildPrompt(transcript, task) {
+  const bits = [...contextBits(task), ...adBits(task)];
   if (task) {
     if (task.title) bits.push(`Assignment: ${task.title}`);
     if (task.channelName) bits.push(`Channel: ${task.channelName}`);
@@ -1007,7 +1012,10 @@ export async function regenerateSection({ transcript, task, section, video, apiK
     : section === "interviewScript" ? { ...task, wantInterviewScript: true }
     : section === "reactionScript" ? { ...task, wantReactionScript: true }
     : task;
-  const base = buildPrompt(transcript, { ...forcedTask, noWebSearch: !!noSearch });
+  // a voice-over video's titles, thumbnail, name plates and ads follow the same short instructions that wrote them
+  const own = !!voContext && ["headline", "thumbnail", "metadata", "adSuitability"].includes(section);
+  const base = own ? metaContext(transcript, { ...task, noWebSearch: !!noSearch }) : buildPrompt(transcript, { ...forcedTask, noWebSearch: !!noSearch });
+  const schema = own && section === "thumbnail" ? config.schema.replace('"exact quote from the transcript, max 30 characters"', '"2 to 4 words, the strongest hook"').replace('"also an exact quote, up to 100 characters, room to breathe"', '"up to 6 words, a different hook"').replace("punchy but need not be an exact quote", "one more fact that makes the pull stronger") : config.schema;
   const existingVideoJson = JSON.stringify(video || {}, null, 2);
   const trimmedNote = editorNote && editorNote.trim();
   const userMessage = `${base}
@@ -1022,11 +1030,11 @@ The editor was not satisfied with one part of it and wants ONLY that section reg
 
 Return ONLY a JSON object with EXACTLY this shape, nothing else — no other fields, no preamble, no explanation. Begin your reply with { and end it with }. Do not wrap it in a code fence.
 
-${config.schema}`;
+${schema}`;
 
   const { parsed, text, truncated, searchCount, cacheInfo } = await streamAndParse({
     // the source video's thumbnail travels with a thumbnail regenerate, as a reference
-    system: SYSTEM_PROMPT, messages: [{ role: "user", content: /thumb/i.test(section) ? withThumb(userMessage, task) : userMessage }], model, apiKey,
+    system: own ? VO_META_SYSTEM : SYSTEM_PROMPT, messages: [{ role: "user", content: /thumb/i.test(section) ? withThumb(userMessage, task) : userMessage }], model, apiKey,
     maxTokens: 32000, maxSearches: noSearch ? 0 : 3, onStatus, signal,
   });
 
@@ -1874,13 +1882,6 @@ export function buildVoiceoverPrompt(transcript, task) {
   return `${bits.join("\n")}\n\nWrite the ${task && task.outputType === "segment" ? "news segment" : "voice-over video"} for this source.\n\n${task && task.sourceKind === "article" && task.outputType !== "segment" ? "Article" : "Transcript"}:\n\n${cleaned}`;
 }
 
-// Metadata for a finished voice-over script: the clip-package prompt's
-// metadata rules (lead first, never the source's headline, thumbnails,
-// nameplates, ad suitability), applied to the video as it will actually play.
-const VO_METADATA_ASK = `This is a VOICE-OVER VIDEO: the channel's own narration, read by a synthetic voice, with short source clips cut in between. The script is final and given below. Write the metadata for THIS video as it will play, not for the original outlet's segment: the lead first, then titles, description, tags, the three thumbnail texts with their visuals and search terms, thumbnailPeople, lowerThirdHeadline, a nameplate for everyone who speaks in a clip, eventDate, and adSuitability as the channel's monetisation requires. The titles and thumbnails promise the video's question without giving away its answer. Ignore the rules about splitting into several videos, notUsed, shorts and the anchor, interview and reaction scripts.
-
-Return ONLY a JSON object: { "videos": [ one video, with the fields of one video in the instructions' schema; set "shorts": [], "anchorScript": null, "interviewScript": null, "reactionScript": null and leave segmentLabel, segmentStartsWith and segmentEndsWith empty ] }. Begin your reply with { and end it with }. No code fence.`;
-
 function scriptText(vo) {
   const lines = [];
   if (vo.coldOpen && (vo.coldOpen.quote || vo.coldOpen.startsWith)) lines.push(`COLD OPEN — ${vo.coldOpen.speaker || ""}: "${vo.coldOpen.quote || vo.coldOpen.startsWith}"`);
@@ -1896,7 +1897,7 @@ const videoOf = (p) => {
 };
 
 // What a regenerate of one section needs to know when the package is a voice-over video.
-export const voContextFor = (vo) => (vo && Array.isArray(vo.blocks) ? `${VO_METADATA_ASK.split("\n\nReturn ONLY")[0]}${vo.story ? `\n\nTHE VIDEO'S QUESTION: ${vo.story.question || ""}\nITS ANGLE: ${vo.angle || ""}` : ""}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}` : "");
+export const voContextFor = (vo) => (vo && Array.isArray(vo.blocks) ? `THE VIDEO: our own narration with short source clips cut in. What you write is for this video as it plays, from the finished script below.${vo.story ? `\n\nTHE VIDEO'S QUESTION: ${vo.story.question || ""}\nITS ANGLE: ${vo.angle || ""}` : ""}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}` : "");
 
 // What the metadata step does with the source video's own thumbnail.
 export const SOURCE_THUMB_NOTE = (channel) => `THE SOURCE VIDEO'S THUMBNAIL is attached${channel ? ` (from ${channel})` : ""}. Look at it before you write the thumbnail texts and visuals, and decide which kind it is:
@@ -1918,6 +1919,71 @@ const THUMB_WORDS = `THUMBNAIL WORDS THAT GET THE CLICK. The words are the reaso
   - A quote only when the words themselves surprise or sting (an admission, a threat, a refusal, an insult, a promise with a date). A quote that just states someone's expected view fails; use the stakes in your own words instead (the "photo" layout's lines, or "number" for a figure).
   - Every word must be true and kept by the video: the gap opens on something the video really answers in its first minute. No question the facts answer "no" to, no claim the source doesn't support.
   - Before choosing, write five different word options in your head and keep the one with the strongest pull that passes all of the above.`;
+// TITLES, THUMBNAIL WORDS AND DESCRIPTION for a finished script. Its own short instructions: the clip-package
+// prompt covers hearings, splitting, shorts and anchor scripts, none of which this step does.
+export const VO_META_SYSTEM = `You write the YouTube packaging for a finished video from The Founding Press, a news channel: its titles, thumbnail words, description, tags, name plates and ad answers. The video is the channel's own narration with short source clips cut in. You get its script exactly as it plays, and the transcript of the source it was made from. Write for THIS video, not for the outlet's original.
+
+THE LEAD first, in "lead": one plain sentence saying what the news in this video is, the newest development first. An older case it echoes, someone's reaction and background are context, not the lead. Both titles, the lower third, the first sentence of the description and at least two of the three thumbnail texts are about the lead. If the lead has no recognisable face, the picture is the place or the scene, not a famous face from the context.
+
+TRUE, AND A REASON TO CLICK
+  - Every claim comes from the script or the transcript. Never invent a figure, a quote, a name or an event. Say nothing that did not happen: a maximum sentence is not a sentence handed down, "last month" is not "days after", "not clear if" is not "yes".
+  - Where the script and the transcript differ on a fact, use the script: its facts were checked.
+  - Inside quotation marks, only words really spoken in the transcript, exactly, and never cut so that they seem to mean something else.
+  - A flat summary nobody would click is a failure. Lead with the conflict, the admission, the stakes or the number that is really there. Never exaggerate it. The titles and thumbnail raise the video's question without giving its answer.
+  - Never the outlet's own headline, or a light rewording of it. The assignment's name is often that headline: find another way into the same lead.
+  - No ALL CAPS words in titles.
+
+TITLES, each at most 100 characters
+  - titleDescriptive: no quote. Who, what is at stake and where, as a real hook, with the words people search for.
+  - titleQuote: built around the most striking line about the lead, in quotation marks, with who said it.
+
+${THUMB_WORDS}
+THREE THUMBNAIL OPTIONS, three different ideas for the same story, strongest first, all following the rules above:
+  - thumbnailTextShort: 2 to 4 words.
+  - thumbnailTextMedium: up to 6 words, a different hook from the first.
+  - thumbnailTextLong: up to 70 characters, when one more fact makes the pull stronger.
+  Our own words are the usual choice. A quote is allowed only when it surprises or stings, and then it goes in quotation marks. None of the three has to be a quote.
+  Each has its own picture (thumbnailVisual...: one or two sentences: who or what, the expression or action, and any document, number or place that carries the words) and its own searches (thumbnailSearchTerms...: 0 to 3 for Google Images, three to six words, the exact name plus the occasion or place, a specific one first and a wider one after; never "photo of", never a generic scene). No search for someone already on camera in the video's clips: the editor has those frames, so give an empty list.
+  - thumbnailPeople: who should be in the picture, most important first.
+
+LOWER THIRD: lowerThirdHeadline, at most 30 characters: what someone said or did, with their name and a verb or their quoted words. Never a claim the channel seems to make itself.
+
+NAME PLATES: one for everyone who speaks in a clip or the cold open, "name" and a short "title".
+  - An elected official: the office with party and place, the way that country writes it: "U.S. Senator (R-MT)", "U.S. Representative (D-NY)". No committee roles. An office they lead in the chamber may replace it if the source gives it: "House Democratic leader (D-NY)".
+  - Anyone else: title and organisation, as short as the source has it: "Press Secretary, The White House". Never a party for someone who isn't elected.
+  - The source's own staff: their name and outlet, never the word ANCHOR.
+  - Names in the official record or the VERIFIED PEOPLE list are used exactly. If you can search, confirm each legislator's current office, party and state. If you can't, and you aren't sure it is current, leave the title empty and say so in "caution".
+
+DESCRIPTION: at most 500 characters, plain text. The first sentence carries the lead and its main keywords; then the context that matters. Informative, not promotional.
+TAGS: at most 500 characters in all. Names, places and topics really in the video; nothing the source calls unconfirmed.
+eventDate: when the event happened, as "26 July 2026", or empty if the source doesn't establish it.
+
+AD SUITABILITY: only when the task says the channel is monetised; otherwise "adSuitability" is null. Answer every category the task lists.
+  - Answer "None", or the tier that clearly applies. If you are weighing whether it counts, it is "None".
+  - Ordinary political argument, criticism of a policy or an official, and factual news about a difficult subject are not controversial or hateful content. Talking about violence is Tier 1 at most; Tier 3 is for showing it.
+  - Profanity counts only if it is spoken in the video or in your title or thumbnail. A slur someone quotes is flagged plainly.
+  - Say it as an instruction with one line of reason ("Not present: select None"), never "may" or "might". What depends on the pictures goes under "unjudgeable".
+
+Return ONLY a JSON object, no code fence, starting with {:
+{ "videos": [ {
+  "lead": "", "titleDescriptive": "", "titleQuote": "", "description": "", "tags": [""],
+  "thumbnailTextShort": "", "thumbnailVisualShort": "", "thumbnailSearchTermsShort": [""],
+  "thumbnailTextMedium": "", "thumbnailVisualMedium": "", "thumbnailSearchTermsMedium": [""],
+  "thumbnailTextLong": "", "thumbnailVisualLong": "", "thumbnailSearchTermsLong": [""],
+  "thumbnailPeople": [""], "lowerThirdHeadline": "", "nameplates": [ { "name": "", "title": "" } ], "eventDate": "",
+  "packaging": {},
+  "adSuitability": { "selections": [ { "question": "the category name", "answer": "None, Tier 1, Tier 2 or Tier 3", "reason": "" } ], "overall": "one sentence", "unjudgeable": [""] }
+} ], "caution": "anything unverified, or empty" }
+"packaging" is described in the request.`;
+
+// the task, for that step: its facts, the ad categories and the transcript, without the clip-package switches
+function metaContext(transcript, task) {
+  const bits = [...contextBits(task), ...adBits(task)];
+  if (task && task.title) bits.push(`Assignment: ${task.title}`);
+  if (task && task.channelName) bits.push(`Channel: ${task.channelName}`);
+  if (task && task.description) bits.push(`Notes from the assignment:\n${task.description}`);
+  return `TODAY: ${todayIs()}\n${bits.join("\n")}\n\nTHE SOURCE'S TRANSCRIPT:\n\n${cleanTranscript(transcript)}`;
+}
 const DESK_LAYOUT_HINT = { clipAnalysis: "faceoff", segment: "photo", article: "number", explainer: "number" };
 const PACKAGING_ASK = (fmt) => `PACKAGING, IN THE ORDER THE VIEWER MEETS IT. Add to the video "packaging": { "thumb": {...}, "confirm": "..." }.
 1. THE THUMBNAIL is seen first, at about 170 pixels wide on a phone, in a feed full of other videos. One idea only: a face (or two in conflict) or one striking picture, plus at most four words of text that add what the picture can't say. It must make a promise this video really keeps. Choose the layout the app draws it with:
@@ -2000,16 +2066,16 @@ export function packagingFlaws(pkg, title, opening) {
 }
 
 async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal, lean = false }) {
-  const base = buildPrompt(transcript, { ...(task || {}), contentFormat: "long", wantShorts: false, wantMultipleVideos: false, wantAnchorScript: false, wantInterviewScript: false, wantReactionScript: false, noWebSearch: !!noSearch });
+  const base = metaContext(transcript, { ...(task || {}), noWebSearch: !!noSearch || lean });
   const story = vo.story ? `\n\nTHE VIDEO'S QUESTION: ${vo.story.question || ""}\nITS ANGLE: ${vo.angle || ""}` : "";
   // up to three tries: this runs while other work is busy, and a busy API refuses calls
   let lastErr = null;
   for (let i = 0; i < 3; i++) {
     try {
       const { parsed, truncated } = await streamAndParse({
-        system: SYSTEM_PROMPT,
+        system: VO_META_SYSTEM,
         // the source thumbnail goes with the first two tries; a link YouTube no longer serves mustn't sink the third
-        messages: [{ role: "user", content: (i < 2 ? withThumb : (t) => t)(`${base}\n\n---\n\n${VO_METADATA_ASK}${story}\n\n${vo.package ? `THE PACKAGE WAS DECIDED BEFORE THE SCRIPT. titleDescriptive is exactly: ${vo.package.title}\nThe other titles and the thumbnail texts follow the same story. Add to the video "packaging": { "confirm": "the words, copied exactly from the first 30 seconds below, that deliver what this thumbnail and title promise" } (thumbnail: ${JSON.stringify(Object.fromEntries(Object.entries(vo.package.thumb || {}).filter(([k]) => k !== "photos")))}).` : PACKAGING_ASK(voFormatOf(task))}\n\nTHE FIRST 30 SECONDS:\n${firstSeconds(vo)}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}`, task) }],
+        messages: [{ role: "user", content: (i < 2 ? withThumb : (t) => t)(`${base}\n\n---${story}\n\n${vo.package ? `THE PACKAGE WAS DECIDED BEFORE THE SCRIPT. titleDescriptive is exactly: ${vo.package.title}\nThe other titles and the thumbnail texts follow the same story. Add to the video "packaging": { "confirm": "the words, copied exactly from the first 30 seconds below, that deliver what this thumbnail and title promise" } (thumbnail: ${JSON.stringify(Object.fromEntries(Object.entries(vo.package.thumb || {}).filter(([k]) => k !== "photos")))}).` : PACKAGING_ASK(voFormatOf(task))}\n\nTHE FIRST 30 SECONDS:\n${firstSeconds(vo)}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}`, task) }],
         model, apiKey, maxTokens: 32000, maxSearches: noSearch || lean || i > 0 ? 0 : 3, signal, stage: "Titles, thumbnail and description",
       });
       const v = videoOf(parsed);
@@ -2021,12 +2087,12 @@ async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signa
         const flaws = packagingFlaws(packaging, v.titleDescriptive || "", firstSeconds(vo));
         if (flaws.length && !vo.package) {
           try {
-            const fix = await streamAndParse({ system: SYSTEM_PROMPT, messages: [{ role: "user", content: `${PACKAGING_ASK(voFormatOf(task))}\n\nTHE TITLE: ${v.titleDescriptive || ""}\nTHE FIRST 30 SECONDS:\n${firstSeconds(vo)}\n\nTHE PACKAGING YOU WROTE:\n${JSON.stringify(packaging || {})}\n\nFix: ${flaws.join("; ")}.\nReturn ONLY JSON: { "packaging": { "thumb": {...}, "confirm": "" }, "titleDescriptive": "the title, changed only if it repeated the thumbnail" }` }], model, apiKey, maxTokens: 4000, maxSearches: 0, signal, stage: "Packaging: thumbnail, title and first seconds" });
+            const fix = await streamAndParse({ system: VO_META_SYSTEM, messages: [{ role: "user", content: `${PACKAGING_ASK(voFormatOf(task))}\n\nTHE TITLE: ${v.titleDescriptive || ""}\nTHE FIRST 30 SECONDS:\n${firstSeconds(vo)}\n\nTHE PACKAGING YOU WROTE:\n${JSON.stringify(packaging || {})}\n\nFix: ${flaws.join("; ")}.\nReturn ONLY JSON: { "packaging": { "thumb": {...}, "confirm": "" }, "titleDescriptive": "the title, changed only if it repeated the thumbnail" }` }], model, apiKey, maxTokens: 4000, maxSearches: 0, signal, stage: "Packaging: thumbnail, title and first seconds" });
             if (fix.parsed && fix.parsed.packaging && fix.parsed.packaging.thumb) { packaging = fix.parsed.packaging; if (fix.parsed.titleDescriptive) v.titleDescriptive = fix.parsed.titleDescriptive; }
           } catch (e) { if (e && (e.cancelled || e.name === "AbortError")) throw e; }
         }
         if (packaging) packaging.flaws = packagingFlaws(packaging, v.titleDescriptive || "", firstSeconds(vo));
-        return { ...v, shorts: [], packaging };
+        return { ...v, shorts: [], packaging, thumbWords: "own" };
       }
       lastErr = new Error(truncated ? "the reply ran out of room" : "the reply didn't contain them");
     } catch (e) {
@@ -2072,7 +2138,9 @@ function vagueValues(g) {
 }
 
 const PKG_TYPES = new Set(["strip", "lowerThird", "twoGuests", "locator", "quoteCard", "articleCard", "socialCard"]);
-function checkVisuals(parsed, targets, blocks = [], fmt = "explainer") {
+function checkVisuals(parsed, targets, blocks = [], fmt = "explainer", noCustom = false) {
+  // custom animations switched off: none are asked for, and any that come back anyway are dropped, not corrected
+  if (noCustom) ((parsed && parsed.blocks) || []).forEach((b) => { if (b && Array.isArray(b.graphics)) b.graphics = b.graphics.filter((g) => g && g.kind === "pkg"); });
   const byId = {};
   ((parsed && parsed.blocks) || []).forEach((b) => { if (b && b.id) byId[b.id] = b; });
   // sentences with nothing on screen
@@ -2085,7 +2153,7 @@ function checkVisuals(parsed, targets, blocks = [], fmt = "explainer") {
   });
   const short = [], all = [];
   // long clips need half-screen scenes beside them
-  blocks.filter((b) => b.type === "clip" && fmt !== "segment" && fmt !== "clipAnalysis").forEach((b) => {
+  blocks.filter((b) => b.type === "clip" && !noCustom && fmt !== "segment" && fmt !== "clipAnalysis").forEach((b) => {
     const sec = Math.round(wordsIn(b.quote || "") / 2.5);
     if (sec <= 25) return;
     const need = Math.max(1, Math.round(sec / 15));
@@ -2096,7 +2164,7 @@ function checkVisuals(parsed, targets, blocks = [], fmt = "explainer") {
   targets.forEach((t) => {
     const g = ((byId[t.id] || {}).graphics || []).filter((x) => x && x.kind);
     all.push(...g);
-    if (g.length < t.need) short.push(`${t.id} (about ${t.seconds}s of narration) needs ${t.need} animation${t.need > 1 ? "s" : ""}; you gave ${g.length}`);
+    if (!noCustom && g.length < t.need) short.push(`${t.id} (about ${t.seconds}s of narration) needs ${t.need} animation${t.need > 1 ? "s" : ""}; you gave ${g.length}`);
   });
   // the storyboard: two to five beats, each at words really in the narration it covers, in order
   const normW = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9%$\s]/g, " ").replace(/\s+/g, " ").trim();
@@ -2267,12 +2335,12 @@ ${morph ? `A MORPHING ANIMATION runs under this whole video and shows every numb
 THE SOURCE TRANSCRIPT (for "from" times on shots that reuse the source, and for facts):
 ${String(transcript || "").slice(0, 60000)}`;
   // the animator decides the look: briefs say what to get across, never how it looks
-  const freeNote = true ? `\n\nTHE ANIMATOR DESIGNS EVERYTHING THIS TIME: write each animation's "brief" as the idea only: what the viewer must understand by the end, the facts it shows, and which words of the narration each fact belongs to. Don't describe layout, shapes, colours, style, icons, beats or motion: the animator decides all of that. "map" is still given when geography matters.` : "";
-  const noCustomNote = noCustom ? "\n\nNO CUSTOM ANIMATIONS THIS TIME (the editor switched them off): graphics only from the house templates (the headline strip, lower thirds, locators, the source line, maps). Never a \"custom\" graphic, never a half-screen one. Put the effort into the shots." : "";
+  const freeNote = !noCustom ? `\n\nTHE ANIMATOR DESIGNS EVERYTHING THIS TIME: write each animation's "brief" as the idea only: what the viewer must understand by the end, the facts it shows, and which words of the narration each fact belongs to. Don't describe layout, shapes, colours, style, icons, beats or motion: the animator decides all of that. "map" is still given when geography matters.` : "";
+  const noCustomNote = noCustom ? "\n\nNO CUSTOM ANIMATIONS THIS TIME (the editor switched them off): graphics only from the house templates (the headline strip, lower thirds, locators, the source line, maps). Never a \"custom\" graphic, never a half-screen one: every rule above about custom animations, and BESIDE A LONG CLIP, does not apply. Put the effort into the shots." : "";
   const messages = [{ role: "user", content: user + freeNote + noCustomNote }];
   const status = (s) => onStatus && onStatus(s.phase === "writing" ? { ...s, field: "Designing the animations and shots…", labels: [] } : s);
   let { parsed, text } = await streamAndParse({ system: VISUALS_RULES, messages, model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 5, onStatus: status, signal, stage: "Planning animations and shots" });
-  let check = checkVisuals(parsed, targets, blocks, fmt);
+  let check = checkVisuals(parsed, targets, blocks, fmt, noCustom);
   if (parsed && !check.ok) {
     // One round of corrections, naming exactly what is missing.
     const fix = [
@@ -2284,7 +2352,7 @@ ${String(transcript || "").slice(0, 60000)}`;
     ].filter(Boolean).join("\n");
     onStatus && onStatus({ phase: "writing", field: "Fixing what the check found…", labels: [] });
     const again = await streamAndParse({ system: VISUALS_RULES, messages: [...messages, { role: "assistant", content: text }, { role: "user", content: `Not enough yet:\n${fix}\n\nReturn the complete JSON again, for every block, with these fixed.` }], model, apiKey, maxTokens: 48000, maxSearches: noSearch ? 0 : 3, onStatus: status, signal, stage: "Planning: correction round" });
-    if (again.parsed && Array.isArray(again.parsed.blocks)) { parsed = again.parsed; check = checkVisuals(parsed, targets, blocks, fmt); }
+    if (again.parsed && Array.isArray(again.parsed.blocks)) { parsed = again.parsed; check = checkVisuals(parsed, targets, blocks, fmt, noCustom); }
   }
   if (!parsed || !Array.isArray(parsed.blocks)) return null;
   // Anything still bare gets a small, separate request: just shots, just for those sentences.
@@ -2304,7 +2372,7 @@ Return ONLY JSON: { "shots": [ { "id": "the block id in brackets", "covers": "th
         if (!b || !(sh.show || (sh.find && sh.find.length))) return;
         b.shots = [...(Array.isArray(b.shots) ? b.shots : []), { covers: sh.covers || "", show: sh.show || "", look: sh.look && typeof sh.look === "object" ? sh.look : null, from: sh.from || "", find: sh.find || [], links: Array.isArray(sh.links) ? sh.links : [] }];
       });
-      check = checkVisuals(parsed, targets, blocks);
+      check = checkVisuals(parsed, targets, blocks, fmt, noCustom);
     } catch (e) { if (signal && signal.aborted) throw e; }
   }
   return { byId: check.byId, total: check.total, scenes: check.scenes, gaps: check.gaps };
@@ -2358,14 +2426,19 @@ For each block return:
   - "tone": "steady" (straight news, facts, numbers: even and authoritative), "natural" (ordinary storytelling, the default) or "expressive" (the channel's opinion, irony, a dramatic turn, a hook: more varied and alive).
   - "spoken": the block's text EXACTLY, character for character, with zero to two audio tags inserted in square brackets right before the words they colour. Only these tags: ${DELIVERY_TAGS.map((t) => `[${t}]`).join(", ")}. A tag colours the sentence after it. Use them where a real anchor would change delivery: [serious] before grim news, [skeptical] or [dry] before a claim the narration doubts, [emphatic] on the line that lands the point, [pause] before a reveal. Most blocks need none or one. Never two tags in a row, never inside a quotation, never on the first word of the video.
 Return ONLY JSON: { "blocks": [ { "id": "", "tone": "", "spoken": "" } ] }`;
+// News Desk retells the segment straight: no doubt, irony or attitude in the voice either
+const NEWS_DELIVERY = DELIVERY_RULES
+  .replace(/"tone": [^\n]*/, '"tone": "steady" (straight news, facts, numbers: even and authoritative; the usual choice here) or "natural" (a lighter or human story).')
+  .replace(/Only these tags: [^\n]*?Most blocks/, "Only these tags: [serious], [pause]. A tag colours the sentence after it: [serious] before grim news, [pause] before the fact that matters most. This is a straight newscast: the voice never doubts, jokes about or takes a side on what it reports. Most blocks");
 const stripTags = (t) => String(t || "").replace(/\[[^\]]{1,30}\]\s*/g, "").replace(/\s+/g, " ").trim();
-export function checkDelivery(blocks, vo) {
+export function checkDelivery(blocks, vo, news = false) {
   const byId = Object.fromEntries((vo.blocks || []).filter((b) => b.type === "vo").map((b) => [b.id, b]));
   const out = {};
   (Array.isArray(blocks) ? blocks : []).forEach((d) => {
     const b = d && byId[d.id]; if (!b) return;
-    const tone = ["steady", "natural", "expressive"].includes(d.tone) ? d.tone : "natural";
+    const tone = ["steady", "natural", "expressive"].includes(d.tone) ? (news && d.tone === "expressive" ? "natural" : d.tone) : "natural";
     let spoken = String(d.spoken || "");
+    if (news) spoken = spoken.replace(/\[(?!(?:serious|pause)\])[^\]]{1,30}\]\s*/gi, "");
     const tags = spoken.match(/\[([^\]]{1,30})\]/g) || [];
     // only the allowed tags, at most two, and the words must be the script's exactly
     const ok = tags.length <= 2 && tags.every((x) => DELIVERY_TAGS.includes(x.slice(1, -1).toLowerCase().trim())) && stripTags(spoken) === String(b.text || "").replace(/\s+/g, " ").trim();
@@ -2373,15 +2446,15 @@ export function checkDelivery(blocks, vo) {
   });
   return out;
 }
-async function deliveryPass({ vo, apiKey, model, signal }) {
+async function deliveryPass({ vo, apiKey, model, signal, fmt = "" }) {
   const blocks = (vo.blocks || []).filter((b) => b.type === "vo");
   if (!blocks.length) return null;
   const { parsed } = await streamAndParse({
-    system: DELIVERY_RULES,
+    system: fmt === "segment" ? NEWS_DELIVERY : DELIVERY_RULES,
     messages: [{ role: "user", content: `THE VIDEO: ${vo.angle || ""}\n\nTHE NARRATION, IN ORDER:\n\n${blocks.map((b) => `[${b.id}] ${b.label || ""}\n${b.text}`).join("\n\n")}` }],
     model, apiKey, maxTokens: 8000, maxSearches: 0, signal, stage: "Voice delivery",
   });
-  return parsed ? checkDelivery(parsed.blocks, vo) : null;
+  return parsed ? checkDelivery(parsed.blocks, vo, fmt === "segment") : null;
 }
 
 const WRITER_RULES = `You are the scriptwriter for a YouTube news channel, writing the narration a synthetic voice will read between source clips. The editor has already chosen the story, the clips and their order. Your job is the words between them, and you rewrite every one of them.
@@ -2934,7 +3007,7 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     let metaErr = "";
     stage("writer", "done"); stage("review", "done");
     stage("meta", "active");
-    const deliveryRun = deliveryPass({ vo, apiKey, model: plan.writer, signal }).catch((e) => { if (e && (e.cancelled || e.name === "AbortError")) throw e; return null; });
+    const deliveryRun = deliveryPass({ vo, apiKey, model: plan.writer, signal, fmt }).catch((e) => { if (e && (e.cancelled || e.name === "AbortError")) throw e; return null; });
     const metaRun = voMetadata({ vo, transcript, task, apiKey, model, noSearch, signal, lean: plan.lean }).then((m) => { stage("meta", m ? "done" : "failed"); return m; }, (e) => { stage("meta", "failed"); throw e; }).catch((e) => {
       if (e && (e.cancelled || e.name === "AbortError")) throw e;
       metaErr = String((e && e.message) || e || "").split("\n")[0].slice(0, 160);

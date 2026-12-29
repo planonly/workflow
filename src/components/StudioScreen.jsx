@@ -2216,11 +2216,11 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 <CopyBlock label="Who to feature" value={(activeVideo.thumbnailPeople || []).join(", ")} />
                 {activeVideo.thumbnailVisualShort || activeVideo.thumbnailVisualMedium || activeVideo.thumbnailVisualLong ? (
                   <>
-                    <ThumbnailVariant optionLabel="Option 1 — short quote" textLabel="Text (≤30 chars)"
+                    <ThumbnailVariant optionLabel={activeVideo.thumbWords === "own" ? "Option 1 — strongest" : "Option 1 — short quote"} textLabel={activeVideo.thumbWords === "own" ? "Text (2–4 words)" : "Text (≤30 chars)"}
                       text={activeVideo.thumbnailTextShort} visual={activeVideo.thumbnailVisualShort} searchTerms={activeVideo.thumbnailSearchTermsShort} first />
-                    <ThumbnailVariant optionLabel="Option 2 — fuller quote" textLabel="Text (≤100 chars)"
+                    <ThumbnailVariant optionLabel={activeVideo.thumbWords === "own" ? "Option 2 — another hook" : "Option 2 — fuller quote"} textLabel={activeVideo.thumbWords === "own" ? "Text (≤6 words)" : "Text (≤100 chars)"}
                       text={activeVideo.thumbnailTextMedium} visual={activeVideo.thumbnailVisualMedium} searchTerms={activeVideo.thumbnailSearchTermsMedium} />
-                    <ThumbnailVariant optionLabel="Option 3 — descriptive" textLabel="Text (≤70 chars)"
+                    <ThumbnailVariant optionLabel={activeVideo.thumbWords === "own" ? "Option 3 — with one more fact" : "Option 3 — descriptive"} textLabel={activeVideo.thumbWords === "own" ? "Text (≤70 chars)" : "Text (≤70 chars)"}
                       text={activeVideo.thumbnailTextLong} visual={activeVideo.thumbnailVisualLong} searchTerms={activeVideo.thumbnailSearchTermsLong} />
                   </>
                 ) : (

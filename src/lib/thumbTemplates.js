@@ -221,7 +221,10 @@ export function drawThumb(c, layout, fields, imgs, desk) {
 
 // Starting words for each desk, from what the package already has.
 export function thumbDefaults(desk, { meta = {}, strip = null, short = null, title = "" }) {
-  const quote = meta.thumbnailTextShort || meta.thumbnailTextMedium || "";
+  // on newer packages the thumbnail words are ours unless they're in quotation marks: never put ours in someone's mouth
+  const words = [meta.thumbnailTextShort, meta.thumbnailTextMedium].filter(Boolean);
+  const said = meta.thumbWords === "own" ? words.find((w) => /^["“]/.test(String(w).trim())) || "" : words[0] || "";
+  const quote = String(said).trim().replace(/^["“]|["”]$/g, "");
   const head = (strip && strip.headline) || title || "";
   if (desk === "hill") return { quote, nameA: "", nameB: "" };
   if (desk === "news") {
@@ -232,5 +235,5 @@ export function thumbDefaults(desk, { meta = {}, strip = null, short = null, tit
   if (shaped && shaped.shape === "oneOf") return { n: 1, of: shaped.of, figure: "", claim: shaped.label || "" };
   if (shaped && shaped.shape === "window") return { n: shaped.n, of: shaped.of, figure: "", claim: shaped.label || "" };
   if (shaped) return { n: shaped.n, of: "", figure: String(shaped.n), claim: shaped.label || "" };
-  return { n: "", of: "", figure: "", claim: quote || head };
+  return { n: "", of: "", figure: "", claim: quote || (meta.thumbWords === "own" && words[0]) || head };
 }
