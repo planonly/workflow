@@ -189,6 +189,16 @@ export function slotOf(sh, files) {
   if (sh.fileOf && files && files[sh.fileOf]) return { slot: sh.fileOf, offset: sh.mediaOffset || 0 };
   return { slot: sh.id, offset: 0 };
 }
+// where a source clip's picture and its sound come from: the source video, or the editor's own file for that clip
+export const pictureSlot = (it) => (it && it.own ? it.own.slot : "source");
+export const soundSlot = (it) => (it && it.own && it.own.mode === "full" ? it.own.slot : "source");
+// the words an editor can change on a name plate, a locator or a source line
+export const PLATE_FIELDS = {
+  lowerThird: [["name", "Name", 60], ["role", "Title", 80], ["place", "Place", 30], ["tag", "Tag", 24]],
+  twoGuests: [["name", "Left name", 60], ["role", "Left title", 80], ["name2", "Right name", 60], ["role2", "Right title", 80]],
+  locator: [["place", "Place", 40], ["detail", "Detail", 40]],
+  source: [["outlet", "Outlet", 40]],
+};
 // the transition into a block: "dissolve" or null (a cut)
 export function fxInto(plan, id) {
   const fx = (plan && plan.fx) || {};
@@ -213,6 +223,10 @@ export const SFX_LEN = { whoosh: 0.7, hit: 1.2, riser: 2, tick: 0.15 };
 //   frame[id] = { s, x, y }  a clip's or shot's framing: scale (1 fills the frame), and a shift as a share of the frame
 //   stripText[id] = "..."   a headline strip's words, as the editor wrote them; stripHead = { topic, place, source } for every strip
 //                           (source: the outlet credited on the strip's tab while their footage plays)
+//   own[id]                 one source clip (or the cold open) swapped for the editor's own file, the others untouched:
+//                           { mode: "full", parts: [{ k, slot, in, out }] }  its picture and its sound; its length is the part used
+//                           { mode: "picture", slot, off }                  only the picture: the source's words play under it
+//   plate[id] = { name, role, place, ... }   a name plate's or locator's words, as the editor wrote them
 export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed = 1, voice = null, cut = null, sourceName = "" } = {}) {
   if (!voiceover) return null;
   const clean = cleanTranscript(transcript || "");
@@ -245,12 +259,23 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
       return { ...base, ...own, id, splitOf: base.id, trimKey: k ? id : `${base.id}@start`, piece: k + 1, pieces: edges.length - 1, graphics: k ? [] : base.graphics };
     });
   };
-  if (co && (co.startsWith || co.quote)) items.push(...pieces({ id: "open", type: "open", label: "Cold open", ...co }, trimmed("open", locateClip(clean, co))));
+  // a clip swapped for the editor's own file. A full swap cut with the razor is several parts, the first keeping
+  // the clip's id (so its name plate, framing and level stay with it)
+  const swapped = (it) => {
+    const o = cut && cut.own && cut.own[it.id];
+    if (!o) return [it];
+    if (o.mode === "picture") return [{ ...it, own: { key: it.id, mode: "picture", timed: it.sourceIn != null, slot: o.slot, off: Number(o.off) || 0 } }];
+    const parts = Array.isArray(o.parts) ? o.parts : [];
+    if (!parts.length) return [it];
+    return parts.map((p, i) => ({ ...it, id: p.k ? `${it.id}~${p.k}` : it.id, sourceIn: Number(p.in) || 0, sourceOut: Number(p.out) || 0, seconds: Math.max(0.2, (Number(p.out) || 0) - (Number(p.in) || 0)), found: true,
+      own: { key: it.id, mode: "full", timed: it.sourceIn != null, slot: p.slot, k: p.k || "" }, graphics: i ? [] : it.graphics, ...(parts.length > 1 ? { piece: i + 1, pieces: parts.length } : {}) }));
+  };
+  if (co && (co.startsWith || co.quote)) items.push(...pieces({ id: "open", type: "open", label: "Cold open", ...co }, trimmed("open", locateClip(clean, co))).flatMap(swapped));
   let n = { vo: 0, clip: 0 };
   (voiceover.blocks || []).forEach((b) => {
     if (b.type === "clip") {
       n.clip += 1;
-      items.push(...pieces({ ...b, number: n.clip }, trimmed(b.id, locateClip(clean, b))));
+      items.push(...pieces({ ...b, number: n.clip }, trimmed(b.id, locateClip(clean, b))).flatMap(swapped));
     } else {
       n.vo += 1;
       const text = edits[b.id] != null ? edits[b.id] : b.text;
@@ -437,6 +462,15 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     const clipBetween = next && items.some((x) => x.type !== "vo" && x.at >= bt.blockEnd - 0.05 && x.at < next.at);
     const end = next && !clipBetween ? next.at : bt.blockEnd;
     return { ...bt, id: `morph-${i + 1}`, seconds: Math.max(1, end - bt.at) };
+  });
+  // name plates and locators in the editor's own words
+  graphics.forEach((g) => {
+    const w = cut && cut.plate && cut.plate[g.id];
+    if (!w || !PLATE_FIELDS[g.pkg]) return;
+    const f = { ...(g.fields || {}), ...w }, code = pressTemplate(g.pkg, f);
+    if (!code) return;
+    g.fields = f; g.code = code; g.edited = true;
+    g.title = `${String(g.title || "").split(" · ")[0]} · ${f.name || f.place || f.outlet || ""}`;
   });
   // the graphics under it leave the bottom band to the strip
   if (stripTrack.length) graphics.forEach((g) => { g.under = true; });

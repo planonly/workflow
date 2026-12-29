@@ -5,7 +5,7 @@
 // own sound, and the music ducked under both.
 import { makeUnder, keyGreen } from "./footage";
 import { drawMorph } from "./morphTemplate";
-import { gainOf, dbGain, slotOf } from "./voPlan";
+import { gainOf, dbGain, slotOf, pictureSlot, soundSlot } from "./voPlan";
 import { makeSfx } from "./sfx";
 
 const W = 1920, H = 1080;
@@ -57,9 +57,10 @@ async function mixSound({ plan, items, files, voiceBlob, seconds, signal }) {
     speech.push([it.at, it.at + Math.min(buf.duration, it.seconds)]);
   }
   const clips = items.filter((it) => (it.type === "clip" || it.type === "open") && it.sourceIn != null);
-  if (clips.length && files.source && files.source.blob) {
-    const src = await dec(files.source.blob);
-    if (src) clips.forEach((it) => {
+  // each clip's sound from the file its words come from (the source video, or the editor's own), read once per file
+  for (const slot of [...new Set(clips.map(soundSlot))]) {
+    const src = files[slot] && files[slot].blob ? await dec(files[slot].blob) : null;
+    if (src) clips.filter((it) => soundSlot(it) === slot).forEach((it) => {
       const s = ctx.createBufferSource(); s.buffer = src;
       const g = ctx.createGain(); g.gain.value = gainOf(plan, it); s.connect(g); g.connect(ctx.destination);
       s.start(it.at, Math.max(0, it.sourceIn), Math.max(0.1, it.seconds));
@@ -158,7 +159,8 @@ export async function makeCompositor({ plan, items, files, graphics, verticals =
         const clip = !hidden.V1 && items.find((it) => it.type !== "vo" && T >= it.at && T < it.at + it.seconds);
         const s = !clip && plan.shots.filter((x) => T >= x.at && T < x.at + x.seconds).pop();
         const f = s && files[slotOf(s, files).slot];
-        const text = clip ? (plan.credit ? `SOURCE: ${plan.credit}` : "") : f && f.source ? `FILE: ${f.source}` : "";
+        const mine = clip && clip.own && files[pictureSlot(clip)];
+        const text = clip && clip.own ? (mine && mine.source ? `${clip.own.mode === "full" ? "SOURCE" : "FILE"}: ${mine.source}` : "") : clip ? (plan.credit ? `SOURCE: ${plan.credit}` : "") : f && f.source ? `FILE: ${f.source}` : "";
         const strip = !hidden.V5 && (plan.strips || []).find((x) => T >= x.at && T < x.at + x.seconds);
         const from = clip ? clip.at : s ? s.at : T;
         if (text) {

@@ -2,7 +2,7 @@
 // A V2 shot's photo (with a slow push-in) or clip, or the source video where a source clip or cold open
 // plays. Used to put real footage in the green of a graphic, in its preview and its download.
 
-import { slotOf, fxInto } from "./voPlan";
+import { slotOf, fxInto, pictureSlot, soundSlot } from "./voPlan";
 
 // Pixels close to the house chroma green (#00B140) become see-through, with a soft edge.
 export function keyGreen(img) {
@@ -58,7 +58,12 @@ export function makeUnder({ plan, items, files }) {
   // what plays at moment T of the video: { slot, offset, span } or null (skip: { clips, shots } hidden tracks)
   const at = (T, skip = {}) => {
     const c = skip.clips ? null : clips.find((it) => T >= it.at && T < it.at + it.seconds);
-    if (c) return { slot: "source", offset: c.sourceIn + (T - c.at), span: null, id: c.id, start: c.at, clip: c };
+    if (c) {
+      const src = c.sourceIn + (T - c.at);
+      // only its picture swapped: the editor's file on screen, the source's own words under it
+      if (c.own && c.own.mode === "picture") return { slot: c.own.slot, offset: (c.own.off || 0) + (T - c.at), span: (c.own.off || 0) + c.seconds, id: c.id, start: c.at, clip: c, words: src };
+      return { slot: pictureSlot(c), offset: src, span: null, id: c.id, start: c.at, clip: c, exact: true };
+    }
     if (skip.shots) return null;
     let s = null; for (const x of shots) if (T >= x.at && T < x.at + x.seconds) s = x;
     if (s) { const f = slotOf(s, files); return { slot: f.slot, offset: T - s.at + f.offset, span: s.seconds + f.offset, id: s.id, start: s.at }; }
@@ -86,8 +91,17 @@ export function makeUnder({ plan, items, files }) {
     // every other video is paused; opt.sound: the source video's own sound is heard (A2), at opt.volume
     async draw(ctx, T, w, h, opt = {}) {
       const a = at(T, opt.skip || {});
-      if (opt.live) cache.forEach((m, slot) => { if (m && m.kind === "video" && (!a || slot !== a.slot) && !m.el.paused) m.el.pause(); });
+      if (opt.live) cache.forEach((m, slot) => { if (m && m.kind === "video" && (!a || (slot !== a.slot && !(a.words != null && opt.sound && slot === "source"))) && !m.el.paused) m.el.pause(); });
       if (!a) return false;
+      if (opt.live && opt.sound && a.words != null) {
+        const sm = await media("source");
+        if (sm && sm.kind === "video") {
+          const vol = opt.volumeOf ? opt.volumeOf(a.clip) : opt.volume;
+          sm.el.muted = false; sm.el.volume = Math.max(0, Math.min(1, vol == null ? 1 : vol));
+          if (sm.el.paused || Math.abs(sm.el.currentTime - a.words) > 0.35) sm.el.currentTime = a.words;
+          if (sm.el.paused) sm.el.play().catch(() => {});
+        }
+      }
       const mix = mixIn(a, T, opt.skip || {});
       if (mix) {
         // the block before, carried on under (in the live preview its frame holds), then this one fading up
@@ -106,10 +120,10 @@ export function makeUnder({ plan, items, files }) {
       // a V2 video plays from the editor's in point; past its out point (or its end) the last frame holds
       const rec = files[a.slot] || {};
       const end = Math.min(m.dur || Infinity, rec.outAt != null ? rec.outAt : Infinity);
-      const t = Math.max(0, a.slot === "source" ? Math.min((m.dur || 1e9) - 0.05, a.offset) : Math.min((isFinite(end) ? end : 1e9) - 0.05, (rec.inAt || 0) + a.offset));
+      const t = Math.max(0, a.exact ? Math.min((m.dur || 1e9) - 0.05, a.offset) : Math.min((isFinite(end) ? end : 1e9) - 0.05, (rec.inAt || 0) + a.offset));
       if (opt.still) { cover(ctx, m.el, m.w, m.h, w, h, 1, fr); return true; }
       if (opt.live) {
-        const loud = a.slot === "source" && !!opt.sound;
+        const loud = !!a.exact && !!a.clip && a.slot === soundSlot(a.clip) && !!opt.sound;
         const vol = opt.volumeOf && a.clip ? opt.volumeOf(a.clip) : opt.volume;
         m.el.muted = !loud; if (loud) m.el.volume = Math.max(0, Math.min(1, vol == null ? 1 : vol));
         if (m.el.paused || Math.abs(m.el.currentTime - t) > 0.35) { m.el.currentTime = t; }

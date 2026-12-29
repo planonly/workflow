@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { COLORS } from "../lib/core";
-import { clock, len, srcClock, gainOf, dbGain, slotOf, fxInto } from "../lib/voPlan";
+import { clock, len, srcClock, gainOf, dbGain, slotOf, fxInto, PLATE_FIELDS } from "../lib/voPlan";
 import { makeSfx, SFX_KINDS } from "../lib/sfx";
 import { GFX, gfxName } from "./MotionCard";
 
@@ -473,6 +473,7 @@ function Inspector({ plan, items, files, selectedId, edits, mix, onRazor, onRemo
   const isMusic = selectedId === "music" && files.music;
   const strip = (plan.strips || []).find((x) => x.id === selectedId);
   if (strip && edits.setStripText) return <StripEditor plan={plan} strip={strip} edits={edits} />;
+  if (g && PLATE_FIELDS[g.pkg] && edits.setPlate) return <PlateEditor key={g.id} g={g} edits={edits} onRemove={onRemove} />;
   if (!it && !sh && !g && !fx && !isMusic) return null;
   const name = it ? (it.type === "vo" ? `VO ${it.number}` : it.type === "open" ? "Cold open" : `Clip ${it.number}`) + (it.pieces > 1 ? `, part ${it.piece}` : "")
     : sh ? `Shot: ${sh.show || ""}` : g ? `Animation: ${gfxName(g)}` : fx ? `Sound effect: ${fx.kind === "file" ? fx.name || "file" : fx.kind}` : "Music";
@@ -518,6 +519,32 @@ function Framing({ id, fr, edits, previewFrame }) {
       {changed ? <button type="button" style={btn} className="rounded-lg border px-2 py-1 text-[11px] font-semibold" onClick={() => edits.setFrame(id, null)} data-testid="tl-frame-reset">Reset</button> : null}
       <span style={{ color: COLORS.textFaint }} className="text-[11px]">Drag the picture in the viewer to move it</span>
     </span>
+  );
+}
+
+// a name plate's (or a locator's) words. An empty field leaves that part off the graphic.
+function PlateEditor({ g, edits, onRemove }) {
+  const f = g.fields || {}, fields = PLATE_FIELDS[g.pkg];
+  const [v, setV] = useState({});
+  useEffect(() => { setV(Object.fromEntries(fields.map(([k]) => [k, f[k] || ""]))); }, [g.id, JSON.stringify(f)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const field = { backgroundColor: COLORS.bg, color: COLORS.textPrimary, borderColor: COLORS.border };
+  const btn = { color: COLORS.textMuted, borderColor: COLORS.border };
+  // the first field is what the graphic is for: it can't be emptied
+  const save = (k, i) => { const x = String(v[k] || "").trim(); if (x === (f[k] || "")) return; if (!x && i === 0) { setV((y) => ({ ...y, [k]: f[k] || "" })); return; } edits.setPlate(g.id, { [k]: x }); };
+  return (
+    <div style={{ backgroundColor: "#111318", borderColor: COLORS.border }} className="rounded-xl border px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="tl-plate-editor">
+      <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-bold">{{ lowerThird: "Name plate", twoGuests: "Two name plates", locator: "Location", source: "Source line" }[g.pkg]}</span>
+      {fields.map(([k, label, max], i) => (
+        <label key={k} className="flex items-center gap-1.5" style={{ flex: k.startsWith("role") ? "1 1 240px" : "0 1 auto" }}>
+          <span style={{ color: COLORS.textMuted }} className="text-xs whitespace-nowrap">{label}</span>
+          <input value={v[k] == null ? f[k] || "" : v[k]} onChange={(e) => setV((y) => ({ ...y, [k]: e.target.value }))} maxLength={max} placeholder={i ? "none" : ""} data-testid={`tl-plate-${k}`}
+            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); e.stopPropagation(); }} onBlur={() => save(k, i)}
+            style={{ ...field, width: k.startsWith("role") ? "100%" : k.startsWith("name") ? 180 : 130 }} className="rounded-lg border px-2 py-1 text-[13px]" />
+        </label>
+      ))}
+      {g.edited && <button type="button" onClick={() => edits.setPlate(g.id, null)} style={btn} className="rounded-lg border px-2 py-1 text-[11px] font-semibold" data-testid="tl-plate-reset">Back to Clip Studio's words</button>}
+      <button type="button" onClick={onRemove} style={btn} className="rounded-lg border px-2.5 py-1 text-xs font-semibold" title="Take it out (Delete)" data-testid="tl-delete"><span className="inline-flex items-center gap-1.5">{I.trash} Take out</span></button>
+    </div>
   );
 }
 
@@ -719,7 +746,7 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
       style: f ? { backgroundColor: TONE.vis.solid, color: TONE.vis.ink } : { backgroundColor: TONE.vis.soft, color: TONE.vis.text, border: `1px dashed ${TONE.vis.border}` }, testid: `tl-vis-${sh.id}`, trim: trimFor("shot", sh) }); }) },
     { code: "V1", name: files.source ? "Source video" : "Source video · drop it here", v: true, h: 48, blocks: items.filter((it) => it.type !== "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds, dissolve: fxInto(plan, it.id),
       title: `${it.speaker || (it.type === "open" ? "Cold open" : `Clip ${it.number}`)}${it.pieces > 1 ? ` (part ${it.piece} of ${it.pieces})` : ""}`, short: it.type === "open" ? "Open" : `Clip ${it.number}`,
-      sub: `${it.type === "open" ? "Cold open" : `Clip ${it.number}`} · ${len(it.seconds)}${it.sourceIn != null ? ` · from ${srcClock(it.sourceIn)}` : ""}${it.found === false ? " · not found" : ""}`,
+      sub: `${it.type === "open" ? "Cold open" : `Clip ${it.number}`} · ${len(it.seconds)}${it.own ? (files[it.own.slot] ? ` · your file${it.own.mode === "picture" ? ", source's sound" : ""}` : " · your file is missing") : it.sourceIn != null ? ` · from ${srcClock(it.sourceIn)}` : ""}${it.found === false ? " · not found" : ""}`,
       style: { backgroundColor: TONE[it.type].solid, color: TONE[it.type].ink }, testid: `tl-v1-${it.id}`, trim: trimFor("clip", it) })) },
     { code: "A1", name: "Voice-over", h: 48, blocks: items.filter((it) => it.type === "vo").map((it) => block({ key: it.id, id: it.id, at: it.at, seconds: it.seconds,
       title: `VO ${it.number}${it.label ? ` · ${it.label}` : ""}`, short: `VO ${it.number}`, wave: it.audio && !it.stale ? peaks[`${it.id}:${it.audio.url || it.audio.at || ""}`] : null,
@@ -736,7 +763,12 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
   // dropping a file from the computer onto a track: the source video on V1/A2, music on A3, a photo or clip on the V2 shot under it
   const [dropOn, setDropOn] = useState(null);
   const dropSlot = (code, clientX) => {
-    if (code === "V1" || code === "A2") return items.some((it) => it.type !== "vo") ? "source" : null;
+    // once the source video is in, a file dropped on a clip replaces that clip only
+    if (code === "V1" || code === "A2") {
+      const t = tAt(clientX), c = items.find((it) => it.type !== "vo" && t >= it.at && t < it.at + it.seconds);
+      if (files.source) return c ? `own:${c.id}` : null;
+      return items.some((it) => it.type !== "vo") ? "source" : null;
+    }
     if (code === "A3") return "music";
     if (code === "A4") return "sfx";
     if (code === "V2") { const t = tAt(clientX); const sh = plan.shots.find((x) => t >= x.at && t < x.at + x.seconds); return sh ? sh.id : null; }
@@ -750,7 +782,7 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, onSelect
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3">
-        <span style={{ color: COLORS.textMuted }} className="text-xs flex-1 min-w-[260px]">Drag the ruler to scrub. Click a block to select it, double-click to put the playhead on it. Drag edges to trim. <b>C</b> cuts at the playhead, <b>Delete</b> takes out the selected block. Drop files onto V1, V2, A3 or A4. <b>?</b> for the keys.</span>
+        <span style={{ color: COLORS.textMuted }} className="text-xs flex-1 min-w-[260px]">Drag the ruler to scrub. Click a block to select it, double-click to put the playhead on it. Drag edges to trim. <b>C</b> cuts at the playhead, <b>Delete</b> takes out the selected block. Drop files onto V1, V2, A3 or A4 (on V1, a file replaces only the clip it lands on). <b>?</b> for the keys.</span>
         {edits && edits.setFxAll && <button type="button" onClick={() => edits.setFxAll(plan.fx && plan.fx.all ? null : "dissolve")} aria-pressed={!!(plan.fx && plan.fx.all)} data-testid="tl-dissolve-all"
           style={plan.fx && plan.fx.all ? { backgroundColor: "rgba(59,142,240,0.16)", color: BLUE, borderColor: BLUE } : { color: COLORS.textMuted, borderColor: COLORS.border }} className="rounded-lg border px-2.5 py-1 text-xs font-semibold"
           title="A half-second dissolve into every shot and clip, instead of a hard cut">{plan.fx && plan.fx.all ? "Dissolves on every cut" : "Dissolve every cut"}</button>}

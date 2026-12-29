@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
-import { len, searchUrl, WHERE_LABEL } from "../lib/voPlan";
+import { len, searchUrl, WHERE_LABEL, soundSlot } from "../lib/voPlan";
 import { putAsset, dropAsset, listAssets, describeFile } from "../lib/assetStore";
 import { TW, TH, DESK_NAME, drawThumb, thumbDefaults, LAYOUTS, LAYOUT_NAME, photoSlots } from "../lib/thumbTemplates";
 import { shortFontsReady } from "../lib/shortVideo";
@@ -42,14 +42,15 @@ export function useAssets(packageId, verticalFor, setVertical, sharedId) {
   }, [pkg, sharedId]);
   const save = async (slot, rec) => { setFiles((f) => ({ ...f, [slot]: rec })); try { await putAsset(home(slot), slot, rec); } catch (e) { setErr("This browser couldn't keep the file (storage full?). It works until the page reloads."); } };
   const add = async (slot, file, opts = {}) => {
-    if (!file) return;
+    if (!file) return null;
     setErr("");
     const d = await describeFile(file);
-    if (opts.accept && !opts.accept.includes(d.kind)) { setErr(`${file.name} isn't ${opts.accept.join(" or ")}.`); return; }
+    if (opts.accept && !opts.accept.includes(d.kind)) { setErr(`${file.name} isn't ${opts.accept.join(" or ")}.`); return null; }
     const prev = files[slot] || {};
     await save(slot, { ...d, name: file.name, type: file.type, size: file.size, blob: file, at: Date.now(), source: prev.source || "" });
     // a vertical photo or clip goes in a Pillar unless the editor already chose
     if (opts.shot && d.w && d.h && d.h > d.w && verticalFor && !verticalFor(slot)) setVertical(slot, "pillar");
+    return d;
   };
   const update = (slot, patch) => { const rec = files[slot]; if (rec) save(slot, { ...rec, ...patch }); };
   const drop = async (slot) => { setFiles((f) => { const { [slot]: _x, ...rest } = f; return rest; }); try { await dropAsset(home(slot), slot); } catch (e) { /* gone */ } };
@@ -140,7 +141,7 @@ export function ClipTrimmer({ f, clip, name, onSet, onReset }) {
         <video ref={vRef} src={url} playsInline onTimeUpdate={onTime} onLoadedMetadata={(e) => setDur(e.currentTarget.duration || f.duration || 0)} onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)}
           style={{ width: 400, maxWidth: "100%", aspectRatio: "16 / 9", background: "#000", borderRadius: 8 }} />
         <div className="flex flex-col gap-1.5 min-w-[220px] flex-1 text-xs" style={{ color: COLORS.textMuted }}>
-          <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Where {name.toLowerCase()} starts and ends in the source</span>
+          <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Where {name.toLowerCase()} starts and ends in {clip.own ? "your file" : "the source"}</span>
           <span>Now <b style={{ color: COLORS.textPrimary }}>{fmt(inAt)}</b> to <b style={{ color: COLORS.textPrimary }}>{fmt(outAt)}</b> · {(outAt - inAt).toFixed(1)}s on the timeline.</span>
           <span>Find the first word, press <b>Set in</b>; find the last, press <b>Set out</b>. Everything after this clip moves with it.</span>
           <span>Keys (click here first): <b>Space</b> play, <b>← →</b> a frame (Shift: a second), <b>I</b> in, <b>O</b> out.</span>
@@ -165,22 +166,25 @@ export function ClipTrimmer({ f, clip, name, onSet, onReset }) {
   );
 }
 
-export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look = null, verticalFor, setVertical, askSource = true, need = null }) {
+export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look = null, verticalFor, setVertical, askSource = true, need = null, sharedBy = 0, onRemove = null, onPick = null }) {
   const { files, add, update, drop } = assets;
   const f = files[slot];
   const inputRef = useRef(null);
   const [src, setSrc] = useState((f && f.source) || "");
   useEffect(() => { setSrc((f && f.source) || ""); }, [f && f.source, slot]); // eslint-disable-line react-hooks/exhaustive-deps
   const vert = shot && verticalFor && verticalFor(slot);
+  // the source video is behind several clips at once: say so before changing it for all of them
+  const put = (file) => { if (!file) return; if (onPick) { onPick(file); return; } if (f && sharedBy > 1 && !window.confirm(`This replaces the source video behind all ${sharedBy} clips on this timeline, not just one. To change one clip, select it and use "Replace this clip".\n\nReplace it for all of them?`)) return; add(slot, file, { accept, shot }); };
+  const takeOut = () => { if (onRemove) { onRemove(); return; } if (sharedBy > 1 && !window.confirm(`This takes the source video out from behind all ${sharedBy} clips on this timeline. Take it out?`)) return; drop(slot); };
   return (
     <div style={{ ...card, borderStyle: f ? "solid" : "dashed" }} className="rounded-xl border px-3 py-2.5 flex flex-col gap-2"
-      onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add(slot, e.dataTransfer.files && e.dataTransfer.files[0], { accept, shot }); }} data-testid={`slot-${slot}`}>
+      onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); put(e.dataTransfer.files && e.dataTransfer.files[0]); }} data-testid={`slot-${slot}`}>
       <div className="flex gap-3 items-center">
         <button type="button" onClick={() => inputRef.current && inputRef.current.click()} className="shrink-0 rounded-lg overflow-hidden flex items-center justify-center"
           style={{ width: 88, height: 50, backgroundColor: f && f.thumb ? "#000" : "transparent", border: f && f.thumb ? "none" : `1px dashed ${COLORS.border}` }} aria-label={f ? `Change the file for ${label}` : `Add a file for ${label}`}>
           {f && f.thumb ? <img src={f.thumb} alt="" style={{ maxWidth: "100%", maxHeight: "100%" }} /> : <span style={{ color: COLORS.textMuted }} className="text-[11px]">{f ? f.kind || "file" : "Add"}</span>}
         </button>
-        <input ref={inputRef} type="file" accept={accept.map((k) => `${k === "photo" ? "image" : k}/*`).join(",")} className="hidden" onChange={(e) => { add(slot, e.target.files && e.target.files[0], { accept, shot }); e.target.value = ""; }} />
+        <input ref={inputRef} type="file" accept={accept.map((k) => `${k === "photo" ? "image" : k}/*`).join(",")} className="hidden" onChange={(e) => { put(e.target.files && e.target.files[0]); e.target.value = ""; }} />
         <div className="min-w-0 flex-1 flex flex-col gap-0.5">
           <p style={{ color: COLORS.textPrimary }} className="text-sm font-semibold truncate">{label}</p>
           <p style={{ color: COLORS.textMuted }} className="text-xs">
@@ -189,7 +193,7 @@ export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look =
           </p>
           {vert ? <p className="text-xs" style={{ color: OR }}>Vertical: goes in a {vert === "strip" ? "window beside the strip" : "Pillar"} · <button type="button" className="underline" onClick={() => setVertical(slot, vert === "strip" ? "pillar" : "strip")}>{vert === "strip" ? "use Pillar" : "use With strip"}</button> · <button type="button" className="underline" onClick={() => setVertical(slot, "")}>full frame</button></p> : null}
         </div>
-        {f ? <button type="button" onClick={() => drop(slot)} className="text-xs underline shrink-0" style={{ color: COLORS.textMuted }}>Remove</button> : <span className="text-xs shrink-0" style={{ color: COLORS.orange }}>Empty</span>}
+        {f ? <button type="button" onClick={takeOut} className="text-xs underline shrink-0" style={{ color: COLORS.textMuted }}>{sharedBy > 1 ? `Remove from all ${sharedBy}` : "Remove"}</button> : <span className="text-xs shrink-0" style={{ color: COLORS.orange }}>Empty</span>}
       </div>
       {f && askSource && (
         <label className="flex items-center gap-2">
@@ -206,11 +210,39 @@ export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look =
   );
 }
 
+// One clip on V1, on its own: swap it for another file (the source video and the other clips stay), choose
+// whether the file's sound comes with it, or go back to the source clip.
+export function ReplaceClip({ it, file, others = 0, onFile, onRestore, onMode, canPicture = true }) {
+  const ref = useRef(null);
+  const what = it.type === "open" ? "the cold open" : "this clip";
+  const pick = <input ref={ref} type="file" accept="video/*,image/*" className="hidden" data-testid="clip-replace-file" onChange={(e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) onFile(f); }} />;
+  const photo = file && file.kind === "photo";
+  const mode = (m, l) => (
+    <button type="button" key={m} onClick={() => onMode(m)} aria-pressed={it.own.mode === m} data-testid={`clip-mode-${m}`}
+      style={it.own.mode === m ? { backgroundColor: "rgba(59,142,240,0.16)", color: "#7DB6F7", borderColor: "#3B8EF0" } : { color: COLORS.textMuted, borderColor: COLORS.border }} className="rounded-lg border px-2.5 py-1 text-xs font-semibold">{l}</button>
+  );
+  return (
+    <div style={card} className="rounded-xl border px-3 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="clip-replace"
+      onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (f) onFile(f); }}>
+      {pick}
+      <button type="button" onClick={() => ref.current && ref.current.click()} style={{ backgroundColor: it.own ? "transparent" : "#60A5FA", color: it.own ? COLORS.textPrimary : "#06182E", borderColor: it.own ? COLORS.border : "#60A5FA" }} className="rounded-lg border px-3 py-1.5 text-xs font-bold" data-testid="clip-replace-go">{it.own ? "Use a different file" : `Replace ${what}`}</button>
+      {it.own ? (
+        <>
+          {!photo && canPicture && file && <span className="flex items-center gap-1.5">{mode("full", "Its picture and sound")}{mode("picture", "Picture only, keep the source's words")}</span>}
+          <button type="button" onClick={onRestore} style={{ color: COLORS.textMuted }} className="text-xs underline" data-testid="clip-restore">Back to the source clip</button>
+          <span style={{ color: file ? COLORS.textMuted : OR }} className="text-xs w-full">{!file ? "The file for this clip isn't in this browser: add it again, or go back to the source clip." : it.own.mode === "picture" ? "Your picture plays over what the speaker says in the source." : "Your file plays with its own sound. If someone else is speaking now, change the name plate and check that the narration around it still fits."}</span>
+        </>
+      ) : <span style={{ color: COLORS.textMuted }} className="text-xs flex-1 min-w-[220px]">Drop a video or photo here. Only {what} changes{others ? `; the other ${others === 1 ? "clip keeps" : `${others} clips keep`} using the source video` : ""}.</span>}
+    </div>
+  );
+}
+
 // Above the timeline: how much is filled, the source video and the music.
 export function FilesBar({ assets, plan, items, checks = [], onJump = null, finish = null }) {
   const { files, update, err } = assets;
   const shots = plan.shots || [];
-  const needsSource = items.some((it) => it.type === "clip" || it.type === "open");
+  const onSource = items.filter((it) => (it.type === "clip" || it.type === "open") && soundSlot(it) === "source").length;
+  const needsSource = onSource > 0;
   const own = (s) => files[s.id] || (s.fileOf && files[s.fileOf]);
   const filled = shots.filter(own).length;
   const total = shots.length + (needsSource ? 1 : 0);
@@ -265,7 +297,7 @@ export function FilesBar({ assets, plan, items, checks = [], onJump = null, fini
         </div>
       )}
       <div className="grid gap-2 md:grid-cols-2">
-        {needsSource && <FileSlot assets={assets} slot="source" label="Source video" sub="the clips are cut from it" accept={["video"]} askSource={false} />}
+        {needsSource && <FileSlot assets={assets} slot="source" label="Source video" sub={`${onSource} clip${onSource > 1 ? "s are" : " is"} cut from it`} accept={["video"]} askSource={false} sharedBy={onSource} />}
         <FileSlot assets={assets} slot="music" label="Music (optional)" sub="ducks under the voice and clips" accept={["audio"]} askSource={false} />
       </div>
       {music && (
