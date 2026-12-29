@@ -1015,7 +1015,16 @@ export async function regenerateSection({ transcript, task, section, video, apiK
   // a voice-over video's titles, thumbnail, name plates and ads follow the same short instructions that wrote them
   const own = !!voContext && ["headline", "thumbnail", "metadata", "adSuitability"].includes(section);
   const base = own ? metaContext(transcript, { ...task, noWebSearch: !!noSearch }) : buildPrompt(transcript, { ...forcedTask, noWebSearch: !!noSearch });
-  const schema = own && section === "thumbnail" ? config.schema.replace('"exact quote from the transcript, max 30 characters"', '"2 to 4 words, the strongest hook"').replace('"also an exact quote, up to 100 characters, room to breathe"', '"up to 6 words, a different hook"').replace("punchy but need not be an exact quote", "one more fact that makes the pull stronger") : config.schema;
+  const schema = own && section === "thumbnail" ? `{
+  "thumbnailTextShort": "2 to 4 words, the strongest hook",
+  "thumbnailTextMedium": "up to 6 words, a different hook",
+  "thumbnailTextLong": "up to 7 words, a third idea"
+}` : own && section === "metadata" ? `{
+  "lead": "one sentence: the news this video reports, newest development first",
+  "titleDescriptive": "the title, max 100 characters: tells one story with the thumbnail without repeating its words",
+  "description": "max 500 characters, plain text",
+  "tags": ["tags totalling no more than 500 characters"]
+}` : config.schema;
   const existingVideoJson = JSON.stringify(video || {}, null, 2);
   const trimmedNote = editorNote && editorNote.trim();
   const userMessage = `${base}
@@ -1897,7 +1906,7 @@ const videoOf = (p) => {
 };
 
 // What a regenerate of one section needs to know when the package is a voice-over video.
-export const voContextFor = (vo) => (vo && Array.isArray(vo.blocks) ? `THE VIDEO: our own narration with short source clips cut in. What you write is for this video as it plays, from the finished script below.${vo.story ? `\n\nTHE VIDEO'S QUESTION: ${vo.story.question || ""}\nITS ANGLE: ${vo.angle || ""}` : ""}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}` : "");
+export const voContextFor = (vo, thumbWordsNow = "") => (vo && Array.isArray(vo.blocks) ? `THE VIDEO: our own narration with short source clips cut in. What you write is for this video as it plays, from the finished script below.${vo.story ? `\n\nTHE VIDEO'S QUESTION: ${vo.story.question || ""}\nITS ANGLE: ${vo.angle || ""}` : ""}${thumbWordsNow || (vo.package && vo.package.thumb) ? `\n\nTHE THUMBNAIL IT GOES OUT WITH says: ${thumbWordsNow || JSON.stringify(Object.fromEntries(Object.entries(vo.package.thumb).filter(([k]) => k !== "photos")))}` : ""}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}` : "");
 
 // What the metadata step does with the source video's own thumbnail.
 export const SOURCE_THUMB_NOTE = (channel) => `THE SOURCE VIDEO'S THUMBNAIL is attached${channel ? ` (from ${channel})` : ""}. Look at it before you write the thumbnail texts and visuals, and decide which kind it is:
@@ -1921,21 +1930,19 @@ const THUMB_WORDS = `THUMBNAIL WORDS THAT GET THE CLICK. The words are the reaso
   - Before choosing, write five different word options in your head and keep the one with the strongest pull that passes all of the above.`;
 // TITLES, THUMBNAIL WORDS AND DESCRIPTION for a finished script. Its own short instructions: the clip-package
 // prompt covers hearings, splitting, shorts and anchor scripts, none of which this step does.
-export const VO_META_SYSTEM = `You write the YouTube packaging for a finished video from The Founding Press, a news channel: its titles, thumbnail words, description, tags, name plates and ad answers. The video is the channel's own narration with short source clips cut in. You get its script exactly as it plays, and the transcript of the source it was made from. Write for THIS video, not for the outlet's original.
+export const VO_META_SYSTEM = `You write the YouTube packaging for a finished video from The Founding Press, a news channel: one title, one description, its tags, words for the thumbnail and the ad answers. The video is the channel's own narration with short source clips cut in. You get its script exactly as it plays, and the transcript of the source it was made from. Write for THIS video, not for the outlet's original.
 
-THE LEAD first, in "lead": one plain sentence saying what the news in this video is, the newest development first. An older case it echoes, someone's reaction and background are context, not the lead. Both titles, the lower third, the first sentence of the description and at least two of the three thumbnail texts are about the lead. If the lead has no recognisable face, the picture is the place or the scene, not a famous face from the context.
+THE LEAD first, in "lead": one plain sentence saying what the news in this video is, the newest development first. An older case it echoes, someone's reaction and background are context, not the lead. The title, the first sentence of the description and at least two of the three thumbnail texts are about the lead.
 
 TRUE, AND A REASON TO CLICK
   - Every claim comes from the script or the transcript. Never invent a figure, a quote, a name or an event. Say nothing that did not happen: a maximum sentence is not a sentence handed down, "last month" is not "days after", "not clear if" is not "yes".
   - Where the script and the transcript differ on a fact, use the script: its facts were checked.
   - Inside quotation marks, only words really spoken in the transcript, exactly, and never cut so that they seem to mean something else.
-  - A flat summary nobody would click is a failure. Lead with the conflict, the admission, the stakes or the number that is really there. Never exaggerate it. The titles and thumbnail raise the video's question without giving its answer.
+  - A flat summary nobody would click is a failure. Lead with the conflict, the admission, the stakes or the number that is really there. Never exaggerate it. The title and thumbnail raise the video's question without giving its answer.
   - Never the outlet's own headline, or a light rewording of it. The assignment's name is often that headline: find another way into the same lead.
-  - No ALL CAPS words in titles.
+  - No ALL CAPS words in the title.
 
-TITLES, each at most 100 characters
-  - titleDescriptive: no quote. Who, what is at stake and where, as a real hook, with the words people search for.
-  - titleQuote: built around the most striking line about the lead, in quotation marks, with who said it.
+THE TITLE (titleDescriptive), at most 100 characters: who, what is at stake and where, as a real hook, with the words people search for. It is read beside the thumbnail, and the two tell one story: the title gives the context the thumbnail's few words can't, and never repeats them. When the request gives you the title or the thumbnail already decided, everything else you write matches them.
 
 ${THUMB_WORDS}
 THREE THUMBNAIL OPTIONS, three different ideas for the same story, strongest first, all following the rules above:
@@ -1943,20 +1950,9 @@ THREE THUMBNAIL OPTIONS, three different ideas for the same story, strongest fir
   - thumbnailTextMedium: up to 6 words, a different hook from the first.
   - thumbnailTextLong: up to 70 characters, when one more fact makes the pull stronger.
   Our own words are the usual choice. A quote is allowed only when it surprises or stings, and then it goes in quotation marks. None of the three has to be a quote.
-  Each has its own picture (thumbnailVisual...: one or two sentences: who or what, the expression or action, and any document, number or place that carries the words) and its own searches (thumbnailSearchTerms...: 0 to 3 for Google Images, three to six words, the exact name plus the occasion or place, a specific one first and a wider one after; never "photo of", never a generic scene). No search for someone already on camera in the video's clips: the editor has those frames, so give an empty list.
-  - thumbnailPeople: who should be in the picture, most important first.
-
-LOWER THIRD: lowerThirdHeadline, at most 30 characters: what someone said or did, with their name and a verb or their quoted words. Never a claim the channel seems to make itself.
-
-NAME PLATES: one for everyone who speaks in a clip or the cold open, "name" and a short "title".
-  - An elected official: the office with party and place, the way that country writes it: "U.S. Senator (R-MT)", "U.S. Representative (D-NY)". No committee roles. An office they lead in the chamber may replace it if the source gives it: "House Democratic leader (D-NY)".
-  - Anyone else: title and organisation, as short as the source has it: "Press Secretary, The White House". Never a party for someone who isn't elected.
-  - The source's own staff: their name and outlet, never the word ANCHOR.
-  - Names in the official record or the VERIFIED PEOPLE list are used exactly. If you can search, confirm each legislator's current office, party and state. If you can't, and you aren't sure it is current, leave the title empty and say so in "caution".
 
 DESCRIPTION: at most 500 characters, plain text. The first sentence carries the lead and its main keywords; then the context that matters. Informative, not promotional.
 TAGS: at most 500 characters in all. Names, places and topics really in the video; nothing the source calls unconfirmed.
-eventDate: when the event happened, as "26 July 2026", or empty if the source doesn't establish it.
 
 AD SUITABILITY: only when the task says the channel is monetised; otherwise "adSuitability" is null. Answer every category the task lists.
   - Answer "None", or the tier that clearly applies. If you are weighing whether it counts, it is "None".
@@ -1966,11 +1962,8 @@ AD SUITABILITY: only when the task says the channel is monetised; otherwise "adS
 
 Return ONLY a JSON object, no code fence, starting with {:
 { "videos": [ {
-  "lead": "", "titleDescriptive": "", "titleQuote": "", "description": "", "tags": [""],
-  "thumbnailTextShort": "", "thumbnailVisualShort": "", "thumbnailSearchTermsShort": [""],
-  "thumbnailTextMedium": "", "thumbnailVisualMedium": "", "thumbnailSearchTermsMedium": [""],
-  "thumbnailTextLong": "", "thumbnailVisualLong": "", "thumbnailSearchTermsLong": [""],
-  "thumbnailPeople": [""], "lowerThirdHeadline": "", "nameplates": [ { "name": "", "title": "" } ], "eventDate": "",
+  "lead": "", "titleDescriptive": "", "description": "", "tags": [""],
+  "thumbnailTextShort": "", "thumbnailTextMedium": "", "thumbnailTextLong": "",
   "packaging": {},
   "adSuitability": { "selections": [ { "question": "the category name", "answer": "None, Tier 1, Tier 2 or Tier 3", "reason": "" } ], "overall": "one sentence", "unjudgeable": [""] }
 } ], "caution": "anything unverified, or empty" }
@@ -2014,7 +2007,7 @@ Write TWO or THREE candidate packages: genuinely different ways into the same so
 ${layoutSpec(fmt)}
     ${THUMB_WORDS.replace(/\n/g, "\n    ")}
     with "photos" (each described so closely an editor who doesn't know the story recognises the right picture; for a thumbnail the face and its expression matter most: tense, mid-sentence, looking at the other person, never a flat official portrait unless that is all there is): [ { "slot": "a", "what": "exactly who or what, and the moment", "look": { "frame": "how close (face close-up, head and shoulders, wide)", "detail": "who exactly, their expression or action, which way they face, the background", "when": "the event and date it must come from", "avoid": "what would be the wrong picture (an old portrait, someone else, stock)", "else": "the next best picture" }, "find": [ { "q": "a search, exact names in quotes", "where": "images" } ] } ];
-  "title": the title beside it, under 70 characters, telling one story with the thumbnail without repeating its words (it gives who, what and the stakes);
+  "title": the title beside it, under 70 characters, telling one story with the thumbnail without repeating its words (it gives who, what and the stakes). Never the source's own headline or the same words in another order: the assignment's name is usually that headline, and a video under it looks like a re-upload. Lead with a different part of the story (the deadline, the consequence, the clash, what it would stop);
   "opening": what the first ten seconds must say to confirm the click.
 Every candidate must be fully supported by the source: no promise the facts can't keep, no framing the facts don't support. Then choose the strongest: the clearest story, the one the facts carry best, the one a viewer would most want explained.
 Return ONLY JSON: { "candidates": [ { "story": "", "question": "", "promise": "", "ending": "", "thumb": {}, "title": "", "opening": "" } ], "chosen": 0, "why": "one sentence" }`;
@@ -2075,7 +2068,7 @@ async function voMetadata({ vo, transcript, task, apiKey, model, noSearch, signa
       const { parsed, truncated } = await streamAndParse({
         system: VO_META_SYSTEM,
         // the source thumbnail goes with the first two tries; a link YouTube no longer serves mustn't sink the third
-        messages: [{ role: "user", content: (i < 2 ? withThumb : (t) => t)(`${base}\n\n---${story}\n\n${vo.package ? `THE PACKAGE WAS DECIDED BEFORE THE SCRIPT. titleDescriptive is exactly: ${vo.package.title}\nThe other titles and the thumbnail texts follow the same story. Add to the video "packaging": { "confirm": "the words, copied exactly from the first 30 seconds below, that deliver what this thumbnail and title promise" } (thumbnail: ${JSON.stringify(Object.fromEntries(Object.entries(vo.package.thumb || {}).filter(([k]) => k !== "photos")))}).` : PACKAGING_ASK(voFormatOf(task))}\n\nTHE FIRST 30 SECONDS:\n${firstSeconds(vo)}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}`, task) }],
+        messages: [{ role: "user", content: (i < 2 ? withThumb : (t) => t)(`${base}\n\n---${story}\n\n${vo.package ? `THE PACKAGE WAS DECIDED BEFORE THE SCRIPT. titleDescriptive is exactly: ${vo.package.title}\nThe description, the tags and the thumbnail texts follow the same story. Add to the video "packaging": { "confirm": "the words, copied exactly from the first 30 seconds below, that deliver what this thumbnail and title promise" } (thumbnail: ${JSON.stringify(Object.fromEntries(Object.entries(vo.package.thumb || {}).filter(([k]) => k !== "photos")))}).` : PACKAGING_ASK(voFormatOf(task))}\n\nTHE FIRST 30 SECONDS:\n${firstSeconds(vo)}\n\nTHE FINISHED SCRIPT:\n\n${scriptText(vo)}`, task) }],
         model, apiKey, maxTokens: 32000, maxSearches: noSearch || lean || i > 0 ? 0 : 3, signal, stage: "Titles, thumbnail and description",
       });
       const v = videoOf(parsed);

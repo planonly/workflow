@@ -316,7 +316,7 @@ export function FilesBar({ assets, plan, items, checks = [], onJump = null, fini
 }
 
 // what the editor can change on a thumbnail; every change shows on all the looks at once
-function ThumbControls({ look, o, edit, set, setPhoto, hooks, place }) {
+function ThumbControls({ look, o, edit, set, setPhoto, hooks, place, ideas }) {
   const words = wordsOf(String(o.text || "").replace(/\n/g, " ")), hl = o.hl || [];
   const [text, setText] = useState(o.text || "");
   useEffect(() => { setText(o.text || ""); }, [o.text]);
@@ -333,7 +333,7 @@ function ThumbControls({ look, o, edit, set, setPhoto, hooks, place }) {
   const n = Object.keys(edit).filter((k) => k !== "style").length;
   return (
     <div className="flex flex-col gap-2.5" data-testid="thumb-controls">
-      {hooks.length > 1 && Row({ label: "Ideas", children: hooks.map((h) => <button type="button" key={h.text} onClick={() => set({ text: h.text, hl: h.hl })} {...chip(edit.text === h.text)}>{h.text}</button>) })}
+      {(hooks.length > 1 || ideas) && Row({ label: "Ideas", children: [...hooks.map((h) => <button type="button" key={h.text} onClick={() => set({ text: h.text, hl: h.hl })} {...chip(edit.text === h.text)}>{h.text}</button>), ideas && <button type="button" key="more" disabled={ideas.busy} onClick={ideas.more} data-testid="thumb-more-ideas" title="Clip Studio writes three new hooks for this video" style={{ color: "#7DB6F7" }} className="px-1.5 py-1 text-xs font-semibold underline disabled:opacity-50">{ideas.busy ? "Writing…" : "New ideas"}</button>, ideas && ideas.error && <span key="err" style={{ color: OR }} className="text-xs">{ideas.error}</span>] })}
       {Row({ label: "Words", children: <textarea value={text} rows={2} maxLength={80} data-testid="thumb-words" placeholder="2 to 4 words. A new line starts a new row" onChange={(e) => { const t = e.target.value, c = wordsOf(t).length; setText(t); set({ text: t, hl: edit.picked ? hl.filter((i) => i < c) : Array.from({ length: Math.floor(c / 2) }, (_, i) => c - Math.floor(c / 2) + i) }); }} style={field} className="flex-1 min-w-[220px] rounded-lg border px-2.5 py-1.5 text-sm font-semibold uppercase" /> })}
       {look !== "banner" && words.length > 0 && Row({ label: "In colour", children: words.map((w, i) => { const on = hl.includes(i); return <button type="button" key={`${w}-${i}`} aria-pressed={on} data-testid={`thumb-hl-${i}`} onClick={() => set({ text: o.text, picked: true, hl: on ? hl.filter((x) => x !== i) : [...hl, i].sort((a, b) => a - b) })} style={on ? { backgroundColor: o.color, color: "#0B0B0C", borderColor: o.color } : { color: COLORS.textPrimary, borderColor: COLORS.border }} className="rounded-lg border px-2 py-1 text-xs font-bold uppercase">{w}</button>; }) })}
       {Row({ label: "Colour", children: THUMB_COLORS.map(([c, name]) => <button type="button" key={c} onClick={() => set({ color: c })} aria-label={name} title={name} aria-pressed={o.color === c} style={{ width: 26, height: 26, borderRadius: 7, backgroundColor: c, border: `2px solid ${o.color === c ? "#3B8EF0" : "transparent"}` }} />) })}
@@ -359,7 +359,7 @@ function ThumbControls({ look, o, edit, set, setPhoto, hooks, place }) {
 
 export function ThumbSection(props) { return <ThumbStudio {...props} />; }
 
-function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null, packageChosen = 0, packageWhy = "", onUsePackage = null, saved = null, onSave = null }) {
+function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null, packageChosen = 0, packageWhy = "", onUsePackage = null, saved = null, onSave = null, ideas = null }) {
   const { files, add, drop } = assets;
   // the packaging is written with the video's metadata, in the viewer's order (thumbnail, title, first
   // seconds); the editor only adds the photos it asks for
@@ -527,7 +527,7 @@ function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null,
             })}
           </div>
           {look === "house" ? <p style={{ color: COLORS.textMuted }} className="text-xs">This is the layout Clip Studio chose for this story. Pick any other look to change the words, the photo's position, colours and more.</p>
-            : <ThumbControls look={look} o={o} edit={edit} set={set} setPhoto={setPhoto} hooks={hooks} place={fields.place} />}
+            : <ThumbControls look={look} o={o} edit={edit} set={set} setPhoto={setPhoto} hooks={hooks} place={fields.place} ideas={cand ? null : ideas} />}
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={download} style={{ backgroundColor: OR, color: "#0B0B0C" }} className="rounded-lg px-3 py-2 text-sm font-bold" data-testid="thumb-download">Download thumbnail (PNG)</button>
             <button type="button" onClick={downloadAll} style={{ borderColor: COLORS.border, color: COLORS.textPrimary }} className="rounded-lg border px-3 py-2 text-sm font-semibold" data-testid="thumb-download-all" title="One file per look, for YouTube's thumbnail test">Download every look</button>

@@ -1146,6 +1146,10 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   const innerRun = result && result.kind === "hill" && !result.parseFailed ? analysisFor(activeVideo) : null;
   const innerPkg = innerRun && innerRun.aPkg && Array.isArray(innerRun.aPkg.videos) ? innerRun.aPkg : null;
   const metaVideo = innerPkg ? innerPkg.videos[0] || {} : activeVideo;
+  // a video made here (any desk) has one title, one description and its tags, to go with its thumbnail; its name plates
+  // and thumbnail are made on the timeline. Only the older clip packages, cut in Premiere, still list those as text.
+  const oneSet = !!(innerPkg || (result && result.kind === "voiceover"));
+  const thumbWordsNow = () => { const id = innerRun ? innerRun.aId : viewedPkg ? viewedPkg.id : savedPkgId, p = (clipPackages || []).find((x) => x.id === id); return (p && p.thumbEdit && p.thumbEdit.text) || ""; };
   const hillAbortRef = useRef(null);
   const makeAnalysis = async (video, parentId, forResult, signal, i, n, forced) => {
     const key = momentKeyOf(video);
@@ -1322,7 +1326,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         section,
         video: metaVideo,
         // a voice-over package: write for the video as it plays, from its script
-        voContext: innerPkg ? voContextFor(innerPkg.voiceover) : result && result.kind === "voiceover" ? voContextFor(result.voiceover) : "",
+        voContext: innerPkg ? voContextFor(innerPkg.voiceover, thumbWordsNow()) : result && result.kind === "voiceover" ? voContextFor(result.voiceover, thumbWordsNow()) : "",
         apiKey: keys.anthropic,
         // a voice-over package's sections are rewritten by the model its cost setting uses after the script
         model: keys.model,
@@ -1358,7 +1362,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
         const existing = h[key] || [];
         return { ...h, [key]: [{ fields: previousSnapshot, at: Date.now() }, ...existing].slice(0, 5) };
       });
-      applyFieldsToVideo(fields);
+      applyFieldsToVideo(oneSet && section === "thumbnail" ? { ...fields, thumbWords: "own" } : fields);
     } catch (e) {
       if (!e.cancelled) setRegenerateErrors((errs) => ({ ...errs, [section]: errorText(e, isSupervisor) || "Regeneration failed. Try again." }));
     } finally {
@@ -1778,7 +1782,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
               )}
 
               {result.kind === "voiceover" && result.voiceover && (
-                <VoiceoverPanel onUsePackage={isVoTask ? usePackage : null} sharedFilesId={taskId ? `hill:${taskId}` : null} sourceName={sourceOutlet} result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""} clipAnalysis={!!(taskContext && taskContext.voFormat === "clipAnalysis")} format={taskContext && taskContext.outputType === "segment" ? "segment" : taskContext && taskContext.sourceKind === "article" ? "article" : ""}
+                <VoiceoverPanel ideas={{ more: () => handleRegenerate("thumbnail"), busy: regeneratingSection === "thumbnail", error: regenerateErrors.thumbnail || "" }} onUsePackage={isVoTask ? usePackage : null} sharedFilesId={taskId ? `hill:${taskId}` : null} sourceName={sourceOutlet} result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""} clipAnalysis={!!(taskContext && taskContext.voFormat === "clipAnalysis")} format={taskContext && taskContext.outputType === "segment" ? "segment" : taskContext && taskContext.sourceKind === "article" ? "article" : ""}
                   packageId={viewedPkg ? viewedPkg.id : savedPkgId}
                   serverPkg={(clipPackages || []).find((p) => p.id === (viewedPkg ? viewedPkg.id : savedPkgId)) || viewedPkg || null}
                   aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
@@ -1908,7 +1912,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       <p style={{ color: "rgba(255,255,255,0.55)" }} className="text-xs">{newsRes ? "Waiting: the videos are made one story at a time." : "Waiting: the videos are made one moment at a time."}</p>
                     ) : null}
                     {aPkg && aPkg.voiceover && !prog && (
-                      <VoiceoverPanel result={aPkg} sourceName={sourceOutlet} onUsePackage={hillProg ? null : (pkgPick, all) => makeAllAnalyses(result, pkgId, key, { forcedPackage: pkgPick, packageCandidates: all })} sharedFilesId={taskId ? `hill:${taskId}` : null} transcript={aPkg.momentExcerpt || transcript} title={activeVideo.titleDescriptive || (taskContext && taskContext.title) || ""} clipAnalysis={!newsRes} format={newsRes ? "segment" : ""}
+                      <VoiceoverPanel ideas={{ more: () => handleRegenerate("thumbnail"), busy: regeneratingSection === "thumbnail", error: regenerateErrors.thumbnail || "" }} result={aPkg} sourceName={sourceOutlet} onUsePackage={hillProg ? null : (pkgPick, all) => makeAllAnalyses(result, pkgId, key, { forcedPackage: pkgPick, packageCandidates: all })} sharedFilesId={taskId ? `hill:${taskId}` : null} transcript={aPkg.momentExcerpt || transcript} title={activeVideo.titleDescriptive || (taskContext && taskContext.title) || ""} clipAnalysis={!newsRes} format={newsRes ? "segment" : ""}
                         packageId={aId} serverPkg={(aId && (clipPackages || []).find((p) => p.id === aId)) || null}
                         aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
                         onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript: aPkg.momentExcerpt || transcript, outlet: (selectedTask && selectedTask.event && selectedTask.event.organization) || "", apiKey: keys.anthropic, ...(() => { const p = voPlanFor(keys.voMode); return { model: p.design, lean: p.lean, free: keys.designFree }; })() })) : null} />
@@ -2041,13 +2045,13 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
               )}
 
               {(result.kind !== "hill" || innerPkg) && (<>
-              <Section accent={COLORS.violet} title="Headline, nameplates & date" delay={0}
+              {!oneSet && <Section accent={COLORS.violet} title="Headline, nameplates & date" delay={0}
                 onRegenerate={(note) => handleRegenerate("headline", note)} regenerating={regeneratingSection === "headline"} regenerateError={regenerateErrors.headline} regenerateStatus={regeneratingSection === "headline" ? regenerateStatus : null}
                   history={sectionHistory[historyKey("headline")]} onRestore={(i) => restoreVersion("headline", i)} onCancelRegenerate={() => regenAbortControllerRef.current && regenAbortControllerRef.current.abort()}>
                 <CopyBlock label="Headline" value={metaVideo.lowerThirdHeadline} />
                 {(metaVideo.nameplates || []).map((np, i) => <NameplateRow key={i} np={np} />)}
                 <CopyBlock label="Date" value={metaVideo.eventDate} />
-              </Section>
+              </Section>}
 
               {metaVideo.anchorScript && (
                 <Section accent={COLORS.violet} title="Anchor script" delay={35}
@@ -2225,7 +2229,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                 </Section>
               )}
 
-              <Section accent={COLORS.orange} title="Thumbnail" delay={70}
+              {!oneSet && <Section accent={COLORS.orange} title="Thumbnail" delay={70}
                 onRegenerate={(note) => handleRegenerate("thumbnail", note)} regenerating={regeneratingSection === "thumbnail"} regenerateError={regenerateErrors.thumbnail} regenerateStatus={regeneratingSection === "thumbnail" ? regenerateStatus : null}
                   history={sectionHistory[historyKey("thumbnail")]} onRestore={(i) => restoreVersion("thumbnail", i)} onCancelRegenerate={() => regenAbortControllerRef.current && regenAbortControllerRef.current.abort()}>
                 <CopyBlock label="Who to feature" value={(metaVideo.thumbnailPeople || []).join(", ")} />
@@ -2260,13 +2264,13 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                     )}
                   </>
                 )}
-              </Section>
+              </Section>}
 
-              <Section accent={COLORS.teal} title="YouTube metadata" delay={140}
+              <Section accent={COLORS.teal} title={oneSet ? "For YouTube" : "YouTube metadata"} delay={140}
                 onRegenerate={(note) => handleRegenerate("metadata", note)} regenerating={regeneratingSection === "metadata"} regenerateError={regenerateErrors.metadata} regenerateStatus={regeneratingSection === "metadata" ? regenerateStatus : null}
                   history={sectionHistory[historyKey("metadata")]} onRestore={(i) => restoreVersion("metadata", i)} onCancelRegenerate={() => regenAbortControllerRef.current && regenAbortControllerRef.current.abort()}>
-                <CopyBlock label="Title — quote-led" value={metaVideo.titleQuote} />
-                <CopyBlock label="Title — descriptive" value={metaVideo.titleDescriptive} />
+                {!oneSet && <CopyBlock label="Title — quote-led" value={metaVideo.titleQuote} />}
+                <CopyBlock label={oneSet ? "Title" : "Title — descriptive"} value={metaVideo.titleDescriptive || (oneSet ? metaVideo.titleQuote : "")} />
                 <CopyBlock label="Description" value={metaVideo.description} multiline />
                 <CopyBlock label="Tags" value={(metaVideo.tags || []).join(", ")} multiline />
               </Section>
