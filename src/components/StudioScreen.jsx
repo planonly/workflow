@@ -10,7 +10,7 @@ import VoProgress, { VoRail } from "./VoProgress";
 import { parseSources, composeSources, nameFromFile } from "../lib/sources";
 import SourceDialog from "./SourceDialog";
 import Transcriber, { isMedia } from "./Transcriber";
-import { getKeys, setKeys, generatePackage, generateVoiceover, splitMoments, readNewsVideo, suggestSpeakers, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport, voPlanFor } from "../lib/ai";
+import { getKeys, setKeys, generatePackage, generateVoiceover, splitMoments, readNewsVideo, rawSeconds, suggestSpeakers, buildVoiceoverPrompt, buildPrompt, cleanTranscript, hasTimecodes, regenerateSection, voContextFor, estimateCost, buildActivityReport, voPlanFor } from "../lib/ai";
 
 // "00:14:22 - 00:14:51" -> 29. Returns null if the range can't be parsed.
 function parseTimecodeSeconds(range) {
@@ -1100,7 +1100,17 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
       // a press conference or speech carried live is Hill Desk work, so the task moves there and is made as Hill Desk
       const read = await readNewsVideo({ transcript, task: taskContext, apiKey: keys.anthropic, model: keys.model, signal, onStatus }).catch((e) => { if (e && e.cancelled) throw e; return { kind: "anchored", why: "", stories: [] }; });
       const stat = { model: keys.model, usage: { input: 0, output: 0, searches: 0, cacheRead: 0, cacheWrite: 0 }, cost: { usd: 0 }, steps: [], totalMs: Date.now() - t0 };
-      if (read.kind === "event") {
+      // raw footage ("WATCH: ...") is Hill Desk work too: it plays whole, with a setup before it and what is known after
+      if (read.kind === "raw") {
+        const { listAssets } = await import("../lib/assetStore");
+        const kept = taskId ? await listAssets(`hill:${taskId}`).catch(() => ({})) : {}, long = rawSeconds(transcript, kept.source && kept.source.duration);
+        if (long) {
+          if (onUpdateTask && taskId) onUpdateTask(taskId, { outputType: "package" });
+          return { kind: "hill", desk: "hill", switchedFrom: "news", videos: [{ segmentLabel: (taskContext && taskContext.title) || "The footage", segmentStartsWith: "", segmentEndsWith: "", newsworthy: {}, rawFootage: long }], notUsed: [], raw: "", stats: stat,
+            splitReasoning: `Moved to Hill Desk: ${read.why || "this is raw footage with hardly any speech."} The footage plays whole${long > 240 ? ", and it's long: trim it to its strongest part on the timeline" : ""}.` };
+        }
+      }
+      if (read.kind === "event" || read.kind === "raw") {
         if (onUpdateTask && taskId) onUpdateTask(taskId, { outputType: "package" });
         const note = `Moved to Hill Desk: ${read.why || "this is a press conference or speech carried live, not an anchored segment."}`;
         if (words < 1200 || !wantMultipleVideos) return { kind: "hill", desk: "hill", switchedFrom: "news", videos: [{ segmentLabel: (taskContext && taskContext.title) || "This clip", segmentStartsWith: "", segmentEndsWith: "", newsworthy: {} }], notUsed: [], splitReasoning: note, raw: "", stats: stat };
@@ -1164,7 +1174,7 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
     const nw = video.newsworthy || {};
     const excerpt = momentExcerpt(transcript, video.segmentStartsWith, video.segmentEndsWith);
     const ctx = news ? { ...(taskContext || {}), ...(customOn ? {} : { noCustom: true }), title: video.segmentLabel && video.segmentStartsWith ? video.segmentLabel : (taskContext && taskContext.title) || "", verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions, ...(forced || {}) }
-      : { ...(taskContext || {}), ...(customOn ? {} : { noCustom: true }), outputType: "voiceover", voFormat: "clipAnalysis", voAngle: nw.angle || "", momentWhy: nw.why || "",
+      : { ...(taskContext || {}), ...(customOn ? {} : { noCustom: true }), outputType: "voiceover", voFormat: "clipAnalysis", ...(video.rawFootage ? { rawFootage: video.rawFootage } : {}), voAngle: nw.angle || "", momentWhy: nw.why || "",
       title: video.titleDescriptive || video.titleQuote || (taskContext && taskContext.title) || "", verifiedPeople, noWebSearch: noSearch, adOptions: keys.adOptions, ...(forced || {}) };
     setHillProg({ key, i, n, stage: "Starting", t0: Date.now() });
     setHillVo({ stages: {}, anims: [], thought: "", preview: null, searches: [] });

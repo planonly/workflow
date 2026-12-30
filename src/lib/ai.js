@@ -1,4 +1,4 @@
-import { VO_SYSTEM } from "./voPrompt";
+import { voSystem } from "./voPrompt";
 import ICONS from "./icons.json";
 import { gapsIn, sentencesOf } from "./coverage";
 import { snapClip, dropHandoff, anchorIntro } from "./clipSnap";
@@ -1791,8 +1791,7 @@ Return ONLY this JSON, one entry per voice-over block, in order. Begin with { an
 
 
 // The first message of a voice-over run: the task's facts, the producer's
-// angle and the transcript. The rules are in VO_SYSTEM.
-export { VO_SYSTEM };
+// angle and the transcript. The rules are in voPrompt.js (voSystem), each desk's format here.
 // A voice-over video built around ONE newsworthy moment picked from a clip
 // package: the moment plays, the channel's analysis carries the rest.
 export const CLIP_ANALYSIS_FORMAT = `FORMAT: CLIP ANALYSIS (the Hill Desk). The source is ONE newsworthy moment from a session, a briefing or remarks. The video is that moment, played IN FULL, with the channel's analysis around it. The moment carries the video: the narration is only about 20 percent of the running time, and the word budget given below is a hard limit.
@@ -1803,8 +1802,20 @@ export const CLIP_ANALYSIS_FORMAT = `FORMAT: CLIP ANALYSIS (the Hill Desk). The 
   THE NARRATION NEVER REPEATS what the clip showed and never restates the speaker's words. Every sentence adds something the clip doesn't contain.
   TONE: an anchor's analysis, not a legal brief. Spoken sentences that connect into one line of thought, never a list of facts. No hedging phrases ("one reading is", "that is not a finding in the record", "the record shows"). Never reveal early what a later sentence is built to land. Name the strongest case of each side, not only the critics'. Attribute facts to the outlet or official who reported them, and never cite Wikipedia or another encyclopedia on air.`;
 
+// raw footage ("WATCH: ..."): pictures tell the story, with hardly a word spoken
+export const RAW_NOTE = `THIS MOMENT IS RAW FOOTAGE: a video with little or no speech (an arrest, a crash, a launch, a crowd). The pictures are the story, so they play whole.
+  - THE SETUP says what we are about to see, where and when, and why it matters, so a viewer knows what to look for. It never describes a sound or a detail you can't know from the transcript, the title or your research.
+  - THE FOOTAGE is ONE clip block: "label" says what it shows, "startsWith", "endsWith" and "quote" stay empty.
+  - THE ANALYSIS says what is known about it: who, what led to it, what officials and witnesses say, what is still unconfirmed, and what happens next. You can't see the video: never claim that it shows something unless the title, the transcript or a source you found says so, and put what the editor should check against the pictures in "caution".`;
+// how long raw footage runs: the video's own length, else the transcript's last timestamp
+export function rawSeconds(transcript, videoSeconds = 0) {
+  if (videoSeconds > 1) return Math.round(videoSeconds);
+  const last = [...String(transcript || "").matchAll(/(\d{2}):(\d{2}):(\d{2})\s*\]/g)].pop();
+  return last ? +last[1] * 3600 + +last[2] * 60 + +last[3] : 0;
+}
+
 // NEWS DESK: our own anchored news segment, built on another outlet's segment.
-export const NEWS_SEGMENT_FORMAT = `FORMAT: NEWS SEGMENT (the News Desk). The source is a segment from another news channel. REMAKE IT AS IT IS: the same story, told the same way, in the same order, with the same soundbites, read by our anchor in our own words, with the facts checked. This overrides the story-arc, research, insight and analysis rules: add no background, no analysis, no "why it matters" of our own and no view of our own.
+export const NEWS_SEGMENT_FORMAT = `FORMAT: NEWS SEGMENT (the News Desk). The source is a segment from another news channel. REMAKE IT AS IT IS: the same story, told the same way, in the same order, with the same soundbites, read by our anchor in our own words, with the facts checked. Add no background, no analysis, no "why it matters" of our own and no view of our own.
   SHAPE, the source's own:
   1. COLD OPEN: the source anchor's own introduction of this story (their opening lines that set it up, from the first sentence where they introduce it, usually ten to twenty-five seconds), ending before they hand off to a soundbite, reporter or guest. The segment starts the way the news did.
   2. THE SEGMENT, BEAT BY BEAT: follow the source from start to finish. Everything the source's anchors and reporters say becomes our narration, paraphrased: the same facts and points, in the same order, reworded for our anchor (never their sentences copied). Where the source plays a soundbite (an official, a witness, a guest, someone in the story), we play the same soundbite as a clip, at the same point.
@@ -1833,19 +1844,22 @@ export const ARTICLE_FORMAT = `FORMAT: ARTICLE (the Explainer Desk). The source 
   - AN OPINION PIECE (an editorial, a column, an op-ed) IS OUR VIEW: its argument is told as The Founding Press's own position, said plainly and with conviction. Never "the Journal argues", "the editorial says", "this is their reading, not a settled fact", or any hedge that hands the argument back to the outlet. Facts still carry their source once, briefly, where the article names one (a survey, a report, a newspaper's reporting): "a federal survey found...", "the Philadelphia Inquirer reported...".
   - NO QUESTIONS OR TEASERS: blocks don't end on a question to the viewer or a line that sets up the next block ("...and it goes back to one case."). Each block ends on its strongest fact or point. The video opens on the news itself, in one strong sentence.
   - NO RECAP: the last block never restates what was already said. It ends on what happens next (the next vote, the deadline, who decides) or on the sharpest point of the argument.
-  - There is NO source footage: no cold open from the source and no source clips. Every block is narration ("type": "vo"). The usual rules about clips, opening questions and analysis depth do not apply.
+  - There is NO source footage: no cold open from the source and no source clips. Every block is narration ("type": "vo").
   - LENGTH follows the article: about as long as reading its substance aloud, usually two to five minutes.`;
 
 // a source that is another outlet's broadcast (it has an anchor intro to open on)
 const broadcastSource = (task) => !!task && task.sourceKind !== "article" && task.voFormat !== "clipAnalysis" && (task.outputType === "segment" || !!task.sourceChannel);
 
 // Hill Desk: the narration is about 20% of the video, so its words are about a quarter of the clip's
-export function hillBudget(transcript) {
+// (raw footage: from its length, there are hardly any words)
+export function hillBudget(transcript, seconds = 0) {
+  if (seconds) { const total = Math.max(60, Math.min(300, Math.round(seconds / 4 * 2.5))); return { clipWords: 0, seconds: Math.round(seconds), total, setup: Math.min(30, Math.round(total * 0.35)) }; }
   const clipWords = cleanTranscript(transcript).replace(/\[[^\]]*\]/g, " ").split(/\s+/).filter(Boolean).length;
   const total = Math.max(60, Math.min(300, Math.round(clipWords / 4)));
   return { clipWords, total, setup: Math.min(30, Math.round(total * 0.25)) };
 }
 const hillBudgetNote = (b) => (b.segment ? `\nNARRATION WORD BUDGET (hard limit): ALL the narration together is at most ${b.total} words. Over budget, the script is cut.`
+  : b.seconds ? `\nNARRATION WORD BUDGET (hard limit): the footage runs ${b.seconds} seconds, so ALL the narration together is at most ${b.total} words: the setup at most ${b.setup}, the analysis the rest. Over budget, the script is cut.`
   : `\nNARRATION WORD BUDGET (hard limit): the clip is about ${b.clipWords} words, so ALL the narration together is at most ${b.total} words: the setup at most ${b.setup}, the analysis the rest. Over budget, the script is cut.`);
 
 // Hill Desk: the moment plays in full. The clip blocks are rebuilt from the source itself, turn by turn,
@@ -1876,7 +1890,7 @@ export function buildVoiceoverPrompt(transcript, task) {
   if (task && task.title) bits.push(`Assignment: ${task.title}`);
   if (task && task.channelName) bits.push(`Channel: ${task.channelName}`);
   if (task && task.description) bits.push(`Notes from the assignment:\n${task.description}`);
-  if (task && task.voFormat === "clipAnalysis") { bits.push(`\n${CLIP_ANALYSIS_FORMAT}`); bits.push(hillBudgetNote(hillBudget(transcript))); }
+  if (task && task.voFormat === "clipAnalysis") { bits.push(`\n${CLIP_ANALYSIS_FORMAT}`); if (task.rawFootage) bits.push(`\n${RAW_NOTE}`); bits.push(hillBudgetNote(hillBudget(transcript, task.rawFootage))); }
   if (task && task.outputType === "segment") bits.push(`\n${NEWS_SEGMENT_FORMAT}`);
   else if (task && task.sourceKind === "article") bits.push(`\n${ARTICLE_FORMAT}`);
   if (task && task.momentWhy) bits.push(`\nWHY THIS MOMENT IS NEWS (from the clip package that picked it): ${task.momentWhy}`);
@@ -2786,7 +2800,7 @@ export async function generateVoiceover({ mode = "standard", designFree = false,
 // ---- Haiku step by step ------------------------------------------------------
 // A small model does much better with one clear job per call and an example to
 // copy. The single script call is split: research plan, research, angle, then
-// the plan and draft (the usual VO_SYSTEM call, with research and angle given),
+// the plan and draft (the usual script call, with research and angle given),
 // then the writer, and a review only where the free checks find problems.
 
 const STEP_PLAN_RULES = `You prepare the research for a YouTube explainer about a news story. You get the source (usually a broadcast transcript) and its context. Write nothing for the video yet: work out what the video needs to find out.
@@ -2840,7 +2854,7 @@ AN EXAMPLE OF THE DEPTH WANTED (an invented story; never use its details):
   ANALYSIS (right): "Nine to nothing, from a council that had blocked the stadium three times. The reason sits in a law the state passed in March: if the council said no again, the governor could approve the stadium himself, with no conditions at all. Read that way, the vote wasn't a surrender. It was the last moment the council could still set terms, and the terms it set are where this story is really going."
   The right version gives a fact, the context that explains it, and a clearly labelled reading of what it means, and it ends leaning forward without asking a question.`;
 
-async function stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, transcript, fixedAngle = null }) {
+async function stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, transcript, fixedAngle = null, fmt = "explainer" }) {
   const ask = (system, content, stage, o = {}) => streamAndParse({ system, messages: [{ role: "user", content }], model: plan.script, apiKey, maxTokens: o.maxTokens || 16000, maxSearches: o.maxSearches || 0, signal, stage, onStatus: o.onStatus });
   const source = typeof history[history.length - 1]?.content === "string" ? history[history.length - 1].content : JSON.stringify(history[history.length - 1]?.content || "");
   const say = (field) => onStatus && onStatus({ phase: "writing", field, labels: [] });
@@ -2867,7 +2881,7 @@ async function stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, t
   say("Planning the story and drafting it…");
   const decided = `\n\nRESEARCH (already done: don't search; use these facts, credited, alongside the source):\n${findings}${gaps.length ? `\nNot found: ${gaps.join(" | ")}` : ""}${chosen ? `\n\nTHE ANGLE (decided: build the whole video on it):\nAngle: ${chosen.angle || ""}\nInsight: ${chosen.insight || ""}\nMain question: ${chosen.question || ""}\nEvidence: ${(chosen.evidence || []).join(" | ")}${(chosen.explanations || []).length ? `\nExplanations to weigh fairly: ${chosen.explanations.join(" | ")}` : ""}` : ""}\n\nCopy the research list into "research" in your reply.`;
   const msgs = history.slice(0, -1).concat([{ role: "user", content: `${source}${decided}` }]);
-  const out = await streamAndParse({ system: VO_SYSTEM, messages: msgs, model: plan.script, apiKey, maxTokens: 64000, maxSearches: 0, onStatus, signal, stage: "Step 4: outline and draft" });
+  const out = await streamAndParse({ system: voSystem(fmt), messages: msgs, model: plan.script, apiKey, maxTokens: 64000, maxSearches: 0, onStatus, signal, stage: "Step 4: outline and draft" });
   if (out.parsed && typeof out.parsed === "object") {
     if (!Array.isArray(out.parsed.research) || !out.parsed.research.length) out.parsed.research = research;
     if (out.parsed.voiceover && chosen) {
@@ -2937,9 +2951,9 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     if (typeof last.content === "string" && !last.content.startsWith("TODAY:")) history = [...history.slice(0, -1), { ...last, content: `TODAY: ${todayIs()}\n\n${last.content}` }];
   }
   const { parsed, text, truncated, searchCount, cacheInfo, stats } = plan.steps
-    ? await stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, transcript, fixedAngle: pick })
+    ? await stepsDraft({ history, apiKey, plan, onStatus, signal, noSearch, transcript, fixedAngle: pick, fmt })
     : await streamAndParse({
-      system: VO_SYSTEM, messages: history, model: plan.script, apiKey,
+      system: voSystem(fmt), messages: history, model: plan.script, apiKey,
       // research is where the depth comes from: up to ten searches (about a cent each)
       maxTokens: 64000, maxSearches: noSearch ? 0 : fmt === "segment" ? 5 : 10, onStatus, signal, stage: "Script draft",
     });
@@ -2950,24 +2964,28 @@ async function voiceoverRun({ history = [], apiKey, plan, onStatus, signal, noSe
     // where the auto-made transcript misheard a number or name (the sources win), for the editor
     const mh = Array.isArray(parsed.misheard) ? parsed.misheard : Array.isArray(vo.misheard) ? vo.misheard : [];
     vo.misheard = mh.filter((x) => x && x.heard && x.actual && String(x.heard).trim() !== String(x.actual).trim()).slice(0, 12);
+    // an article has no footage to cut from: a clip or a cold open here could never play
+    if (fmt === "article") { vo.blocks = vo.blocks.filter((b) => b && b.type !== "clip"); vo.coldOpen = null; }
     // Stable ids, so audio and script edits saved against a block survive reloads.
-    vo.blocks = vo.blocks.filter((b) => b && (b.type === "vo" ? (b.text || "").trim() : (b.startsWith || b.quote)))
+    vo.blocks = vo.blocks.filter((b) => b && (b.type === "vo" ? (b.text || "").trim() : (b.startsWith || b.quote || (task && task.rawFootage))))
       .map((b, i) => ({ ...b, type: b.type === "clip" ? "clip" : "vo", id: `b${i + 1}` }));
     // a clip starts where a thought starts, with the question it answers
-    vo.blocks = vo.blocks.map((b) => (b.type === "clip" ? snapClip(b, transcript) : b));
+    vo.blocks = vo.blocks.map((b) => (b.type === "clip" && !(task && task.rawFootage) ? snapClip(b, transcript) : b));
     // Hill Desk: [setup] [the whole moment, in full] [analysis]; no cold open, no narration inside the clip
     if (fmt === "clipAnalysis") {
-      const clips = fullMoment(transcript);
+      const rawFor = (task && task.rawFootage) || 0, tc = (t) => [Math.floor(t / 3600), Math.floor((t % 3600) / 60), Math.floor(t % 60)].map((n) => String(n).padStart(2, "0")).join(":");
+      const given = vo.blocks.find((b) => b.type === "clip");
+      const clips = rawFor ? [{ type: "clip", speaker: "", label: (given && given.label) || "The footage", startsWith: "", endsWith: "", timecode: `00:00:00 - ${tc(rawFor)}`, quote: "", why: "the footage, in full", full: true, whole: true }] : fullMoment(transcript);
       if (clips.length) {
         const firstClip = vo.blocks.findIndex((b) => b.type === "clip");
         const vos = vo.blocks.filter((b) => b.type === "vo");
-        const setup = firstClip > 0 ? vo.blocks.slice(0, firstClip).filter((b) => b.type === "vo") : [];
+        const setup = firstClip > 0 ? vo.blocks.slice(0, firstClip).filter((b) => b.type === "vo") : firstClip < 0 && rawFor && vos.length > 1 ? [vos[0]] : [];
         const after = vos.filter((b) => !setup.includes(b));
         const setupBlock = setup.length ? [{ ...setup[0], text: setup.map((b) => b.text).join(" ") }] : [];
         vo.blocks = [...setupBlock, ...clips, ...after].map((b, i) => ({ ...b, id: `b${i + 1}` }));
         vo.coldOpen = null;
       }
-      vo.wordBudget = hillBudget(transcript);
+      vo.wordBudget = hillBudget(transcript, (task && task.rawFootage) || 0);
     }
     const fmtNote = formatNote(fmt) + (vo.wordBudget ? hillBudgetNote(vo.wordBudget) : "");
     onStatus && onStatus({ phase: "shape", key: "script", value: { ...shapeOf(vo), searches: searchCount || 0 } });

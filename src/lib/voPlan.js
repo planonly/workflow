@@ -156,6 +156,8 @@ export function locateClip(transcript, clip) {
   const ai = a ? ix.norm.indexOf(a) : -1;
   const bi = b && ai !== -1 ? ix.norm.indexOf(b, ai) : -1;
   const model = parseRange(clip.timecode);
+  // raw footage plays whole, words or not
+  if (clip.whole && model) return { found: true, seconds: model[1] - model[0], sourceIn: model[0], sourceOut: model[1] };
   if (ai !== -1 && bi !== -1) {
     const spoken = ix.norm.slice(ai, bi + b.length);
     const startAt = ix.pos[ai], endAt = ix.pos[Math.min(bi + b.length - 1, ix.pos.length - 1)];
