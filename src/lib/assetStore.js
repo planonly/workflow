@@ -11,7 +11,37 @@ function db() {
   return dbp;
 }
 const tx = async (mode, fn) => { const d = await db(); return new Promise((res, rej) => { const t = d.transaction(STORE, mode); const out = fn(t.objectStore(STORE)); t.oncomplete = () => res(out && out.result !== undefined ? out.result : out); t.onerror = () => rej(t.error); }); };
-export const putAsset = (pkg, slot, rec) => tx("readwrite", (s) => s.put(rec, `${pkg}:${slot}`));
+// ask the browser to never delete these by itself when the disk fills up (Chrome decides without a prompt)
+export async function keepSafe() {
+  try { if (!navigator.storage || !navigator.storage.persist) return false; return (await navigator.storage.persisted()) || (await navigator.storage.persist()); } catch (e) { return false; }
+}
+let asked = false;
+export const putAsset = (pkg, slot, rec) => { if (!asked) { asked = true; keepSafe(); } return tx("readwrite", (s) => s.put(rec, `${pkg}:${slot}`)); };
+// what a package's files belong to, so the list of kept files can name it later ("about|" never clashes with a package's own keys)
+export const putAbout = (pkg, about) => tx("readwrite", (s) => s.put(about, `about|${pkg}`));
+export async function storageState() {
+  try { const e = await navigator.storage.estimate(); return { usage: e.usage || 0, quota: e.quota || 0, safe: await navigator.storage.persisted() }; } catch (e) { return { usage: 0, quota: 0, safe: false }; }
+}
+// every package with files here: [{ pkg, title, taskId, bytes, n, at, first }]
+export async function filesKept() {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const by = {}, about = {}, t = d.transaction(STORE, "readonly"), r = t.objectStore(STORE).openCursor();
+    r.onsuccess = () => {
+      const c = r.result; if (!c) return;
+      const k = String(c.key), v = c.value || {};
+      if (k.startsWith("about|")) about[k.slice(6)] = v;
+      else {
+        // "sfx:<id>" slots have a colon of their own, and so does a task's shared "hill:<id>"
+        const m = k.match(/^((?:hill:)?[^:]+):(.+)$/); if (m) { const g = by[m[1]] || (by[m[1]] = { pkg: m[1], bytes: 0, n: 0, at: 0, first: "" }); g.bytes += v.size || (v.blob && v.blob.size) || 0; g.n += 1; g.at = Math.max(g.at, v.at || 0); if (!g.first || m[2] === "source") g.first = v.name || g.first; }
+      }
+      c.continue();
+    };
+    t.oncomplete = () => res(Object.values(by).map((g) => ({ ...g, title: (about[g.pkg] || {}).title || "", taskId: (about[g.pkg] || {}).taskId || (g.pkg.startsWith("hill:") ? g.pkg.slice(5) : "") })));
+    t.onerror = () => rej(t.error);
+  });
+}
+export const clearKept = (pkgs) => tx("readwrite", (s) => { pkgs.forEach((p) => { s.delete(IDBKeyRange.bound(`${p}:`, `${p}:\uffff`)); s.delete(`about|${p}`); }); });
 export const dropAsset = (pkg, slot) => tx("readwrite", (s) => s.delete(`${pkg}:${slot}`));
 export async function listAssets(pkg) {
   const d = await db();

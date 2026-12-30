@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
 import { len, searchUrl, WHERE_LABEL, soundSlot } from "../lib/voPlan";
-import { putAsset, dropAsset, listAssets, describeFile } from "../lib/assetStore";
+import { putAsset, putAbout, dropAsset, listAssets, describeFile } from "../lib/assetStore";
+import FilesKept from "./FilesKept";
 import { TW, TH, DESK_NAME, drawThumb, thumbDefaults, LAYOUTS, LAYOUT_NAME, photoSlots } from "../lib/thumbTemplates";
 import { THUMB_STYLES, THUMB_COLORS, styleSlots, wordsOf, drawStyle, faceAt } from "../lib/thumbStyles";
 import { shortFontsReady } from "../lib/shortVideo";
@@ -24,12 +25,12 @@ export function LookNote({ look }) {
 }
 
 // The editor's files for a package (footage, photos, source video, music), kept in this browser.
-export function useAssets(packageId, verticalFor, setVertical, sharedId) {
+export function useAssets(packageId, verticalFor, setVertical, sharedId, title = "") {
   const pkg = packageId || "unsaved";
   // a Hill Desk moment: the source video is the same hearing for every moment, so it's kept once per task
   const home = (slot) => (sharedId && slot === "source" ? sharedId : pkg);
   const [files, setFiles] = useState({});
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(""), [saves, setSaves] = useState(0);
   useEffect(() => {
     let on = true;
     Promise.all([listAssets(pkg), sharedId ? listAssets(sharedId) : Promise.resolve({})]).then(([f, sh]) => {
@@ -41,7 +42,7 @@ export function useAssets(packageId, verticalFor, setVertical, sharedId) {
     }).catch(() => {});
     return () => { on = false; };
   }, [pkg, sharedId]);
-  const save = async (slot, rec) => { setFiles((f) => ({ ...f, [slot]: rec })); try { await putAsset(home(slot), slot, rec); } catch (e) { setErr("This browser couldn't keep the file (storage full?). It works until the page reloads."); } };
+  const save = async (slot, rec) => { setFiles((f) => ({ ...f, [slot]: rec })); try { await putAsset(home(slot), slot, rec); setSaves((n) => n + 1); putAbout(home(slot), { title, taskId: sharedId ? String(sharedId).replace(/^hill:/, "") : "" }).catch(() => {}); } catch (e) { setErr("This browser couldn't keep the file (storage full?). It works until the page reloads."); } };
   const add = async (slot, file, opts = {}) => {
     if (!file) return null;
     setErr("");
@@ -55,13 +56,13 @@ export function useAssets(packageId, verticalFor, setVertical, sharedId) {
   };
   const update = (slot, patch) => { const rec = files[slot]; if (rec) save(slot, { ...rec, ...patch }); };
   const drop = async (slot) => { setFiles((f) => { const { [slot]: _x, ...rest } = f; return rest; }); try { await dropAsset(home(slot), slot); } catch (e) { /* gone */ } };
-  return { pkg, files, add, update, drop, err };
+  return { pkg, homes: [pkg, ...(sharedId ? [sharedId] : [])], saves, files, add, update, drop, err };
 }
 
 // One file slot: the file, its source (printed on screen as the credit), and for shots the vertical choice.
 // A video on V2: which part of it plays. The editor scrubs it and sets an in point (and an out point if they
 // want); the shot uses its length from the in point, and anything past that isn't used. Nothing is cut from the file.
-function Trimmer({ f, need, onSet }) {
+function Trimmer({ f, need, rate = 1, onSet }) {
   const vRef = useRef(null);
   const [url, setUrl] = useState("");
   const [t, setT] = useState(f.inAt || 0);
@@ -86,9 +87,9 @@ function Trimmer({ f, need, onSet }) {
           style={{ width: 320, maxWidth: "100%", aspectRatio: "16 / 9", background: "#000", borderRadius: 8 }} />
         <div className="flex flex-col gap-1.5 min-w-[220px] flex-1 text-xs" style={{ color: COLORS.textMuted }}>
           <span style={{ color: COLORS.textPrimary }} className="text-[13px] font-semibold">Which part of this video plays</span>
-          <span>This shot is <b style={{ color: COLORS.textPrimary }}>{(need || 0).toFixed(1)}s</b> on the timeline. It plays from your in point{outAt != null ? " to your out point" : ""}.</span>
+          <span>This shot is <b style={{ color: COLORS.textPrimary }}>{((need || 0) / rate).toFixed(1)}s</b> on the timeline{rate !== 1 ? `, so at ${rate}× it uses ${(need || 0).toFixed(1)}s of the video` : ""}. It plays from your in point{outAt != null ? " to your out point" : ""}.</span>
           {range > (need || 0) + 0.05 && <span>Your part is {range.toFixed(1)}s, so the last {(range - need).toFixed(1)}s aren't used.</span>}
-          {range + 0.05 < (need || 0) && <span style={{ color: OR }}>Your part is only {range.toFixed(1)}s: the last frame holds for {(need - range).toFixed(1)}s. Set the in point earlier, or the out point later.</span>}
+          {range + 0.05 < (need || 0) && <span style={{ color: OR }}>Your part is only {range.toFixed(1)}s: the last frame holds for {((need - range) / rate).toFixed(1)}s. Set the in point earlier, or the out point later.</span>}
           <span>Keys: <b>I</b> in, <b>O</b> out (click the video first).</span>
         </div>
       </div>
@@ -167,7 +168,7 @@ export function ClipTrimmer({ f, clip, name, onSet, onReset }) {
   );
 }
 
-export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look = null, verticalFor, setVertical, askSource = true, need = null, sharedBy = 0, onRemove = null, onPick = null }) {
+export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look = null, verticalFor, setVertical, askSource = true, need = null, rate = 1, sharedBy = 0, onRemove = null, onPick = null }) {
   const { files, add, update, drop } = assets;
   const f = files[slot];
   const inputRef = useRef(null);
@@ -204,7 +205,7 @@ export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look =
         </label>
       )}
       {f && askSource && !src.trim() && <p style={{ color: OR }} className="text-[11px]">Add where this came from: it prints on screen as the credit.</p>}
-      {f && shot && f.kind === "video" && f.blob && !f.unreadable && <Trimmer f={f} need={need} onSet={(patch) => update(slot, patch)} />}
+      {f && shot && f.kind === "video" && f.blob && !f.unreadable && <Trimmer f={f} need={need} rate={rate} onSet={(patch) => update(slot, patch)} />}
       {!f && <LookNote look={look} />}
       {!f && finds && finds.length > 0 && <div className="flex gap-1.5 flex-wrap">{finds.slice(0, 3).map((x) => <a key={x.q} href={searchUrl(x)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: "rgba(255,255,255,0.06)", color: COLORS.textMuted }} className="rounded-md px-2 py-0.5 text-[11px]"><span className="font-bold">{WHERE_LABEL[x.where] || "Search"}:</span> {x.q}</a>)}</div>}
     </div>
@@ -308,6 +309,7 @@ export function FilesBar({ assets, plan, items, checks = [], onJump = null, fini
           <span style={{ color: COLORS.textMuted, fontVariantNumeric: "tabular-nums" }} className="text-xs w-8">{music.level == null ? 50 : music.level}</span>
         </label>
       )}
+      <FilesKept pkgs={assets.homes} bump={assets.saves} />
       <p style={{ color: COLORS.textMuted }} className="text-xs">Files stay in this browser on this computer; nothing is uploaded. Empty slots show the plate and graphics only.{music ? " Use music the channel is licensed for: a Content ID claim can take the video's revenue." : ""}</p>
       {unreadable > 0 && <p style={{ color: OR }} className="text-xs font-semibold">{unreadable} file{unreadable > 1 ? "s" : ""} can't be read in this browser (often iPhone HEVC or ProRes): convert to MP4 (H.264), or use them in Premiere.</p>}
       {err && <p style={{ color: OR }} className="text-xs font-semibold">{err}</p>}

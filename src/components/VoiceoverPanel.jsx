@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS } from "../lib/core";
-import { buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL, slotOf, SFX_LEN, soundSlot } from "../lib/voPlan";
+import { rateOf, buildPlan, clock, srcClock, len, textHash, words, searchUrl, WHERE_LABEL, slotOf, SFX_LEN, soundSlot } from "../lib/voPlan";
 import { speakTimed, audioSeconds, familyOf, tagsWorkWith } from "../lib/eleven";
 import MotionCard, { GFX, gfxName } from "./MotionCard";
 import ShortStudio from "./ShortStudio";
@@ -68,7 +68,7 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
     if (packageId && onUpdatePackage) onUpdatePackage(packageId, { [`voTone.${id}`]: v });
   };
   const planRef = useRef(null), underRef = useRef(null);
-  const assets = useAssets(packageId, (sid) => verticalFor(sid), (sid, v) => setVertical(sid, v), sharedFilesId);
+  const assets = useAssets(packageId, (sid) => verticalFor(sid), (sid, v) => setVertical(sid, v), sharedFilesId, title || "");
   const verticalFor = (sid) => (localVertical[sid] !== undefined ? localVertical[sid] : (((serverPkg || {}).verticalShots || {})[sid] || ""));
   const setVertical = (sid, v) => {
     setLocalVertical((m) => ({ ...m, [sid]: v }));
@@ -214,10 +214,11 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
     if (local && local.blob) return local.blob;
     try { const r = await fetch(it.audio.url); return r.ok ? await r.blob() : null; } catch (e) { return null; }
   };
-  const makeFinished = async () => {
-    if (finishing) return;
+  const makeFinished = async (opt) => {
+    if (finishing && !(opt && opt.silentOk)) return;
+    const silentOk = !!(opt && opt.silentOk);
     const left = finishChecks.filter((c) => !c.ok);
-    if (left.length && !window.confirm(`Still missing: ${left.map((c) => c.label).join("; ")}.\n\nMake the video anyway? Empty shots show the plate, blocks without audio are silent.`)) return;
+    if (!silentOk && left.length && !window.confirm(`Still missing: ${left.map((c) => c.label).join("; ")}.\n\nMake the video anyway? Empty shots show the plate, blocks without audio are silent.`)) return;
     setFinishNote(""); setFinishing({ stage: "Starting…", progress: 0 });
     const ac = new AbortController(); finishAbort.current = ac;
     try {
@@ -226,7 +227,7 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
       const made = await renderFinished({
         plan, items, files: assets.files, graphics: [...plan.graphics, ...(plan.strips || [])], verticals,
         codeFor: (g) => (g.edited && g.code) || ((designFor(g.id) || {}).code) || g.code || "", dataFor: (g) => mapData(g), voiceBlob, slug: `EXPLAINER DESK${title ? ` · ${String(title).slice(0, 24)}` : ""}`,
-        size: exportAs.size, fps: exportAs.fps,
+        size: exportAs.size, fps: exportAs.fps, silentOk,
         onStage: (st) => setFinishing((f) => ({ ...(f || {}), stage: st })), onProgress: (p) => setFinishing((f) => ({ ...(f || {}), progress: p })), signal: ac.signal,
       });
       if (!made) throw new Error("This browser can't make MP4 files. Use Chrome or Edge on a computer.");
@@ -234,13 +235,16 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
       const a = document.createElement("a"); a.href = url; a.download = `${String(title || "video").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60)}.mp4`;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 8000);
       setFinishNote(made.bad ? `Downloaded. ${made.bad} animation frame${made.bad > 1 ? "s" : ""} failed to draw and were left out; redesign that animation and make it again.` : "Downloaded.");
-    } catch (e) { if (!e.cancelled) setFinishNote((e && e.message) || "Couldn't make the video."); }
+    } catch (e) {
+      if (e && e.missingSound && window.confirm(`These would be silent in the video:\n\n${e.missingSound.map((x) => `• ${x}`).join("\n")}\n\nMake it anyway? Cancel to fix them first (add the file again, or make its audio again).`)) { await makeFinished({ silentOk: true }); return; }
+      if (!e.cancelled) setFinishNote((e && e.message) || "Couldn't make the video.");
+    }
     setFinishing(null);
   };
   // the edits model the timeline drags against: what each block's edges and body can do
   const fr = (v) => Math.round(v * 30) / 30;
   const mixSet = cut.mix ? Object.entries(cut.mix).filter(([k, v]) => (k === "vol" ? Object.keys(v || {}).length : (k === "fadeIn" ? v !== 1 : k === "fadeOut" ? v !== 2 : v !== 0))).length : 0;
-  const cutCount = ["clip", "cut", "gfx", "strip", "drop", "split", "fx", "frame", "stripText", "stripHead", "own", "plate", "addClips", "addShots", "addPlates", "addStrips", "stripDrop", "sting"].reduce((n, k) => n + Object.keys(cut[k] || {}).length, 0) + (cut.sfx || []).length + mixSet + (cut.fxAll !== undefined ? 1 : 0) + (cut.signoff !== undefined ? 1 : 0) + (cut.order ? 1 : 0);
+  const cutCount = ["clip", "cut", "gfx", "strip", "drop", "split", "fx", "frame", "stripText", "stripHead", "own", "plate", "addClips", "addShots", "addPlates", "addStrips", "stripDrop", "sting", "speed"].reduce((n, k) => n + Object.keys(cut[k] || {}).length, 0) + (cut.sfx || []).length + mixSet + (cut.fxAll !== undefined ? 1 : 0) + (cut.signoff !== undefined ? 1 : 0) + (cut.order ? 1 : 0);
   const uid = () => Math.random().toString(36).slice(2, 9);
   // ONE CLIP SWAPPED for the editor's own file (kept in its own slot, so the source video and every other clip stay)
   const setOwnPart = (c, it, patch) => { const o = (c.own || {})[it.own.key]; return !o ? c : { ...c, own: { ...c.own, [it.own.key]: { ...o, parts: (o.parts || []).map((p) => ((p.k || "") === it.own.k ? { ...p, ...patch } : p)) } } }; };
@@ -290,6 +294,11 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
     const slot = `own-${uid()}`, d = await assets.add(slot, file, { accept: ["video"] });
     if (d) addClip({ speaker: "", quote: "", label: "Your clip" }, { slot, in: 0, out: fr(Math.max(0.5, Math.min(d.duration || 10, 20))) }); else setPicker(null);
   };
+  const fxPartIn = (c, id, patch) => { const now = (c.fx || {})[id] || (plan.fx && plan.fx.all), o = now && typeof now === "object" ? now : { k: now }; const { on: _on, ...rest } = o; return { ...c, fx: { ...(c.fx || {}), [id]: { ...rest, ...patch } } }; };
+  const stingIn = (c, id, patch) => {
+    const g = (plan.stings || []).find((x) => x.id === `sting:${id}`), now = g ? { k: g.kind, ...(g.words ? { w: g.words } : {}), ...(g.sound ? {} : { q: true }) } : {}, o = patch ? { ...now, ...patch } : false;
+    return id === "end" ? { ...c, signoff: o } : { ...c, sting: { ...(c.sting || {}), [id]: o } };
+  };
   const editsApi = {
     // a block earlier or later in the running order (the cold open stays first)
     move: (id, by) => { const o = runOrder(), i = o.indexOf(id); if (i >= 0) moveBlock(id, i + by); },
@@ -313,16 +322,36 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
     undo: () => { if (!cutPast.current.length) return; cutFuture.current.push(cut); saveCut(cutPast.current.pop()); },
     redo: () => { if (!cutFuture.current.length) return; cutPast.current.push(cut); saveCut(cutFuture.current.pop()); },
     reset: () => { if (window.confirm("Put every trim, cut, level, framing, strip edit, transition and sound effect back to how Clip Studio made it?")) applyCut(() => ({})); },
-    // take a block out (a sound effect is removed from the list)
-    drop: (id) => {
-      const st = (plan.strips || []).find((x) => x.id === id);
-      if (st) { applyCut((c) => ({ ...rekey(c), stripDrop: { ...(c.stripDrop || {}), [st.key]: true } })); return; }
-      if (String(id).startsWith("fx:sting:")) { editsApi.setSting(id.slice(9), { q: true }); return; }
-      if (String(id).startsWith("sting:")) { editsApi.setSting(id.slice(6), null); return; }
-      if (String(id).startsWith("fx:")) { editsApi.setFxPart(id.slice(3), { q: true }); return; }
-      if ((cut.sfx || []).some((x) => x.id === id)) { applyCut((c) => ({ ...c, sfx: (c.sfx || []).filter((x) => x.id !== id) })); assets.drop(`sfx:${id}`); return; }
-      applyCut((c) => ({ ...c, drop: { ...(c.drop || {}), [id]: true } }));
+    // take blocks out (a sound effect is removed from the list), one or several, as one step to undo
+    drop: (id) => editsApi.dropMany([id]),
+    dropMany: (ids) => {
+      ids.forEach((id) => { if ((cut.sfx || []).some((x) => x.id === id)) assets.drop(`sfx:${id}`); });
+      applyCut((c0) => ids.reduce((c, id) => {
+        const st = (plan.strips || []).find((x) => x.id === id);
+        if (st) return { ...c, stripDrop: { ...(c.stripDrop || {}), [st.key]: true } };
+        if (String(id).startsWith("fx:sting:")) return stingIn(c, id.slice(9), { q: true });
+        if (String(id).startsWith("sting:")) return stingIn(c, id.slice(6), null);
+        if (String(id).startsWith("fx:")) return fxPartIn(c, id.slice(3), { q: true });
+        if ((c.sfx || []).some((x) => x.id === id)) return { ...c, sfx: c.sfx.filter((x) => x.id !== id) };
+        return { ...c, drop: { ...(c.drop || {}), [id]: true } };
+      }, ids.some((id) => (plan.strips || []).some((x) => x.id === id)) ? rekey(c0) : c0));
     },
+    // SEVERAL BLOCKS AT ONCE: the same value for all of them, or one block's own look given to the others
+    setMany: (ids, what, v) => applyCut((c) => {
+      const put = (key, val) => { const m = { ...(c[key] || {}) }; ids.forEach((id) => { if (val == null) delete m[id]; else m[id] = val; }); return { ...c, [key]: m }; };
+      if (what === "vol") return { ...c, mix: { ...(c.mix || {}), vol: { ...((c.mix || {}).vol || {}), ...Object.fromEntries(ids.map((id) => [id, v])) } } };
+      if (what === "speed") return put("speed", v);
+      if (what === "frame") return put("frame", v);
+      return put("fx", v);
+    }),
+    // a run of blocks earlier or later in the running order, keeping their own order
+    moveMany: (ids, by) => {
+      const o = runOrder(), mine = o.filter((x) => ids.includes(x)), rest = o.filter((x) => !ids.includes(x)); if (!mine.length) return;
+      const first = o.indexOf(mine[0]), at = Math.max(0, Math.min(rest.length, o.slice(0, first).filter((x) => !ids.includes(x)).length + by));
+      rest.splice(at, 0, ...mine); if (rest.join() !== o.join()) applyCut((c) => ({ ...rekey(c), order: rest }));
+    },
+    // how fast a V2 clip plays
+    setSpeed: (id, v) => applyCut((c) => { const m = { ...(c.speed || {}) }, sh = plan.shots.find((x) => x.id === id); if (v === 1 && !(sh && sh.fileOf)) delete m[id]; else m[id] = v; return { ...c, speed: m }; }),
     // the razor: a shot's cut is kept from its block's start, a clip's in seconds of the source
     split: (o, T) => {
       if (o.own && o.own.mode === "full") {
@@ -358,14 +387,11 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
     setVol: (id, db) => applyCut((c) => ({ ...c, mix: { ...(c.mix || {}), vol: { ...((c.mix || {}).vol || {}), [id]: db } } })),
     setFx: (id, v) => applyCut((c) => ({ ...c, fx: { ...(c.fx || {}), [id]: v } })),
     // one part of a block's transition (its length, its sound), on top of what it has now
-    setFxPart: (id, patch) => applyCut((c) => { const now = (c.fx || {})[id] || (plan.fx && plan.fx.all), o = now && typeof now === "object" ? now : { k: now }; const { on: _on, ...rest } = o; return { ...c, fx: { ...(c.fx || {}), [id]: { ...rest, ...patch } } }; }),
+    setFxPart: (id, patch) => applyCut((c) => fxPartIn(c, id, patch)),
     // one transition for every cut, or for every source clip (in and out); null: cuts everywhere, and no block keeps its own
     setFxAll: (v) => applyCut((c) => { const { fx: _f, ...rest } = c; return { ...rest, fxAll: v || null }; }),
     // a logo before a block ("end": the sign-off), or a part of it changed (its words, its sound); null takes it out
-    setSting: (id, patch) => applyCut((c) => {
-      const g = (plan.stings || []).find((s) => s.id === `sting:${id}`), now = g ? { k: g.kind, ...(g.words ? { w: g.words } : {}), ...(g.sound ? {} : { q: true }) } : {}, o = patch ? { ...now, ...patch } : false;
-      return id === "end" ? { ...c, signoff: o } : { ...c, sting: { ...(c.sting || {}), [id]: o } };
-    }),
+    setSting: (id, patch) => applyCut((c) => stingIn(c, id, patch)),
     // Press into and out of every source clip, the opener after the cold open, the sign-off at the end
     houseSet: () => applyCut((c) => { const { fx: _f, ...rest } = c; return { ...rest, fxAll: { k: "press", on: "clips" }, signoff: { k: "close" }, ...(items[0] && items[0].type === "open" && items[1] ? { sting: { ...(c.sting || {}), [items[1].id]: { k: "opener" } } } : {}) }; }),
     // a sound effect at a time, or a whoosh as every animation comes in
@@ -866,7 +892,7 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
             <Chip kind="vis">Footage & photos</Chip>
             <span style={{ color: COLORS.textMuted }} className="text-[13px]">Over {nameOf(sel)} · {clock(selShot.at)} to {clock(selShot.at + selShot.seconds)}</span>
           </div>
-          <FileSlot assets={assets} slot={selShot.id} need={selShot.seconds} shot label={assets.files[selShot.id] ? "This shot's file" : "Add this shot's photo or clip"} sub={`${clock(selShot.at)}–${clock(selShot.at + selShot.seconds)}`} accept={["photo", "video"]} finds={selShot.searches} verticalFor={verticalFor} setVertical={setVertical} />
+          <FileSlot assets={assets} slot={selShot.id} need={selShot.seconds * rateOf(plan, selShot.id)} rate={rateOf(plan, selShot.id)} shot label={assets.files[selShot.id] ? "This shot's file" : "Add this shot's photo or clip"} sub={`${clock(selShot.at)}–${clock(selShot.at + selShot.seconds)}`} accept={["photo", "video"]} finds={selShot.searches} verticalFor={verticalFor} setVertical={setVertical} />
           {shotCard(selShot)}
         </div>
       )}

@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
+import { FilesAbout } from "../lib/filesAbout";
 import { createPortal } from "react-dom";
 import { COLORS, displayNameFor, formatDuration } from "../lib/core";
 import { HomeIcon } from "./Icon";
@@ -1150,6 +1151,12 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
   // and thumbnail are made on the timeline. Only the older clip packages, cut in Premiere, still list those as text.
   const oneSet = !!(innerPkg || (result && result.kind === "voiceover"));
   const thumbWordsNow = () => { const id = innerRun ? innerRun.aId : viewedPkg ? viewedPkg.id : savedPkgId, p = (clipPackages || []).find((x) => x.id === id); return (p && p.thumbEdit && p.thumbEdit.text) || ""; };
+  // which video the files kept in this browser belong to, and whether its task is done (for clearing them)
+  const aboutFiles = (k) => {
+    const p = String(k).startsWith("hill:") ? null : [...(clipPackages || []), ...Object.values(olderPackages).flat()].find((x) => x && x.id === k), tid = p ? p.taskId : String(k).startsWith("hill:") ? String(k).slice(5) : "";
+    const t = tid ? (tasks || []).find((x) => x.id === tid) : null;
+    return t ? { key: t.id, title: t.title || "", done: t.status === "done", known: true } : p ? { key: tid || p.id, title: "", done: false } : null;
+  };
   const hillAbortRef = useRef(null);
   const makeAnalysis = async (video, parentId, forResult, signal, i, n, forced) => {
     const key = momentKeyOf(video);
@@ -1782,11 +1789,11 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
               )}
 
               {result.kind === "voiceover" && result.voiceover && (
-                <VoiceoverPanel ideas={{ more: () => handleRegenerate("thumbnail"), busy: regeneratingSection === "thumbnail", error: regenerateErrors.thumbnail || "" }} onUsePackage={isVoTask ? usePackage : null} sharedFilesId={taskId ? `hill:${taskId}` : null} sourceName={sourceOutlet} result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""} clipAnalysis={!!(taskContext && taskContext.voFormat === "clipAnalysis")} format={taskContext && taskContext.outputType === "segment" ? "segment" : taskContext && taskContext.sourceKind === "article" ? "article" : ""}
+                <FilesAbout.Provider value={aboutFiles}><VoiceoverPanel ideas={{ more: () => handleRegenerate("thumbnail"), busy: regeneratingSection === "thumbnail", error: regenerateErrors.thumbnail || "" }} onUsePackage={isVoTask ? usePackage : null} sharedFilesId={taskId ? `hill:${taskId}` : null} sourceName={sourceOutlet} result={result} transcript={transcript} title={(taskContext && taskContext.title) || ""} clipAnalysis={!!(taskContext && taskContext.voFormat === "clipAnalysis")} format={taskContext && taskContext.outputType === "segment" ? "segment" : taskContext && taskContext.sourceKind === "article" ? "article" : ""}
                   packageId={viewedPkg ? viewedPkg.id : savedPkgId}
                   serverPkg={(clipPackages || []).find((p) => p.id === (viewedPkg ? viewedPkg.id : savedPkgId)) || viewedPkg || null}
                   aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
-                  onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript, outlet: (selectedTask && selectedTask.event && selectedTask.event.organization) || "", apiKey: keys.anthropic, ...(() => { const p = voPlanFor(keys.voMode); return { model: p.design, lean: p.lean, free: keys.designFree }; })() })) : null} />
+                  onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript, outlet: (selectedTask && selectedTask.event && selectedTask.event.organization) || "", apiKey: keys.anthropic, ...(() => { const p = voPlanFor(keys.voMode); return { model: p.design, lean: p.lean, free: keys.designFree }; })() })) : null} /></FilesAbout.Provider>
               )}
               {!ws && (
                 <div className="cs-glass rounded-lg px-3 py-2 cs-rise" style={{ borderColor: "rgba(242,120,75,0.4)" }}>
@@ -1912,10 +1919,10 @@ export default function StudioScreen({ loading = false, packagesLoading = false,
                       <p style={{ color: "rgba(255,255,255,0.55)" }} className="text-xs">{newsRes ? "Waiting: the videos are made one story at a time." : "Waiting: the videos are made one moment at a time."}</p>
                     ) : null}
                     {aPkg && aPkg.voiceover && !prog && (
-                      <VoiceoverPanel ideas={{ more: () => handleRegenerate("thumbnail"), busy: regeneratingSection === "thumbnail", error: regenerateErrors.thumbnail || "" }} result={aPkg} sourceName={sourceOutlet} onUsePackage={hillProg ? null : (pkgPick, all) => makeAllAnalyses(result, pkgId, key, { forcedPackage: pkgPick, packageCandidates: all })} sharedFilesId={taskId ? `hill:${taskId}` : null} transcript={aPkg.momentExcerpt || transcript} title={activeVideo.titleDescriptive || (taskContext && taskContext.title) || ""} clipAnalysis={!newsRes} format={newsRes ? "segment" : ""}
+                      <FilesAbout.Provider value={aboutFiles}><VoiceoverPanel ideas={{ more: () => handleRegenerate("thumbnail"), busy: regeneratingSection === "thumbnail", error: regenerateErrors.thumbnail || "" }} result={aPkg} sourceName={sourceOutlet} onUsePackage={hillProg ? null : (pkgPick, all) => makeAllAnalyses(result, pkgId, key, { forcedPackage: pkgPick, packageCandidates: all })} sharedFilesId={taskId ? `hill:${taskId}` : null} transcript={aPkg.momentExcerpt || transcript} title={activeVideo.titleDescriptive || (taskContext && taskContext.title) || ""} clipAnalysis={!newsRes} format={newsRes ? "segment" : ""}
                         packageId={aId} serverPkg={(aId && (clipPackages || []).find((p) => p.id === aId)) || null}
                         aiConfig={aiConfig} aiConfigReady={aiConfigReady} isSupervisor={isSupervisor} onUpdatePackage={onUpdatePackage} onUploadAudio={onUploadVoAudio} onUploadAsset={onUploadAsset}
-                        onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript: aPkg.momentExcerpt || transcript, outlet: (selectedTask && selectedTask.event && selectedTask.event.organization) || "", apiKey: keys.anthropic, ...(() => { const p = voPlanFor(keys.voMode); return { model: p.design, lean: p.lean, free: keys.designFree }; })() })) : null} />
+                        onDesign={keys.anthropic ? (g, opts) => import("../lib/bespoke/designer").then(({ designCustom }) => designCustom(g, { ...opts, transcript: aPkg.momentExcerpt || transcript, outlet: (selectedTask && selectedTask.event && selectedTask.event.organization) || "", apiKey: keys.anthropic, ...(() => { const p = voPlanFor(keys.voMode); return { model: p.design, lean: p.lean, free: keys.designFree }; })() })) : null} /></FilesAbout.Provider>
                     )}
                     {!aPkg && !prog && !busy && (
                       <div className="cs-glass rounded-xl p-3 flex flex-wrap items-center gap-3" style={{ borderColor: "rgba(255,90,38,0.45)" }}>

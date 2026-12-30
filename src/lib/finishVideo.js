@@ -7,6 +7,7 @@ import { makeUnder, keyGreen } from "./footage";
 import { drawMorph } from "./morphTemplate";
 import { gainOf, dbGain, slotOf, pictureSlot, soundSlot } from "./voPlan";
 import { sfxBuffer } from "./sfx";
+import { readSound } from "./audioParts";
 import { drawTransition } from "./transitions";
 import { shortFontsReady } from "./shortVideo";
 
@@ -43,8 +44,10 @@ function stripCredit(ctx, text, k) {
   ctx.restore();
 }
 
-// The sound: 48 kHz stereo, the length of the video.
-async function mixSound({ plan, items, files, voiceBlob, seconds, signal }) {
+const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+// The sound: 48 kHz stereo, the length of the video. Any sound that should be there and couldn't be read goes in
+// `missing` (it used to come out silent without a word).
+async function mixSound({ plan, items, files, voiceBlob, seconds, signal, missing }) {
   const len = Math.ceil((seconds + 0.2) * 48000);
   const ctx = new OfflineAudioContext(2, len, 48000);
   const dec = async (blob) => { if (!blob) return null; try { return await ctx.decodeAudioData(await blob.arrayBuffer()); } catch (e) { return null; } };
@@ -53,26 +56,28 @@ async function mixSound({ plan, items, files, voiceBlob, seconds, signal }) {
     if (signal && signal.aborted) throw Object.assign(new Error("Stopped"), { cancelled: true });
     if (it.type !== "vo") continue;
     const buf = await dec(await voiceBlob(it));
-    if (!buf) continue;
+    if (!buf) { if (it.audio && !it.stale) missing.push(`voice-over ${it.number || ""} at ${mmss(it.at)} (couldn't be loaded: check the connection)`); continue; }
     const s = ctx.createBufferSource(); s.buffer = buf;
     const g = ctx.createGain(); g.gain.value = gainOf(plan, it); s.connect(g); g.connect(ctx.destination); s.start(it.at);
     speech.push([it.at, it.at + Math.min(buf.duration, it.seconds)]);
   }
   const clips = items.filter((it) => (it.type === "clip" || it.type === "open") && it.sourceIn != null);
-  // each clip's sound from the file its words come from (the source video, or the editor's own), read once per file
-  for (const slot of [...new Set(clips.map(soundSlot))]) {
-    const src = files[slot] && files[slot].blob ? await dec(files[slot].blob) : null;
-    if (src) clips.filter((it) => soundSlot(it) === slot).forEach((it) => {
-      const s = ctx.createBufferSource(); s.buffer = src;
-      const g = ctx.createGain(); g.gain.value = gainOf(plan, it); s.connect(g); g.connect(ctx.destination);
-      s.start(it.at, Math.max(0, it.sourceIn), Math.max(0.1, it.seconds));
-      speech.push([it.at, it.at + it.seconds]);
-    });
+  // each clip's sound from the file its words come from (the source video, or the editor's own): only that clip's stretch is read
+  for (const it of clips) {
+    if (signal && signal.aborted) throw Object.assign(new Error("Stopped"), { cancelled: true });
+    const f = files[soundSlot(it)]; if (!f || !f.blob) continue;
+    const from = Math.max(0, it.sourceIn), long = Math.max(0.1, it.seconds), r = await readSound(f.blob, from, from + long);
+    if (!r.buffer) { missing.push(`${it.type === "open" ? "cold open" : `source clip ${it.number || ""}`} at ${mmss(it.at)} (${f.name || "its file"} ${r.missing === "none" ? "has no sound" : "couldn't be read"})`); continue; }
+    const s = ctx.createBufferSource(); s.buffer = r.buffer;
+    const g = ctx.createGain(); g.gain.value = gainOf(plan, it); s.connect(g); g.connect(ctx.destination);
+    s.start(it.at, r.offset, long);
+    speech.push([it.at, it.at + it.seconds]);
   }
   // the music stays down under a logo: it has its own
   (plan.stings || []).forEach((s) => speech.push([Math.max(0, s.at), s.at + s.seconds]));
   if (files.music && files.music.blob) {
     const mus = await dec(files.music.blob);
+    if (!mus) missing.push(`the music (${files.music.name || "file"} couldn't be read)`);
     if (mus) {
       // level 50: the bed sits about 9 dB down in the gaps and about 18 dB down under speech
       const mix = plan.mix || {};
@@ -98,7 +103,7 @@ async function mixSound({ plan, items, files, voiceBlob, seconds, signal }) {
   for (const x of plan.sfx || []) {
     let buf = null;
     if (x.kind === "file") { const f = files[`sfx:${x.id}`]; buf = f && f.blob ? await dec(f.blob) : null; } else buf = await sfxBuffer(ctx, x.kind);
-    if (!buf) continue;
+    if (!buf) { missing.push(`the sound effect at ${mmss(x.at)}`); continue; }
     const s = ctx.createBufferSource(); s.buffer = buf;
     const g = ctx.createGain(); g.gain.value = gainOf(plan, x); s.connect(g); g.connect(ctx.destination); s.start(x.at, x.skip || 0);
   }
@@ -199,13 +204,16 @@ export async function makeCompositor({ plan, items, files, graphics, verticals =
   return comp;
 }
 
-export async function renderFinished({ plan, items, files, graphics, codeFor, dataFor, voiceBlob, verticals = [], onProgress, onStage, signal, slug = "", size = 1080, fps = 30 }) {
+export async function renderFinished({ plan, items, files, graphics, codeFor, dataFor, voiceBlob, verticals = [], onProgress, onStage, signal, slug = "", size = 1080, fps = 30, silentOk = false }) {
   const OW = size >= 2160 ? 3840 : size <= 720 ? 1280 : W, OH = Math.round((OW * 9) / 16);
   const { encodeVideo } = await import("./motion");
   if (document.fonts && document.fonts.ready) await document.fonts.ready;
   const seconds = Math.max(1, plan.total);
   onStage && onStage("Mixing the sound…");
-  const sound = await mixSound({ plan, items, files, voiceBlob, seconds, signal });
+  const missing = [];
+  const sound = await mixSound({ plan, items, files, voiceBlob, seconds, signal, missing });
+  // never a finished video with a hole in its sound unless the editor said so
+  if (missing.length && !silentOk) throw Object.assign(new Error(`Some of the sound couldn't be added: ${missing.join("; ")}.`), { missingSound: missing });
   const comp = await makeCompositor({ plan, items, files, graphics, verticals, codeFor, dataFor, slug, w: OW, h: OH });
   onStage && onStage("Making the video…");
   try {

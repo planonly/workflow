@@ -2,7 +2,7 @@
 // A V2 shot's photo (with a slow push-in) or clip, or the source video where a source clip or cold open
 // plays. Used to put real footage in the green of a graphic, in its preview and its download.
 
-import { slotOf, fxInto, pictureSlot, soundSlot } from "./voPlan";
+import { slotOf, fxInto, rateOf, pictureSlot, soundSlot } from "./voPlan";
 import { drawTransition } from "./transitions";
 
 // Pixels close to the house chroma green (#00B140) become see-through, with a soft edge.
@@ -68,7 +68,11 @@ export function makeUnder({ plan, items, files }) {
     }
     if (skip.shots) return null;
     let s = null; for (const x of shots) if (T >= x.at && T < x.at + x.seconds) s = x;
-    if (s) { const f = slotOf(s, files); return { slot: f.slot, offset: T - s.at + f.offset, span: s.seconds + f.offset, id: s.id, start: s.at }; }
+    if (s) {
+      // a clip plays at its own speed; a photo's slow push-in keeps the shot's time
+      const f = slotOf(s, files), video = files[f.slot] && files[f.slot].kind === "video", rate = video ? rateOf(plan, s.id, s.fileOf) : 1, base = video && s.fileOf ? rateOf(plan, s.fileOf) : 1;
+      return { slot: f.slot, offset: (T - s.at) * rate + f.offset * base, span: s.seconds + f.offset, id: s.id, start: s.at, rate };
+    }
     return null;
   };
   // a transition runs across its cut: half over the end of the picture before, half over the start of this one
@@ -82,7 +86,7 @@ export function makeUnder({ plan, items, files }) {
     // the two halves of one razored shot: nothing to see
     if (p && fx.kind === "dissolve" && p.slot === n.slot && Math.abs(p.offset - n.offset) < 0.1) return null;
     if ((!p || !files[p.slot]) && fx.kind === "dissolve") return null;
-    return { prev: p && files[p.slot] ? { ...p, offset: p.offset + d } : null, next: { ...n, offset: Math.max(0, n.offset + d) }, first: n, before: d < 0, cutAt, k: (d + fx.pre) / fx.seconds, kind: fx.kind, seconds: fx.seconds };
+    return { prev: p && files[p.slot] ? { ...p, offset: p.offset + d * (p.rate || 1) } : null, next: { ...n, offset: Math.max(0, n.offset + d * (n.rate || 1)) }, first: n, before: d < 0, cutAt, k: (d + fx.pre) / fx.seconds, kind: fx.kind, seconds: fx.seconds };
   };
   // the two pictures of a transition, each drawn on its own canvas (they may come from the same video)
   const sheets = {};
@@ -125,7 +129,7 @@ export function makeUnder({ plan, items, files }) {
             const m2 = await media(mix.first.slot, true); if (m2) await api.drawOne(bc, m2, mix.first, pw, ph, { ...opt, live: false });
           } else {
             if (last && mix.prev && last.id === mix.prev.id && Math.abs(last.T - mix.cutAt) < 0.6) ac.drawImage(sheets.last, 0, 0, pw, ph);
-            else { const m2 = mix.prev && (await media(mix.prev.slot, true)); if (m2) await api.drawOne(ac, m2, { ...mix.prev, offset: mix.prev.offset - (T - mix.cutAt) }, pw, ph, { ...opt, live: false }); }
+            else { const m2 = mix.prev && (await media(mix.prev.slot, true)); if (m2) await api.drawOne(ac, m2, { ...mix.prev, offset: mix.prev.offset - (T - mix.cutAt) * (mix.prev.rate || 1) }, pw, ph, { ...opt, live: false }); }
             if (on) await api.drawOne(bc, on, a, pw, ph, opt);
           }
         } else {
@@ -156,7 +160,8 @@ export function makeUnder({ plan, items, files }) {
         const loud = !!a.exact && !!a.clip && a.slot === soundSlot(a.clip) && !!opt.sound;
         const vol = opt.volumeOf && a.clip ? opt.volumeOf(a.clip) : opt.volume;
         m.el.muted = !loud; if (loud) m.el.volume = Math.max(0, Math.min(1, vol == null ? 1 : vol));
-        if (m.el.paused || Math.abs(m.el.currentTime - t) > 0.35) { m.el.currentTime = t; }
+        const rate = a.rate || 1; if (m.el.playbackRate !== rate) m.el.playbackRate = rate;
+        if (m.el.paused || Math.abs(m.el.currentTime - t) > 0.35 * Math.max(1, rate)) { m.el.currentTime = t; }
         if (m.el.paused) m.el.play().catch(() => {});
       } else {
         if (!m.el.paused) m.el.pause();
