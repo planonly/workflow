@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { COLORS } from "../lib/core";
 import { searchUrl, WHERE_LABEL } from "../lib/voPlan";
+import PhotoFinder from "./PhotoFinder";
 import { speakTimed, audioSeconds } from "../lib/eleven";
 import { LookNote } from "./AssemblePanel";
 import { SW, SH, drawShort, lineTimes, shortFontsReady, decodeVoice, loadImage } from "../lib/shortVideo";
@@ -130,6 +131,7 @@ export default function ShortStudio({ short, longTitle, voice, ready }) {
                   {photos[i] ? "Photo added · change" : "Add photo (optional)"}
                   <input type="file" accept="image/*" className="hidden" onChange={(e) => { addPhoto(i, e.target.files && e.target.files[0]); e.target.value = ""; }} />
                 </label>
+                <PhotoFinder finds={l.find} look={l.look} label={l.show} again={!!photos[i]} onPick={(file) => addPhoto(i, file)} />
                 {photos[i] && <button type="button" onClick={() => dropPhoto(i)} className="text-xs underline" style={{ color: COLORS.textMuted }}>remove</button>}
               </div>
             </div>

@@ -1,4 +1,5 @@
 // The page the automatic check opens (scripts/check/run.mjs). Never part of the app.
+import firebase from "../../src/lib/firebase";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import "../../src/index.css";
@@ -67,4 +68,4 @@ async function shortExport({ broken = false } = {}) {
     return { planned: plan.total, seconds: v.duration, bad: made.bad, open: await loud(at("open") + 0.3), clip: await loud(at("b2") + 0.5), colours: await spread(at("open") + 0.7), stings: plan.stings.map((s) => s.kind) };
   } catch (e) { return { error: e.message, missing: e.missingSound || null }; }
 }
-window.check = { write, shortExport };
+window.check = { signIn: () => Object.defineProperty(firebase.auth(), "currentUser", { configurable: true, value: { uid: "check", getIdToken: async () => "check" } }), write, shortExport };

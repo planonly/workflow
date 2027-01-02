@@ -28,7 +28,8 @@ try {
     if (desk === "raw" && !r.error) ok("raw: the whole footage plays", r.clips.length === 1 && r.clips[0][0] === 0 && r.clips[0][1] === 90, r.clips);
   }
 
-  for (const c of await page.$$eval('[data-testid="playground"] button[aria-pressed]', (e) => e.map((x) => x.textContent))) {
+  const desks = await page.$$eval('[data-testid="playground"] button[aria-pressed]', (e) => e.map((x) => x.textContent));
+  for (const c of desks) {
     const before = errors.length, name = c.slice(0, 24);
     await page.click(`[data-testid="playground"] button[aria-pressed]:has-text(${JSON.stringify(c.slice(0, 30))})`);
     for (const v of ["package", "timeline"]) { const b = await page.$(`[data-testid="vo-view-${v}"]`); if (b) await b.click(); await page.waitForTimeout(700); }
@@ -39,6 +40,43 @@ try {
       await first.click(); await page.keyboard.press("Delete"); await page.waitForTimeout(300); const m = await count();
       await page.keyboard.press("Control+z"); await page.waitForTimeout(300);
       ok(`${name}: take out and undo`, m === n - 1 && (await count()) === n && errors.length === before, { n, m, now: await count(), errors: errors.slice(before) });
+    }
+  }
+
+  // Find photos: search, a site that refuses, then one that comes in with its credit (our own function is played by the check)
+  {
+    const before = errors.length, asked = [];
+    await page.evaluate(() => window.check.signIn());
+    const shot = (await page.screenshot({ type: "jpeg", clip: { x: 0, y: 0, width: 1200, height: 800 } })).toString("base64");
+    await page.route("https://us-central1-tracktheedit.cloudfunctions.net/photos", async (rt) => {
+      const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+      if (rt.request().method() === "OPTIONS") return rt.fulfill({ status: 204, headers });
+      const d = rt.request().postDataJSON().data; asked.push(d);
+      if (d.op === "search") return rt.fulfill({ headers, json: { result: { results: ["no", "yes", "c", "d", "e"].map((n, i) => ({ title: `Photo ${n}: Rubio at the ceasefire talks in Paris`, image: `https://pics.test/${n}.jpg`, w: i === 2 ? 640 : 2000, h: i === 2 ? 420 : 1300, thumb: `data:image/jpeg;base64,${shot}`, page: "https://news.test/story", site: "news.test", name: "News" })) } } });
+      if (/no\.jpg/.test(d.image)) return rt.fulfill({ status: 400, headers, json: { error: { status: "FAILED_PRECONDITION", message: "That site doesn't let its photos be downloaded. Open its page, or pick another." } } });
+      return rt.fulfill({ headers, json: { result: { type: "image/jpeg", data: shot, credit: "AP Photo/Jane Doe" } } });
+    });
+    for (const c of desks) {
+      await page.click(`[data-testid="playground"] button[aria-pressed]:has-text(${JSON.stringify(c.slice(0, 30))})`);
+      const t = await page.$('[data-testid="vo-view-timeline"]'); if (t) await t.click(); await page.waitForTimeout(500);
+for (let k = 0; k < 6; k += 1) { const s = await page.$('[data-testid="tl-next-empty"]'); if (!s) break; await s.click(); await page.waitForTimeout(300); if (await page.$('[data-testid="tl-selected-shot"] [data-testid="find-photos"]')) break; }
+      if (await page.$('[data-testid="tl-selected-shot"] [data-testid="find-photos"]')) break;
+    }
+    const btn = await page.$('[data-testid="tl-selected-shot"] [data-testid="find-photos"]');
+    ok("find photos: on a shot's slot", !!btn);
+    if (btn) {
+      await btn.click(); await page.waitForSelector('[data-testid="photo-result"]', { timeout: 8000 }).catch(() => {});
+      const cards = await page.$$('[data-testid="photo-result"]');
+      ok("find photos: searches the shot's own words", cards.length === 5 && asked[0] && asked[0].q.length > 3, { cards: cards.length, asked });
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/finder.png` });
+      if (cards.length === 5) {
+        await (await cards[0].$("button")).click(); await page.waitForTimeout(500);
+        ok("find photos: a site that refuses says so", /doesn't let/.test(await cards[0].textContent()));
+        await (await cards[1].$("button")).click(); await page.waitForTimeout(1500);
+        const src = await page.$eval('[data-testid="tl-selected-shot"] input[placeholder^="Who it"]', (e) => e.value).catch(() => "");
+        ok("find photos: the photo lands in the slot with its credit", src === "AP Photo/Jane Doe" && !(await page.$('[data-testid="photo-finder"]')) && errors.length === before, { src, errors: errors.slice(before) });
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/after.png` });
+      }
     }
   }
 

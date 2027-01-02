@@ -3,6 +3,7 @@ import { COLORS } from "../lib/core";
 import { len, searchUrl, WHERE_LABEL, soundSlot } from "../lib/voPlan";
 import { putAsset, putAbout, dropAsset, listAssets, describeFile } from "../lib/assetStore";
 import FilesKept from "./FilesKept";
+import PhotoFinder from "./PhotoFinder";
 import { TW, TH, DESK_NAME, drawThumb, thumbDefaults, LAYOUTS, LAYOUT_NAME, photoSlots } from "../lib/thumbTemplates";
 import { THUMB_STYLES, THUMB_COLORS, styleSlots, wordsOf, drawStyle, faceAt } from "../lib/thumbStyles";
 import { shortFontsReady } from "../lib/shortVideo";
@@ -49,7 +50,7 @@ export function useAssets(packageId, verticalFor, setVertical, sharedId, title =
     const d = await describeFile(file);
     if (opts.accept && !opts.accept.includes(d.kind)) { setErr(`${file.name} isn't ${opts.accept.join(" or ")}.`); return null; }
     const prev = files[slot] || {};
-    await save(slot, { ...d, name: file.name, type: file.type, size: file.size, blob: file, at: Date.now(), source: prev.source || "" });
+    await save(slot, { ...d, name: file.name, type: file.type, size: file.size, blob: file, at: Date.now(), source: opts.source != null ? opts.source : prev.source || "" });
     // a vertical photo or clip goes in a Pillar unless the editor already chose
     if (opts.shot && d.w && d.h && d.h > d.w && verticalFor && !verticalFor(slot)) setVertical(slot, "pillar");
     return d;
@@ -168,7 +169,7 @@ export function ClipTrimmer({ f, clip, name, onSet, onReset }) {
   );
 }
 
-export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look = null, verticalFor, setVertical, askSource = true, need = null, rate = 1, sharedBy = 0, onRemove = null, onPick = null }) {
+export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look = null, what = "", noteBelow = false, verticalFor, setVertical, askSource = true, need = null, rate = 1, sharedBy = 0, onRemove = null, onPick = null }) {
   const { files, add, update, drop } = assets;
   const f = files[slot];
   const inputRef = useRef(null);
@@ -206,7 +207,8 @@ export function FileSlot({ assets, slot, label, sub, accept, shot, finds, look =
       )}
       {f && askSource && !src.trim() && <p style={{ color: OR }} className="text-[11px]">Add where this came from: it prints on screen as the credit.</p>}
       {f && shot && f.kind === "video" && f.blob && !f.unreadable && <Trimmer f={f} need={need} rate={rate} onSet={(patch) => update(slot, patch)} />}
-      {!f && <LookNote look={look} />}
+      {!f && !noteBelow && <LookNote look={look} />}
+      {accept.includes("photo") && shot && !onPick && <PhotoFinder finds={finds} look={look} label={what || label} again={!!f} onPick={(file, source) => add(slot, file, { accept, shot, source })} />}
       {!f && finds && finds.length > 0 && <div className="flex gap-1.5 flex-wrap">{finds.slice(0, 3).map((x) => <a key={x.q} href={searchUrl(x)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: "rgba(255,255,255,0.06)", color: COLORS.textMuted }} className="rounded-md px-2 py-0.5 text-[11px]"><span className="font-bold">{WHERE_LABEL[x.where] || "Search"}:</span> {x.q}</a>)}</div>}
     </div>
   );
@@ -523,6 +525,7 @@ function ThumbStudio({ desk, title, meta, short, strip, assets, packages = null,
                     {files[slot] && <button type="button" onClick={(e) => { e.preventDefault(); drop(slot); }} className="text-xs underline" style={{ color: COLORS.textMuted }}>remove</button>}
                   </label>
                   {!files[slot] && !portrait && <LookNote look={ask.look} />}
+                  <PhotoFinder finds={Array.isArray(ask.find) && ask.find.length ? ask.find : who ? [{ q: who, where: "images" }] : []} look={ask.look} label={label} again={!!files[slot]} onPick={(file, source) => add(slot, file, { accept: ["photo"], source })} />
                   {!files[slot] && !portrait && Array.isArray(ask.find) && ask.find.length > 0 && <div className="flex gap-1.5 flex-wrap">{ask.find.slice(0, 3).map((x) => <a key={x.q} href={searchUrl(x)} target="_blank" rel="noopener noreferrer" style={{ backgroundColor: "rgba(255,255,255,0.06)", color: COLORS.textMuted }} className="rounded-md px-2 py-0.5 text-[11px]"><span className="font-bold">{WHERE_LABEL[x.where] || "Search"}:</span> {x.q}</a>)}</div>}
                 </div>
               );
