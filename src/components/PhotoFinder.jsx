@@ -92,7 +92,7 @@ function PhotoDetail({ r, onClose }) {
   const btn = "rounded-lg px-3 min-h-[40px] text-sm font-bold inline-flex items-center justify-center";
   return (
     <aside style={{ backgroundColor: COLORS.bgCard, borderColor: COLORS.border }} className="order-1 lg:order-2 lg:sticky lg:top-4 rounded-2xl border p-4 flex flex-col gap-3" data-testid="photo-detail">
-      <div className="rounded-lg overflow-hidden flex items-center justify-center" style={{ backgroundColor: "#000", minHeight: 180 }}><img src={src} alt="" referrerPolicy="no-referrer" onError={() => { if (src !== r.thumb && r.thumb) setSrc(r.thumb); }} style={{ maxWidth: "100%", maxHeight: 360 }} /></div>
+      <div className="rounded-lg overflow-hidden flex items-center justify-center" style={{ background: r.thumb ? `#000 url("${r.thumb}") center / contain no-repeat` : "#000", minHeight: 200 }}><img src={src} alt="" referrerPolicy="no-referrer" onError={() => { if (src !== r.thumb && r.thumb) setSrc(r.thumb); }} style={{ maxWidth: "100%", maxHeight: 360 }} /></div>
       <p style={{ color: COLORS.textPrimary }} className="text-sm font-semibold leading-snug">{r.title}</p>
       <p style={{ color: COLORS.textMuted }} className="text-xs">{r.site}{r.w ? ` · ${r.w}×${r.h}` : ""}{r.w && r.w < 1000 ? <span style={{ color: OR }}> · small: it will look soft full screen</span> : null}</p>
       <div className="flex flex-wrap gap-2">
