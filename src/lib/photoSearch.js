@@ -1,4 +1,4 @@
-// FIND PHOTOS, the app's side: asks our own Firebase function (functions/photos.js) to search Google Images and to
+// FIND PHOTOS, the app's side: asks our own Firebase function (functions/photos.js) to search the live web for pictures (Brave Search) and to
 // bring the chosen photo in, because a browser can't read a file off another site.
 import firebase from "./firebase";
 
@@ -23,7 +23,7 @@ export const photoQueries = (finds) => {
   return (finds || []).filter((f) => f && f.q && !seen.has(f.q) && seen.add(f.q)).sort((a, b) => (order[a.where] ?? 0) - (order[b.where] ?? 0)).slice(0, 4);
 };
 
-export const searchPhotos = async ({ q, recent = "", page = 1 }, signal) => (await call({ op: "search", q, recent, page }, signal)).results || [];
+export const searchPhotos = async (q, signal) => (await call({ op: "search", q }, signal)).results || [];
 
 // The chosen photo as a file, and who to credit: the photographer or agency when the page names them beside it, else the site.
 export async function bringPhoto(r) {

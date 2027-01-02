@@ -3,13 +3,14 @@ const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(9
 const res = (body, { status = 200, headers = {} } = {}) => new Response(status >= 300 && status < 400 ? null : body, { status, headers });
 const pub = async () => [{ address: "93.184.216.34" }];
 (async () => {
-  let sent; const f1 = async (u, o) => { sent = { u, ...o, body: JSON.parse(o.body) }; return res(JSON.stringify({ images: [
-    { title: "A", imageUrl: "https://cdn.news.com/a.jpg", imageWidth: 2000, imageHeight: 1300, thumbnailUrl: "https://t/a", link: "https://www.news.com/story", source: "News" }, { title: "dup", imageUrl: "https://cdn.news.com/a.jpg", link: "https://news.com/2" },
-    { title: "stock", imageUrl: "https://media.gettyimages.com/x.jpg", link: "https://www.gettyimages.com/x" }, { title: "tiny", imageUrl: "https://x.com/t.jpg", imageWidth: 100, link: "https://x.com" }] })); };
-  const r = await P.search({ q: " rubio paris ", recent: "week", page: 2 }, "K", { fetch: f1 });
-  assert.equal(sent.headers["X-API-KEY"], "K"); assert.deepEqual([sent.body.q, sent.body.tbs, sent.body.page], ["rubio paris", "qdr:w", 2]); assert.equal(r.length, 1); assert.equal(r[0].site, "news.com");
-  await assert.rejects(P.search({ q: "x" }, "K", { fetch: async () => res("{}", { status: 403 }) }), /refused the key/);
-  await assert.rejects(P.search({ q: "x" }, "K", { fetch: async () => res('{"message":"Not enough credits"}', { status: 400 }) }), /out of credits/);
+  let sent; const f1 = async (u, o) => { sent = { u: new URL(u), ...o }; return res(JSON.stringify({ results: [
+    { title: "A", url: "https://www.news.com/story", source: "news.com", thumbnail: { src: "https://t/a" }, properties: { url: "https://cdn.news.com/a.jpg", width: 2000, height: 1300 } }, { title: "dup", url: "https://news.com/2", properties: { url: "https://cdn.news.com/a.jpg" } },
+    { title: "stock", url: "https://www.gettyimages.com/x", properties: { url: "https://media.gettyimages.com/x.jpg" } }, { title: "tiny", url: "https://x.com", properties: { url: "https://x.com/t.jpg", width: 100 } }, { title: "no picture", url: "https://x.com" }] })); };
+  const r = await P.search({ q: " rubio paris " }, "K", { fetch: f1 });
+  assert.equal(sent.headers["X-Subscription-Token"], "K"); assert.equal(sent.u.searchParams.get("q"), "rubio paris"); assert.equal(r.length, 1); assert.deepEqual([r[0].site, r[0].w, r[0].thumb], ["news.com", 2000, "https://t/a"]);
+  const bad = (status, code) => P.search({ q: "x" }, "K", { fetch: async () => res(JSON.stringify({ error: { code } }), { status }) });
+  await assert.rejects(bad(422, "SUBSCRIPTION_TOKEN_INVALID"), /refused the key/); await assert.rejects(bad(400, "OPTION_NOT_IN_PLAN"), /plan/);
+  await assert.rejects(bad(402, "QUOTA_LIMITED"), /monthly limit/); await assert.rejects(bad(429, "RATE_LIMITED"), /Too many/);
   for (const ip of ["127.0.0.1", "10.1.2.3", "169.254.169.254", "172.20.0.1", "192.168.1.1", "100.100.0.1", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1"]) assert(P.isPrivate(ip), ip);
   for (const ip of ["8.8.8.8", "93.184.216.34", "2606:4700::1111"]) assert(!P.isPrivate(ip), ip);
   await assert.rejects(P.grab({ image: "http://169.254.169.254/computeMetadata/v1/" }, { fetch: async () => res(jpg), lookup: pub }), /isn't allowed/);

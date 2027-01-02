@@ -503,7 +503,7 @@ function CreatedNote({ info, onDone }) {
 
 function StudioSection({ isAdmin, aiConfig, onSave }) {
   const cfg = aiConfig || {};
-  const start = { anthropicKey: cfg.anthropicKey || "", model: cfg.model || "claude-sonnet-5-5", adOptions: cfg.adOptions || "", voMode: !cfg.voMode || cfg.voMode === "standard" ? "mixed" : cfg.voMode, geminiKey: cfg.geminiKey || "", serperKey: cfg.serperKey || "", designFree: !!cfg.designFree };
+  const start = { anthropicKey: cfg.anthropicKey || "", model: cfg.model || "claude-sonnet-5-5", adOptions: cfg.adOptions || "", voMode: !cfg.voMode || cfg.voMode === "standard" ? "mixed" : cfg.voMode, geminiKey: cfg.geminiKey || "", braveKey: cfg.braveKey || "", designFree: !!cfg.designFree };
   const [v, setV0] = useState(start);
   const [saved, setSaved] = useState(false);
   const known = MODELS.some((m) => m.id === v.model);
@@ -529,7 +529,7 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
       setGeminiTest({ ok: false, text: `Couldn't reach Google: ${(e && e.message) || "unknown error"}` });
     }
   };
-  const dirty = v.anthropicKey !== start.anthropicKey || v.model !== start.model || v.adOptions !== start.adOptions || v.voMode !== start.voMode || v.geminiKey !== start.geminiKey || v.serperKey !== start.serperKey || v.designFree !== start.designFree;
+  const dirty = v.anthropicKey !== start.anthropicKey || v.model !== start.model || v.adOptions !== start.adOptions || v.voMode !== start.voMode || v.geminiKey !== start.geminiKey || v.braveKey !== start.braveKey || v.designFree !== start.designFree;
 
   if (!isAdmin) {
     return (
@@ -562,8 +562,8 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
             {geminiTest && geminiTest !== "testing" && <span style={{ color: geminiTest.ok ? COLORS.teal : COLORS.orange }} className="text-xs leading-snug">{geminiTest.text}</span>}
           </div>
         </div>
-        <Field label="Photo search key (Serper)" hint="For Find photos on every photo slot: real Google Images results. From serper.dev → API Key. The first 2,500 searches are free, then about $1 per 1,000.">
-          <Secret value={v.serperKey} onChange={(e) => setV({ ...v, serperKey: e.target.value.trim() })} placeholder="Paste the key" testid="serper-key" />
+        <Field label="Photo search key (Brave)" hint="For Find photos on every photo slot: live pictures from the web, news sites included. From api-dashboard.search.brave.com → API keys, on the Search plan. Each month starts with $5 of credit, about 1,000 searches.">
+          <Secret value={v.braveKey} onChange={(e) => setV({ ...v, braveKey: e.target.value.trim() })} placeholder="Paste the key" testid="brave-key" />
         </Field>
         <Field label="Ad-suitability options (optional)" hint="Your own self-certification categories, if they differ from YouTube's standard list. One per line.">
           <textarea value={v.adOptions} onChange={(e) => setV({ ...v, adOptions: e.target.value })} rows={4} style={field} className="w-full rounded-xl border px-3.5 py-3 text-sm outline-none leading-relaxed focus:ring-2 focus:ring-[rgba(45,212,196,0.35)]" />

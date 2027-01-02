@@ -514,7 +514,7 @@ exports.watchArticles = functions
 exports._runArticles = runArticles;
 
 // ---- Find photos (see photos.js) ----
-// The app calls this for a shot's photo. Only people with a profile in the app. The Serper key comes from Settings (meta/aiConfig).
+// The app calls this for a shot's photo. Only people with a profile in the app. The Brave key comes from Settings (meta/aiConfig).
 const P = require("./photos");
 async function photos(data, context) {
   const no = (code, msg) => new functions.https.HttpsError(code, msg);
@@ -523,7 +523,7 @@ async function photos(data, context) {
   const d = data || {};
   try {
     if (d.op === "get") return await P.grab({ image: String(d.image || ""), page: String(d.page || "") });
-    const cfg = await db.collection("meta").doc("aiConfig").get(), key = cfg.exists ? cfg.get("serperKey") : "";
+    const cfg = await db.collection("meta").doc("aiConfig").get(), key = cfg.exists ? cfg.get("braveKey") : "";
     if (!key) throw new Error("No photo search key yet. An admin adds it in Profile → Clip Studio.");
     return { results: await P.search(d, key) };
   } catch (e) { throw no("failed-precondition", String((e && e.message) || "That didn't work.").slice(0, 300)); }

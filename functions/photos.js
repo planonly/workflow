@@ -1,4 +1,4 @@
-// FIND PHOTOS: Google Images results for a shot (through Serper), and the chosen photo fetched for the browser,
+// FIND PHOTOS: live image results for a shot (Brave Search), and the chosen photo fetched for the browser,
 // which can't read other sites' files itself. Only signed-in team members reach this (see index.js).
 const dns = require("dns").promises;
 const net = require("net");
@@ -10,24 +10,25 @@ const MAX_BYTES = 7 * 1024 * 1024; // a reply can carry 10 MB, and a photo grows
 const STOCK = /(^|\.)(gettyimages|istockphoto|alamy|shutterstock|dreamstime|depositphotos|123rf|agefotostock|stock\.adobe|bigstockphoto|vecteezy|freepik|newscom|apimages|newsroom\.ap|imago-images|profimedia)\./i;
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
 
-// Serper's reply, as the app shows it
+// Brave's reply, as the app shows it
 function toResults(j) {
   const seen = new Set();
-  return ((j && j.images) || []).map((x) => ({
-    title: String(x.title || "").slice(0, 200), image: String(x.imageUrl || ""), w: +x.imageWidth || 0, h: +x.imageHeight || 0,
-    thumb: String(x.thumbnailUrl || ""), page: String(x.link || ""), site: host(x.link) || String(x.domain || ""), name: String(x.source || "").slice(0, 80),
-  })).filter((x) => /^https?:\/\//.test(x.image) && !STOCK.test(`${x.site}.`) && !STOCK.test(`${host(x.image)}.`) && !(x.w && x.w < 320) && !seen.has(x.image) && seen.add(x.image));
+  return ((j && j.results) || []).map((x) => {
+    const p = x.properties || {}, site = host(x.url) || String(x.source || "");
+    return { title: String(x.title || "").slice(0, 200), image: String(p.url || ""), w: +p.width || 0, h: +p.height || 0, thumb: String((x.thumbnail && x.thumbnail.src) || ""), page: String(x.url || ""), site, name: site };
+  }).filter((x) => /^https?:\/\//.test(x.image) && !STOCK.test(`${x.site}.`) && !STOCK.test(`${host(x.image)}.`) && !(x.w && x.w < 320) && !seen.has(x.image) && seen.add(x.image));
 }
 
-const RECENT = { day: "qdr:d", week: "qdr:w", month: "qdr:m", year: "qdr:y" };
-async function search({ q, recent, page }, key, { fetch: f = fetch } = {}) {
+async function search({ q }, key, { fetch: f = fetch } = {}) {
   const query = String(q || "").trim().slice(0, 200);
   if (!query) throw new Error("Type what to look for.");
-  const r = await f("https://google.serper.dev/images", { method: "POST", headers: { "X-API-KEY": key, "Content-Type": "application/json" },
-    body: JSON.stringify({ q: query, gl: "us", hl: "en", page: Math.max(1, Math.min(5, +page || 1)), ...(RECENT[recent] ? { tbs: RECENT[recent] } : {}) }) });
-  const j = await r.json().catch(() => ({}));
-  if (r.status === 401 || r.status === 403) throw new Error("Serper refused the key. An admin can check it in Profile → Clip Studio.");
-  if (!r.ok) throw new Error(/credit/i.test(String(j.message)) ? "The photo search has run out of credits. Add more at serper.dev." : `The photo search answered ${r.status}. Try again in a moment.`);
+  // one request brings up to 100, so "More results" costs nothing
+  const r = await f(`https://api.search.brave.com/res/v1/images/search?${new URLSearchParams({ q: query, country: "US", search_lang: "en", count: "100", safesearch: "strict" })}`, { headers: { "X-Subscription-Token": key, Accept: "application/json" } });
+  const j = await r.json().catch(() => ({})), code = String((j.error && j.error.code) || "");
+  if (code === "OPTION_NOT_IN_PLAN") throw new Error("This Brave plan doesn't include image search. An admin needs Brave's Search plan.");
+  if (r.status === 401 || r.status === 403 || /TOKEN/.test(code)) throw new Error("Brave refused the key. An admin can check it in Profile → Clip Studio.");
+  if (r.status === 402 || /QUOTA|USAGE_LIMIT/.test(code)) throw new Error("The photo search has reached its monthly limit. An admin can change it in the Brave dashboard.");
+  if (!r.ok) throw new Error(r.status === 429 ? "Too many searches at once. Try again in a moment." : `The photo search answered ${r.status}. Try again in a moment.`);
   return toResults(j);
 }
 
