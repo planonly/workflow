@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { COLORS } from "../lib/core";
 import { ScreenHeader } from "./shared";
 import PlaygroundScreen from "./PlaygroundScreen";
+import { PhotosPage } from "./PhotoFinder";
 import { pressTemplate, PRESS_OVERLAYS } from "../lib/pressTemplates";
 
 // Tools → Graphics: any of the house graphics (The Founding Press look) made
@@ -92,13 +93,24 @@ function PersonPicker({ onPick }) {
   );
 }
 
-export default function ToolsScreen({ onClose }) {
-  const [tab, setTab] = useState("graphics");
+// the two tools, one click apart
+const TABS = [["graphics", "Graphics"], ["photos", "Photos"]];
+const Tabs = ({ on, pick }) => (
+  <div className="flex gap-1 mb-4" role="tablist" aria-label="Tools">
+    {TABS.map(([id, name]) => <button key={id} type="button" role="tab" aria-selected={on === id} onClick={() => pick(id)} style={{ backgroundColor: on === id ? COLORS.bgCard : "transparent", borderColor: on === id ? COLORS.border : "transparent", color: on === id ? COLORS.textPrimary : COLORS.textMuted }} className="rounded-xl border px-4 min-h-[40px] text-sm font-semibold" data-testid={`tools-${id}`}>{name}</button>)}
+  </div>
+);
+
+export default function ToolsScreen({ onClose, start = "graphics", onTab = null }) {
+  const [tab, setTab] = useState(start);
+  useEffect(() => { setTab(start); }, [start]);
+  const pick = (id) => { setTab(id); if (onTab) onTab(id); };
+  if (tab === "photos") return <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-6"><ScreenHeader title="Tools · Photos" onClose={onClose} /><Tabs on="photos" pick={pick} /><PhotosPage /></div>;
   if (tab === "playground") return <PlaygroundScreen onClose={onClose} onBack={() => setTab("graphics")} />;
-  return <GraphicsTool onClose={onClose} onPlayground={() => setTab("playground")} />;
+  return <GraphicsTool tabs={<Tabs on="graphics" pick={pick} />} onClose={onClose} onPlayground={() => setTab("playground")} />;
 }
 
-function GraphicsTool({ onClose, onPlayground }) {
+function GraphicsTool({ tabs, onClose, onPlayground }) {
   const [type, setType] = useState("lowerThird");
   const [forms, setForms] = useState({});
   const [desk, setDesk] = useState("NEWS");
@@ -266,6 +278,7 @@ function GraphicsTool({ onClose, onPlayground }) {
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6" data-testid="tools-screen">
       <ScreenHeader title="Tools · Graphics" onClose={onClose} />
+      {tabs}
       <div className="flex flex-wrap items-center gap-2 mb-4"><button type="button" onClick={onPlayground} className="rounded-lg px-3 py-1.5 text-xs font-bold border" style={{ borderColor: "#FF5A26", color: "#FF5A26" }} data-testid="open-playground">Clip Studio playground →</button><span style={{ color: COLORS.textMuted }} className="text-xs">Test the timeline, files, Short and thumbnails on sample packages without spending credits.</span></div>
       <datalist id="tools-roles">{roles.map((r) => <option key={r} value={r} />)}</datalist>
       <div className="grid gap-4 lg:grid-cols-[180px_minmax(0,1fr)_300px]">

@@ -1923,6 +1923,7 @@ function WorkflowController({ user }) {
       : mode === "day" ? `Daily View — ${formatFullDate(selectedDayKey)}`
       : mode === "studio" ? "Clip Studio"
       : mode === "tools" ? "Tools · Graphics"
+      : mode === "photos" ? "Photos"
       : mode === "tasks" ? "Tasks"
       : mode === "targets" ? (isSupervisor ? "Targets" : "My targets")
       : mode === "attendance" ? "Attendance"
@@ -2288,8 +2289,8 @@ function WorkflowController({ user }) {
           onUpdatePackage={updateClipPackage} onUploadVoAudio={uploadVoAudio} onUploadAsset={uploadMotionAsset}
           onStudioBeat={tracksTime ? dayApi.studioBeat : null}
         />
-      ) : mode === "tools" ? (
-        <ToolsScreen onClose={goHome} />
+      ) : mode === "tools" || mode === "photos" ? (
+        <ToolsScreen onClose={goHome} start={mode === "photos" ? "photos" : "graphics"} onTab={(t) => setMode(t === "photos" ? "photos" : "tools")} />
       ) : mode === "messages" ? (
         <MessagesScreen
           user={user} profiles={profiles}

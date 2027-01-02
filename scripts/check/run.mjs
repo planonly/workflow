@@ -80,6 +80,31 @@ for (let k = 0; k < 6; k += 1) { const s = await page.$('[data-testid="tl-next-e
     }
   }
 
+  // the Photos page: search, open one, download it with its credit; then the key's own settings
+  {
+    const before = errors.length, shots = process.env.SHOTS;
+    await page.evaluate(() => window.check.showPhotos());
+    await page.fill('[data-testid="photos-q"]', "Rubio Paris ceasefire"); await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-testid="photos-result"]', { timeout: 8000 }).catch(() => {});
+    const cards = await page.$$('[data-testid="photos-result"]');
+    ok("photos page: a search shows results", cards.length === 5, cards.length);
+    if (cards.length) {
+      await cards[1].click();
+      const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 8000 }).catch(() => null), page.click('[data-testid="photo-download"]')]);
+      await page.waitForSelector('[data-testid="photo-credit"]', { timeout: 4000 }).catch(() => {});
+      const credit = await page.$eval('[data-testid="photo-credit"]', (e) => e.textContent).catch(() => "");
+      ok("photos page: downloads, and shows the credit", !!dl && /\.jpg$/.test(dl.suggestedFilename()) && /AP Photo\/Jane Doe/.test(credit), { file: dl && dl.suggestedFilename(), credit });
+      if (shots) await page.screenshot({ path: `${shots}/page.png` });
+      await cards[0].click(); await page.click('[data-testid="photo-download"]'); await page.waitForTimeout(500);
+      ok("photos page: a site that refuses says so", /doesn't let/.test(await page.textContent('[data-testid="photo-detail"]')));
+    }
+    await page.evaluate(() => { window.check.hidePhotos(); window.check.showPhotos(true); });
+    await page.click('[data-testid="photo-test"]'); await page.waitForTimeout(500);
+    ok("settings: the photo key can be tested", /found 5 photos/.test(await page.textContent('[data-testid="photo-settings"]')) && errors.length === before, errors.slice(before));
+    if (shots) await page.screenshot({ path: `${shots}/settings.png` });
+    await page.evaluate(() => window.check.hidePhotos());
+  }
+
   const x = await page.evaluate(() => window.check.shortExport());
   ok("export: a video of the right length", !x.error && Math.abs(x.seconds - x.planned) < 0.4, x);
   ok("export: every clip has its sound", !x.error && x.open > 0.02 && x.clip > 0.02, x);

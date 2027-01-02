@@ -32,3 +32,16 @@ export async function bringPhoto(r) {
   const name = (r.title || "photo").replace(/[^\p{L}\p{N} _-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "photo";
   return { file: new File([bytes], `${name}.${type.split("/")[1].replace("jpeg", "jpg")}`, { type }), source: credit || r.name || r.site, exact: !!credit };
 }
+
+// Premiere can't open every web format, so anything but a JPG or PNG is saved as a JPG.
+export async function forEditing(file) {
+  if (/jpeg|png/.test(file.type)) return file;
+  const img = await createImageBitmap(file), c = document.createElement("canvas");
+  c.width = img.width; c.height = img.height;
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0);
+  const b = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.95));
+  return new File([b], file.name.replace(/\.\w+$/, ".jpg"), { type: "image/jpeg" });
+}
+
+// Settings → Photo search: does the saved key work? One small real search.
+export const testPhotoKey = async () => (await searchPhotos("US Capitol building")).length;

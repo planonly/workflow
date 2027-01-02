@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { COLORS, progKey, formatTime, formatHours, formatDuration, formatClock, formatDateShort, formatFullDate, dayKey, displayNameFor, attendanceWorkedSeconds } from "../lib/core";
-import { BarChart2, CalendarIcon, ChannelIcon, ChatIcon, ClipboardIcon, ClockIcon, SparkIcon, Copy, LogOut, Play, Plus, RotateCcw, Settings, TargetIcon, Trash2, Users } from "./Icon";
+import { BarChart2, CalendarIcon, ChannelIcon, ChatIcon, ClipboardIcon, ClockIcon, SparkIcon, PhotoIcon, Copy, LogOut, Play, Plus, RotateCcw, Settings, TargetIcon, Trash2, Users } from "./Icon";
 import { AttendanceWidget, DailyBars, StatCard } from "./shared";
 import { MyTargetsCard } from "./TargetsWidget";
 import { RevisionsCard } from "./RevisionsPanel";
@@ -454,6 +454,7 @@ export default function Dashboard({ loading = false, user, profiles, workflows, 
         <NavItem icon={<ChatIcon size={16} />} label="Messages" badge={unreadRoomCount} badgeTone="teal" onClick={onOpenMessages} title="Messages" />
         {canManage && <NavItem icon={<SparkIcon size={16} />} label="Clip Studio" href={`${window.location.origin}${window.location.pathname}#/studio`} target="wfc-studio" title="Clip Studio — titles, descriptions and scripts" />}
         {onOpenTools && <NavItem icon={<SparkIcon size={16} />} label="Tools" onClick={onOpenTools} title="Tools — make house graphics and download them" />}
+        {onOpenTools && <NavItem icon={<PhotoIcon size={16} />} label="Photos" href={`${window.location.origin}${window.location.pathname}#/photos`} target="wfc-photos" title="Photos — search the web for a photo and download it" testid="nav-photos" />}
         {canManage && <NavItem icon={<TargetIcon size={16} />} label="Targets" onClick={onOpenTargets} title={isSupervisor ? "Targets — daily goals for editors" : "Your targets and history"} />}
         {canManage && <NavItem icon={<ClockIcon size={16} />} label="Attendance" badge={pendingAttendanceCount} onClick={onOpenAttendance} title="Attendance — punch times and timesheets" />}
         {isSupervisor && <NavItem icon={<CalendarIcon size={16} />} label="Day view" onClick={() => onOpenDay(dayKey(new Date().toISOString()))} title="Day view — who posted what, by date" />}

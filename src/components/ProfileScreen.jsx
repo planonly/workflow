@@ -1,3 +1,4 @@
+import { testPhotoKey } from "../lib/photoSearch";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { COLORS, displayNameFor } from "../lib/core";
 import { LogOut, Plus, X } from "./Icon";
@@ -163,6 +164,7 @@ export default function ProfileScreen({ user, profiles, myRole, isAdmin, channel
     ...(isAdmin ? [{ id: "team", label: "Team", count: people.length }] : []),
     { id: "studio", label: "Clip Studio" },
     { id: "voice", label: "Voice-over audio" },
+    ...(isAdmin ? [{ id: "photos", label: "Photo search" }] : []),
     ...(isAdmin ? [{ id: "youtube", label: "Watch YouTube" }] : []),
     ...(isAdmin ? [{ id: "news", label: "Watch news sites" }] : []),
   ];
@@ -215,6 +217,7 @@ export default function ProfileScreen({ user, profiles, myRole, isAdmin, channel
           )}
           {section === "studio" && <StudioSection isAdmin={isAdmin} aiConfig={aiConfig} onSave={onSaveAiConfig} />}
           {section === "voice" && <VoiceSettings isAdmin={isAdmin} aiConfig={aiConfig} aiConfigReady={aiConfigReady} onSave={onSaveAiConfig} />}
+          {section === "photos" && isAdmin && <PhotoSearchSection aiConfig={aiConfig} onSave={onSaveAiConfig} />}
           {section === "youtube" && isAdmin && <YouTubeWatch profiles={profiles} channels={channels || []} tasks={tasks || []} Card={Card} Field={Field} Secret={Secret} StatusLine={StatusLine} />}
           {section === "news" && isAdmin && <ArticleWatch profiles={profiles} channels={channels || []} tasks={tasks || []} Card={Card} Field={Field} StatusLine={StatusLine} />}
         </main>
@@ -503,7 +506,7 @@ function CreatedNote({ info, onDone }) {
 
 function StudioSection({ isAdmin, aiConfig, onSave }) {
   const cfg = aiConfig || {};
-  const start = { anthropicKey: cfg.anthropicKey || "", model: cfg.model || "claude-sonnet-5-5", adOptions: cfg.adOptions || "", voMode: !cfg.voMode || cfg.voMode === "standard" ? "mixed" : cfg.voMode, geminiKey: cfg.geminiKey || "", braveKey: cfg.braveKey || "", designFree: !!cfg.designFree };
+  const start = { anthropicKey: cfg.anthropicKey || "", model: cfg.model || "claude-sonnet-5-5", adOptions: cfg.adOptions || "", voMode: !cfg.voMode || cfg.voMode === "standard" ? "mixed" : cfg.voMode, geminiKey: cfg.geminiKey || "", designFree: !!cfg.designFree };
   const [v, setV0] = useState(start);
   const [saved, setSaved] = useState(false);
   const known = MODELS.some((m) => m.id === v.model);
@@ -529,7 +532,7 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
       setGeminiTest({ ok: false, text: `Couldn't reach Google: ${(e && e.message) || "unknown error"}` });
     }
   };
-  const dirty = v.anthropicKey !== start.anthropicKey || v.model !== start.model || v.adOptions !== start.adOptions || v.voMode !== start.voMode || v.geminiKey !== start.geminiKey || v.braveKey !== start.braveKey || v.designFree !== start.designFree;
+  const dirty = v.anthropicKey !== start.anthropicKey || v.model !== start.model || v.adOptions !== start.adOptions || v.voMode !== start.voMode || v.geminiKey !== start.geminiKey || v.designFree !== start.designFree;
 
   if (!isAdmin) {
     return (
@@ -562,15 +565,38 @@ function StudioSection({ isAdmin, aiConfig, onSave }) {
             {geminiTest && geminiTest !== "testing" && <span style={{ color: geminiTest.ok ? COLORS.teal : COLORS.orange }} className="text-xs leading-snug">{geminiTest.text}</span>}
           </div>
         </div>
-        <Field label="Photo search key (Brave)" hint="For Find photos on every photo slot: live pictures from the web, news sites included. From api-dashboard.search.brave.com → API keys, on the Search plan. Each month starts with $5 of credit, about 1,000 searches.">
-          <Secret value={v.braveKey} onChange={(e) => setV({ ...v, braveKey: e.target.value.trim() })} placeholder="Paste the key" testid="brave-key" />
-        </Field>
         <Field label="Ad-suitability options (optional)" hint="Your own self-certification categories, if they differ from YouTube's standard list. One per line.">
           <textarea value={v.adOptions} onChange={(e) => setV({ ...v, adOptions: e.target.value })} rows={4} style={field} className="w-full rounded-xl border px-3.5 py-3 text-sm outline-none leading-relaxed focus:ring-2 focus:ring-[rgba(45,212,196,0.35)]" />
         </Field>
         <SaveBar dirty={dirty} saved={saved} canSave={!!v.anthropicKey} onSave={save} onReset={() => { setV0(start); setTouched(false); setCustom(!MODELS.some((m) => m.id === start.model)); }} />
       </Card>
     </>
+  );
+}
+
+// ---------- photo search ----------
+
+function PhotoSearchSection({ aiConfig, onSave }) {
+  const saved = (aiConfig && aiConfig.braveKey) || "";
+  const [key, setKey] = useState(saved), [touched, setTouched] = useState(false), [done, setDone] = useState(false);
+  const [test, setTest] = useState(null); // null | "testing" | { ok, text }
+  useEffect(() => { if (!touched) setKey(saved); }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
+  const check = async () => {
+    setTest("testing");
+    try { const n = await testPhotoKey(); setTest({ ok: n > 0, text: n ? `Working: a test search found ${n} photos.` : "The key works, but the test search found nothing. Try again in a moment." }); }
+    catch (e) { setTest({ ok: false, text: e.message }); }
+  };
+  return (
+    <Card title="Photo search" sub="Find photos on every photo slot, and Photos in Tools: live pictures from the web, news sites included." right={<StatusLine ok={!!saved} okText="Key saved" noText="No key yet" compact />} testid="photo-settings">
+      <Field label="Brave Search API key" hint="From api-dashboard.search.brave.com → API keys, on the Search plan. Each month starts with $5 of credit, about 1,000 searches.">
+        <Secret value={key} onChange={(e) => { setTouched(true); setTest(null); setKey(e.target.value.trim()); }} placeholder="Paste the key" testid="brave-key" />
+      </Field>
+      {saved && key === saved && <div className="flex items-center gap-3 flex-wrap">
+        <button type="button" onClick={check} disabled={test === "testing"} style={quietBtn} className="rounded-lg border px-3 min-h-[36px] text-xs font-semibold disabled:opacity-50" data-testid="photo-test">{test === "testing" ? "Testing…" : "Test the key"}</button>
+        {test && test !== "testing" && <span style={{ color: test.ok ? COLORS.teal : COLORS.orange }} className="text-xs leading-snug">{test.text}</span>}
+      </div>}
+      <SaveBar dirty={key !== saved} saved={done} canSave onSave={() => { onSave({ braveKey: key }); setTouched(false); setDone(true); setTimeout(() => setDone(false), 2500); }} onReset={() => { setKey(saved); setTouched(false); }} />
+    </Card>
   );
 }
 

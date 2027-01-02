@@ -26,7 +26,7 @@ async function search({ q }, key, { fetch: f = fetch } = {}) {
   const r = await f(`https://api.search.brave.com/res/v1/images/search?${new URLSearchParams({ q: query, country: "US", search_lang: "en", count: "100", safesearch: "strict" })}`, { headers: { "X-Subscription-Token": key, Accept: "application/json" } });
   const j = await r.json().catch(() => ({})), code = String((j.error && j.error.code) || "");
   if (code === "OPTION_NOT_IN_PLAN") throw new Error("This Brave plan doesn't include image search. An admin needs Brave's Search plan.");
-  if (r.status === 401 || r.status === 403 || /TOKEN/.test(code)) throw new Error("Brave refused the key. An admin can check it in Profile → Clip Studio.");
+  if (r.status === 401 || r.status === 403 || /TOKEN/.test(code)) throw new Error("Brave refused the key. An admin can check it in Settings → Photo search.");
   if (r.status === 402 || /QUOTA|USAGE_LIMIT/.test(code)) throw new Error("The photo search has reached its monthly limit. An admin can change it in the Brave dashboard.");
   if (!r.ok) throw new Error(r.status === 429 ? "Too many searches at once. Try again in a moment." : `The photo search answered ${r.status}. Try again in a moment.`);
   return toResults(j);

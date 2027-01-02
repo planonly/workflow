@@ -3,6 +3,8 @@ import firebase from "../../src/lib/firebase";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import "../../src/index.css";
+import ToolsScreen from "../../src/components/ToolsScreen.jsx";
+import ProfileScreen from "../../src/components/ProfileScreen.jsx";
 import PlaygroundScreen from "../../src/components/PlaygroundScreen.jsx";
 import { generateVoiceover, buildVoiceoverPrompt } from "../../src/lib/ai.js";
 import { buildPlan } from "../../src/lib/voPlan.js";
@@ -68,4 +70,13 @@ async function shortExport({ broken = false } = {}) {
     return { planned: plan.total, seconds: v.duration, bad: made.bad, open: await loud(at("open") + 0.3), clip: await loud(at("b2") + 0.5), colours: await spread(at("open") + 0.7), stings: plan.stings.map((s) => s.kind) };
   } catch (e) { return { error: e.message, missing: e.missingSound || null }; }
 }
-window.check = { signIn: () => Object.defineProperty(firebase.auth(), "currentUser", { configurable: true, value: { uid: "check", getIdToken: async () => "check" } }), write, shortExport };
+// the Photos page and its settings, over the top of everything
+function showPhotos(saved) {
+  const el = document.body.appendChild(Object.assign(document.createElement("div"), { id: "photos-over" }));
+  el.style.cssText = "position:fixed;inset:0;z-index:99;overflow:auto;background:#0A0B0E";
+  try { sessionStorage.setItem("settingsSection", "photos"); } catch (e) { /* none */ }
+  const root = createRoot(el);
+  root.render(saved ? <ProfileScreen user={{ uid: "u", email: "a@b.c" }} profiles={{ u: { role: "admin", displayName: "Check" } }} myRole="admin" isAdmin channels={[]} tasks={[]} aiConfig={{ braveKey: "x" }} onSaveAiConfig={() => {}} onBack={() => {}} onSignOut={() => {}} /> : <ToolsScreen start="photos" onClose={() => {}} />);
+  window.check.hidePhotos = () => { root.unmount(); el.remove(); };
+}
+window.check = { showPhotos, signIn: () => Object.defineProperty(firebase.auth(), "currentUser", { configurable: true, value: { uid: "check", getIdToken: async () => "check" } }), write, shortExport };

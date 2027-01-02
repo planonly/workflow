@@ -524,7 +524,7 @@ async function photos(data, context) {
   try {
     if (d.op === "get") return await P.grab({ image: String(d.image || ""), page: String(d.page || "") });
     const cfg = await db.collection("meta").doc("aiConfig").get(), key = cfg.exists ? cfg.get("braveKey") : "";
-    if (!key) throw new Error("No photo search key yet. An admin adds it in Profile → Clip Studio.");
+    if (!key) throw new Error("No photo search key yet. An admin adds it in Settings → Photo search.");
     return { results: await P.search(d, key) };
   } catch (e) { throw no("failed-precondition", String((e && e.message) || "That didn't work.").slice(0, 300)); }
 }
