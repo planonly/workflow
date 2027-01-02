@@ -11,6 +11,7 @@ import { buildPlan } from "../../src/lib/voPlan.js";
 import { renderFinished } from "../../src/lib/finishVideo.js";
 import { describeFile } from "../../src/lib/assetStore.js";
 import { pressTemplate } from "../../src/lib/pressTemplates.js";
+import { makeUnder } from "../../src/lib/footage.js";
 import { readSound } from "../../src/lib/audioParts.js";
 
 createRoot(document.getElementById("r")).render(<div style={{ width: 1180 }}><PlaygroundScreen onClose={() => {}} onBack={() => {}} /></div>);
@@ -79,4 +80,27 @@ function showPhotos(saved) {
   root.render(saved ? <ProfileScreen user={{ uid: "u", email: "a@b.c" }} profiles={{ u: { role: "admin", displayName: "Check" } }} myRole="admin" isAdmin channels={[]} tasks={[]} aiConfig={{ braveKey: "x" }} onSaveAiConfig={() => {}} onBack={() => {}} onSignOut={() => {}} /> : <ToolsScreen start="photos" onClose={() => {}} />);
   window.check.hidePhotos = () => { root.unmount(); el.remove(); };
 }
-window.check = { showPhotos, signIn: () => Object.defineProperty(firebase.auth(), "currentUser", { configurable: true, value: { uid: "check", getIdToken: async () => "check" } }), write, shortExport };
+// a photo laid over a source clip: its picture in the finished video and while playing, the clip's own sound under both
+async function overClip() {
+  const file = new File([await (await fetch(new URL("./sample.mp4", import.meta.url))).blob()], "sample.mp4", { type: "video/mp4" });
+  const k = Object.assign(document.createElement("canvas"), { width: 1280, height: 720 }), kx = k.getContext("2d"); kx.fillStyle = "#00c8ff"; kx.fillRect(0, 0, 1280, 720);
+  const pic = new File([await new Promise((r) => k.toBlob(r, "image/png"))], "p.png", { type: "image/png" });
+  const files = { source: { ...(await describeFile(file)), name: file.name, blob: file, at: 1 }, n1: { kind: "photo", name: "p.png", blob: pic, at: 2, source: "AP" } };
+  const vo = { house: true, blocks: [{ id: "b1", type: "vo", text: "Nine votes to none.", graphics: [] }, { ...draft.voiceover.blocks[1], id: "b2", graphics: [] }] };
+  const cut = { clip: { b2: { srcIn: 6, srcOut: 10 } }, sting: { b1: false }, signoff: false }, clip0 = buildPlan(vo, T, { cut }).items.find((x) => x.type === "clip");
+  const plan = buildPlan(vo, T, { cut: { ...cut, addShots: [{ id: "n1", over: true, blockId: clip0.id, src: 7.5, seconds: 1.5 }] } }), clip = plan.items.find((x) => x.type === "clip"), sh = plan.shots.find((x) => x.id === "n1");
+  // the clip razored and trimmed: the shot stays on its words
+  const cut2 = { ...cut, clip: { b2: { srcIn: 7, srcOut: 10 } }, split: { [clip0.id]: [8] }, addShots: [{ id: "n1", over: true, blockId: clip0.id, src: 8.5, seconds: 1 }] }, p2 = buildPlan(vo, T, { cut: cut2 }), s2 = p2.shots.find((x) => x.id === "n1"), c2 = p2.items.find((x) => s2 && x.id === s2.blockId);
+  const blue = (d) => d.every((v, i) => (i % 4 === 2 ? v > 180 : i % 4 === 0 ? v < 90 : i % 4 === 1 ? v > 140 : true)), px = (src) => { const c = Object.assign(document.createElement("canvas"), { width: 16, height: 9 }), x = c.getContext("2d"); x.drawImage(src, 0, 0, 16, 9); return [...x.getImageData(1, 1, 14, 5).data]; };
+  const made = await renderFinished({ plan, items: plan.items, files, graphics: [], codeFor: () => "", dataFor: async () => null, voiceBlob: async () => null, size: 720, fps: 10 });
+  const v = document.createElement("video"); v.muted = true; v.src = URL.createObjectURL(made.blob); await new Promise((a, b) => { v.onloadeddata = a; v.onerror = b; });
+  const see = async (t) => { v.currentTime = t; await new Promise((a) => { v.onseeked = a; }); return blue(px(v)); };
+  const r = await readSound(made.blob, sh.at + 0.2, sh.at + 1.2), d = r.buffer ? r.buffer.getChannelData(0) : [0]; let s = 0; for (const q of d) s += q * q;
+  // playing live
+  const vids = [], mk = document.createElement.bind(document); document.createElement = (n, ...a) => { const e = mk(n, ...a); if (n === "video") vids.push(e); return e; };
+  const under = makeUnder({ plan, items: plan.items, files }), c = mk("canvas"); c.width = 320; c.height = 180;
+  await under.draw(c.getContext("2d"), sh.at + 0.5, 320, 180, { live: true, sound: true, volume: 1 }); document.createElement = mk; await new Promise((a) => setTimeout(a, 200));
+  const live = { blue: blue(px(c)), heard: vids.some((e) => !e.paused && !e.muted), at: vids[0] && vids[0].currentTime }; under.pauseAll();
+  return { at: sh.at - clip.at, before: await see(sh.at - 0.7), during: await see(sh.at + 0.7), after: await see(sh.at + 2), sound: Math.sqrt(s / d.length), live, stays: s2 && c2 ? c2.sourceIn + (s2.at - c2.at) : null };
+}
+window.check = { overClip, showPhotos, signIn: () => Object.defineProperty(firebase.auth(), "currentUser", { configurable: true, value: { uid: "check", getIdToken: async () => "check" } }), write, shortExport };

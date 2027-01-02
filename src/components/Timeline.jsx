@@ -246,7 +246,8 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
   // blocks that are gone (taken out, or an undo) leave the selection
   useEffect(() => { if (!multi.length) return; const has = new Set([...items, ...plan.shots, ...plan.graphics, ...(plan.strips || []), ...(plan.sfx || []), ...(plan.stings || [])].map((x) => x.id)), left = multi.filter((id) => has.has(id)); if (left.length !== multi.length) setMulti(left.length > 1 ? left : []); }, [plan]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (selFx && selFx !== selectedId) setSelFx(null); }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const say = (t) => { setNote(t); clearTimeout(say.t); say.t = setTimeout(() => setNote(""), 3500); };
+  const noteTimer = useRef(0);
+  const say = (t) => { setNote(t); clearTimeout(noteTimer.current); noteTimer.current = setTimeout(() => setNote(""), Math.max(3500, t.length * 60)); };
   const razor = () => {
     if (!edits || !edits.split) return;
     const T = clk.get();
@@ -346,6 +347,13 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
   useEffect(() => { const el = wrapRef.current; if (!el || typeof ResizeObserver === "undefined") return undefined; const ro = new ResizeObserver(() => setWide(el.clientWidth >= 980)); ro.observe(el); return () => ro.disconnect(); }, []);
   // the next shot with nothing in it, after the playhead (round to the start)
   const empties = plan.shots.filter((x) => !files[slotOf(x, files).slot]);
+  // whatever was just added is shown: the playhead goes to it when it's somewhere else
+  const known = useRef(null);
+  useEffect(() => {
+    const all = [...items, ...plan.shots, ...plan.graphics, ...(plan.strips || [])], keyOf = (x) => x.key || x.id, was = known.current; known.current = new Set(all.map(keyOf));
+    const o = was && all.find((x) => x.id === selectedId), T = clk.get();
+    if (o && !was.has(keyOf(o)) && all.filter((x) => was.has(keyOf(x))).length > all.length / 2 && (T < o.at - 0.02 || T >= o.at + o.seconds)) seek(o.at + 0.02);
+  }, [plan, selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
   const nextEmpty = () => { const t = clk.get(), o = empties.find((x) => x.at > t + 0.02) || empties[0]; if (o) { seek(o.at); pick(o.id); } };
   const inspector = edits && edits.dropMany && multi.length > 1 ? <MultiEditor ids={multi} plan={plan} items={items} files={files} edits={edits} onRemove={remove} onPick={(ids) => { setMulti(ids); onSelect && onSelect(ids[0]); }} onClear={() => setMulti([])} />
     : edits && edits.drop ? <Inspector onHear={(k) => sound.start(0, { only: k })} plan={plan} items={items} files={files} selectedId={selectedId} edits={edits} mix={plan.mix} onRazor={razor} onRemove={remove} previewFrame={previewFrame} /> : null;
@@ -364,7 +372,7 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
       {wide && <div className="relative" style={{ width: "min(40%, 460px)", flexShrink: 0 }} data-testid="tl-side"><div className="absolute inset-0 overflow-y-auto flex flex-col gap-3 pr-1">{inspector}{panel}</div></div>}
       </div>
       {saveNote && <p style={{ color: "#FF5A26" }} className="text-xs font-semibold" role="alert" data-testid="tl-not-saved">{saveNote}</p>}
-      {note && <p style={{ color: BLUE }} className="text-xs font-semibold" data-testid="tl-note">{note}</p>}
+      {note && <p role="status" style={{ position: "fixed", left: "50%", bottom: 28, transform: "translateX(-50%)", zIndex: 8000, maxWidth: "min(620px, 92vw)", backgroundColor: "#F5F3EE", color: "#0B0B0C", boxShadow: "0 10px 30px rgba(0,0,0,0.5)" }} className="rounded-xl px-4 py-2.5 text-sm font-semibold" data-testid="tl-note">{note}</p>}
       {help && <ShortcutCard onClose={() => setHelp(false)} />}
       {!wide && inspector}
       <Tracks plan={plan} files={files} under={under} onAddHere={edits && edits.add ? (k) => { const m = edits.add(k, clk.get()); if (m) say(m); } : null} empties={empties.length} onNextEmpty={nextEmpty} clk={clk} onSeek={seek} playing={!!playing} selectedId={selectedId} multi={multi} onSelect={pick} selFx={selFx}
@@ -378,7 +386,7 @@ export default function Editor({ plan, files, under, compositorArgs, compKey = "
 // something new at the playhead
 function AddMenu({ onAdd }) {
   const [open, setOpen] = useState(false), ref = useOutside(open, () => setOpen(false));
-  const rows = [["clip", "Source clip…", "Pick its words in the transcript, or use your own video"], ["shot", "Shot over the voice-over", "A photo or clip, from the playhead on"], ["lowerThird", "Name plate", "At the playhead"], ["locator", "Location", "At the playhead"], ["strip", "Headline change", "The strip's words change here"]];
+  const rows = [["clip", "Source clip…", "Pick its words in the transcript, or use your own video"], ["shot", "Shot", "A photo or clip at the playhead, over the narration or a source clip"], ["lowerThird", "Name plate", "At the playhead"], ["locator", "Location", "At the playhead"], ["strip", "Headline change", "The strip's words change here"]];
   return (
     <span className="relative" ref={ref}>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="tl-add" style={{ backgroundColor: COLORS.textPrimary, color: "#0B0B0C" }} className="rounded-lg px-3 py-1 text-xs font-bold">+ Add ▾</button>
@@ -836,7 +844,8 @@ function Tracks({ plan, files, under, clk, onSeek, playing, selectedId, multi = 
     if (headRef.current) headRef.current.style.transform = `translateX(${px}px)`;
     // page along while playing, like Premiere
     const el = boxRef.current;
-    if (playing && el && (px > el.scrollLeft + el.clientWidth - 40 || px < el.scrollLeft + HEAD)) el.scrollLeft = Math.max(0, px - HEAD - 60);
+    const jumped = Math.abs(t - (lineRef.last == null ? t : lineRef.last)) > 0.5; lineRef.last = t;
+    if ((playing || jumped) && el && (px > el.scrollLeft + el.clientWidth - 40 || px < el.scrollLeft + HEAD)) el.scrollLeft = Math.max(0, px - HEAD - 60);
   }), [clk, pps, playing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { clk.set(clk.get()); }, [pps]); // eslint-disable-line react-hooks/exhaustive-deps
 

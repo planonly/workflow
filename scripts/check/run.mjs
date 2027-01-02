@@ -43,6 +43,28 @@ try {
     }
   }
 
+  // + Add: every kind, with the playhead on a source clip, on a voice-over and on a logo, adds something and selects it
+  for (const c of desks.slice(1, 3)) {
+    await page.click(`[data-testid="playground"] button[aria-pressed]:has-text(${JSON.stringify(c.slice(0, 30))})`);
+    const t = await page.$('[data-testid="vo-view-timeline"]'); if (t) await t.click(); await page.waitForTimeout(500);
+    const keys = () => page.$$eval('[data-testid^="tl-vis-"],[data-testid^="tl-ov-"],[data-testid^="tl-strip-strip-"]', (e) => e.map((x) => x.dataset.testid).filter((x) => !/-fx$|trim/.test(x)));
+    const bad = [], before = errors.length;
+    for (const at of ['[data-testid="tl-v1-c1"]', '[data-testid="tl-a1-v1"]', '[data-testid^="tl-sting"]']) for (const k of ["shot", "lowerThird", "locator", "strip"]) {
+      const el = await page.$(at); if (!el) continue;
+      const bb = await el.boundingBox(), rb = await (await page.$('[data-testid="tl-ruler"]')).boundingBox();
+      await page.mouse.click(bb.x + bb.width * 0.4, rb.y + rb.height / 2); await page.waitForTimeout(120);
+      const n = (await keys()).length; await page.click('[data-testid="tl-add"]'); await page.click(`[data-testid="tl-add-${k}"]`); await page.waitForTimeout(250);
+      if ((await keys()).length !== n + 1 || !(await page.$('[data-testid="tl-note"]'))) bad.push(`${k} on ${at}`);
+      await page.keyboard.press("Control+z"); await page.waitForTimeout(120);
+      if ((await keys()).length !== n) bad.push(`undo ${k} on ${at}`);
+    }
+    ok(`${c.slice(0, 24)}: + Add adds it, wherever the playhead is`, !bad.length && errors.length === before, { bad, errors: errors.slice(before) });
+  }
+  const ov = await page.evaluate(() => window.check.overClip().catch((e) => ({ error: e.message })));
+  ok("a shot over a clip: its picture, for its length", !ov.error && !ov.before && ov.during && !ov.after && Math.abs(ov.at - 1.5) < 0.05, ov);
+  ok("a shot over a clip: the clip's sound goes on, in the video and while playing", !ov.error && ov.sound > 0.01 && ov.live.blue && ov.live.heard, ov);
+  ok("a shot over a clip: stays on its words when the clip is trimmed and cut", !ov.error && Math.abs(ov.stays - 8.5) < 0.05, ov);
+
   // Find photos: search, a site that refuses, then one that comes in with its credit (our own function is played by the check)
   {
     const before = errors.length, asked = [];

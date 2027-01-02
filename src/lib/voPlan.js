@@ -28,7 +28,7 @@ export function clock(sec) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
 }
 // 00:28:05 as the source's own timecode
-export const srcClock = (sec) => [Math.floor(sec / 3600), Math.floor((sec % 3600) / 60), sec % 60].map((n) => String(n).padStart(2, "0")).join(":");
+export const srcClock = (sec) => [Math.floor(sec / 3600), Math.floor((sec % 3600) / 60), Math.floor(sec % 60)].map((n) => String(n).padStart(2, "0")).join(":");
 // "31s", "1m 04s"
 export function len(sec) {
   const s = Math.max(0, Math.round(sec || 0));
@@ -216,13 +216,14 @@ export function fxInto(plan, id) {
   if (!d) return null;
   const items = plan.items || [], sh = (plan.shots || []).find((x) => x.id === id), it = sh ? items.find((x) => x.id === sh.blockId) : items.find((x) => x.id === id);
   if ((sh ? sh.at : it ? it.at : 0) < 0.05) return null; // nothing before it to come from
+  if (!own && sh && sh.over) return null; // laid over a clip: a plain cut unless the editor picks one
   if (!own && o.on === "clips") {
     if (it && !sh && it.piece > 1) return null; // a cut the editor made inside one clip stays a cut
     const i = items.indexOf(it), first = sh && Math.abs(sh.at - it.at) < 0.05 && items[i - 1] && items[i - 1].type !== "vo";
     if (!(it && it.type === "clip" && !sh) && !first) return null;
   }
   // the cut is in its middle: half of it over the end of the picture before, half over the start of this one
-  const room = sh ? sh.seconds : it ? it.seconds : 9, before = sh && (it.shots || [])[(it.shots || []).indexOf(sh) - 1], prior = before || items[items.indexOf(it) - 1];
+  const room = sh ? sh.seconds : it ? it.seconds : 9, before = sh && (it.shots || [])[(it.shots || []).indexOf(sh) - 1], prior = sh && sh.over ? it : before || items[items.indexOf(it) - 1];
   const seconds = Math.max(0.1, Math.min(Number(o.s) || d.seconds, room, prior ? prior.seconds : 9));
   return { kind: d.kind, seconds, pre: seconds / 2, sound: o.q === true ? "" : d.sound, takes: d.takes || 0, lead: d.seconds / 2 };
 }
@@ -254,6 +255,8 @@ export const SFX_LEN = { whip: 0.78, press: 1.27, zoom: 0.97, print: 1.27, throu
 //   order = [ids]           the running order as the editor set it (the cold open always first); a block not in it keeps its neighbour
 //   addClips = [{ id, after, speaker, startsWith, endsWith, quote }]   source clips the editor added, each after a block
 //   addShots = [{ id, blockId, off }]                                  shots added over a voice-over, off seconds into it
+//   addShots = [{ id, blockId, off, src, seconds, over: true }]        ones laid over a source clip, whose own sound goes on: from a
+//                                                                      moment of the source (src; off when that isn't known), for its own length
 //   addPlates = [{ id, blockId, off, seconds, pkg, fields }]           name plates and locations added
 //   addStrips = [{ id, blockId, off, headline }], stripDrop[key]       headlines added, and ones taken out (the one before holds on)
 //   plate[id] = { name, role, place, ... }   a name plate's or locator's words, as the editor wrote them
@@ -462,7 +465,7 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     // shots taken out: the one before holds on (the first left starts with the block)
     it.shots = splitShots.filter((sh) => !drop[sh.id]);
     // shots the editor added: each runs from where it was put until the next one starts
-    ((cut && cut.addShots) || []).filter((x) => x && x.blockId === it.id && !drop[x.id] && Number(x.off) < it.seconds - 0.4).forEach((x) => {
+    ((cut && cut.addShots) || []).filter((x) => x && !x.over && it.type === "vo" && x.blockId === it.id && !drop[x.id] && Number(x.off) < it.seconds - 0.4).forEach((x) => {
       it.shots.push({ id: x.id, show: "Your shot", searches: [], links: [], blockId: it.id, at: it.at + Math.max(it.shots.length ? 0.5 : 0, Number(x.off) || 0), seconds: 1, found: true, added: true, ...(x.from ? { fileOf: x.from, mediaOffset: Number(x.skip) || 0 } : {}) });
     });
     it.shots.sort((a, b) => a.at - b.at);
@@ -483,6 +486,18 @@ export function buildPlan(voiceover, transcript, { audio = {}, edits = {}, speed
     });
     shots.push(...it.shots);
   });
+  // shots laid over a source clip: they stay on the words they were put on, whatever is trimmed or razored around them
+  ((cut && cut.addShots) || []).filter((x) => x && x.over && !drop[x.id]).forEach((x) => {
+    const ps = items.filter((y) => y.type !== "vo" && (y.splitOf || y.id) === x.blockId); if (!ps.length) return;
+    const src = x.src != null && ps.every((y) => y.sourceIn != null) ? Number(x.src) : null;
+    const it = src == null ? ps[0] : ps.find((y) => src >= y.sourceIn - 0.01 && src < y.sourceIn + y.seconds - 0.05) || ps.reduce((m, y) => { const d = (z) => Math.min(Math.abs(src - z.sourceIn), Math.abs(src - z.sourceIn - z.seconds)); return d(y) < d(m) ? y : m; });
+    let i = items.indexOf(it), end = it.at + it.seconds;
+    while (items[i + 1] && ps.includes(items[i + 1]) && Math.abs(items[i + 1].at - end) < 0.05) { i += 1; end = items[i].at + items[i].seconds; }
+    const at0 = it.at + Math.max(0, Math.min(it.seconds - 0.5, src == null ? Number(x.off) || 0 : src - it.sourceIn));
+    const who = String(it.speaker || "").replace(/^ANCHOR\s+/, "").split(",")[0].trim();
+    shots.push({ id: x.id, show: `Your shot over ${who || "the source clip"}`, searches: [], links: [], blockId: it.id, at: at0, seconds: Math.max(0.5, Math.min(end - at0, Number(x.seconds) || 5)), until: end, found: true, added: true, over: true, ...(x.from ? { fileOf: x.from, mediaOffset: Number(x.skip) || 0 } : {}) });
+  });
+  shots.sort((a, b) => a.at - b.at);
   const vo = items.filter((i) => i.type === "vo");
   const voSeconds = vo.reduce((s, i) => s + i.seconds, 0);
   // THE STRIP TRACK: one clip per headline, each from where its words start to where the next headline's do,

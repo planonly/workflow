@@ -281,7 +281,7 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
     return { ...c, ...(c.stripText ? { stripText: fix(c.stripText) } : {}), ...(c.strip ? { strip: fix(c.strip) } : {}) };
   };
   const runOrder = () => items.filter((x) => x.type !== "open").map((x) => x.id);
-  const blockAt = (T) => items.find((x) => T >= x.at && T < x.at + x.seconds) || items[items.length - 1] || null;
+  const blockAt = (T) => items.find((x) => T < x.at + x.seconds) || items[items.length - 1] || null; // (on a logo: the block it leads into)
   const baseOf = (id) => String(id || "open").split(/[@~]/)[0];
   const moveBlock = (id, index) => { const rest = runOrder().filter((x) => x !== id); rest.splice(Math.max(0, Math.min(rest.length, index)), 0, id); if (rest.join() !== runOrder().join()) applyCut((c) => ({ ...rekey(c), order: rest })); };
   const [picker, setPicker] = useState(null); // the block a new clip goes after
@@ -309,14 +309,35 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
       const id = `n${uid()}`, off = fr(Math.max(0, Math.min(it.seconds - 0.5, T - it.at)));
       if (kind === "clip") { setPicker(it); return ""; }
       if (kind === "shot") {
-        if (it.type !== "vo") return "A shot goes over a voice-over: put the playhead on one first. To cover a source clip, select it and use Replace this clip, picture only.";
+        const here = plan.shots.filter((x) => T >= x.at - 0.02 && T < x.at + x.seconds).pop();
+        const bare = here && !assets.files[slotOf(here, assets.files).slot];
+        if (bare && (T - here.at < 1 || here.seconds < 4)) { setSelected(here.id); return "This shot is still empty, so use it: add its photo or clip."; }
+        if (it.type !== "vo") {
+          const T0 = Math.max(it.at, Math.min(T, it.at + it.seconds - 1)), next = plan.shots.find((x) => x.over && x.at > T0 + 0.5), cutShort = here && here.over && T0 - here.at >= 0.5;
+          const at0 = here && here.over && !cutShort ? Math.min(here.at + here.seconds, it.at + it.seconds - 0.5) : T0;
+          applyCut((c) => ({ ...c, addShots: [...(c.addShots || []).map((x) => (cutShort && x.id === here.id ? { ...x, seconds: fr(T0 - here.at) } : x)),
+            { id, over: true, blockId: it.splitOf || it.id, off: fr(at0 - it.at), ...(it.sourceIn != null ? { src: fr(it.sourceIn + (at0 - it.at)) } : {}), seconds: fr(Math.max(0.5, Math.min(5, (next ? next.at : Infinity) - at0))) }] }));
+          setSelected(id); return "Shot added over the clip; its sound carries on underneath. Add its photo or clip, and drag its edges for its length.";
+        }
+        // right on another shot's start, the new one takes its second half
+        if (here && T - here.at < 0.5) { applyCut((c) => ({ ...c, addShots: [...(c.addShots || []), { id, blockId: it.id, off: fr(here.at - it.at + here.seconds / 2) }] })); setSelected(id); return "Shot added in the second half of the one that was here. Add its photo or clip."; }
         applyCut((c) => ({ ...c, addShots: [...(c.addShots || []), { id, blockId: it.id, off }] })); setSelected(id); return "Shot added at the playhead. Add its photo or clip.";
       }
       if (kind === "strip") { applyCut((c) => ({ ...rekey(c), addStrips: [...(c.addStrips || []), { id, blockId: it.id, off, headline: "New headline" }] })); setSelected(id); return "The headline changes here. Write its words."; }
+      // never under another plate: it starts when that one ends, or takes over from it
+      const secs = Math.min(5, it.seconds), taken = plan.graphics.filter((g) => g.overlay && g.at < it.at + it.seconds && g.at + g.seconds > it.at).sort((a, b) => a.at - b.at);
+      let at0 = it.at + Math.min(off, Math.max(0, it.seconds - secs)), moved = false;
+      taken.forEach((g) => { if (at0 < g.at + g.seconds - 0.05 && at0 + 1.5 > g.at) { at0 = g.at + g.seconds; moved = true; } });
+      const after = taken.find((g) => g.at >= at0 - 0.01); let room = Math.min(it.at + it.seconds, after ? after.at : Infinity) - at0;
+      // no room after it: the one there ends at the playhead, and the new one takes over
+      const on = taken.find((g) => T >= g.at && T < g.at + g.seconds), end = on && Math.min(on.at + on.seconds, it.at + it.seconds), takes = room < 1.5 && on && on.blockId === it.id && T - on.at >= 1.5 && end - T >= 1.5;
+      if (takes) { at0 = T; room = end - T; moved = false; }
+      if (room < 1.5) { const g = taken.find((x) => T < x.at + x.seconds) || taken[taken.length - 1]; if (g) setSelected(g.id); return "There's no room for another plate in this block. Shorten or take out the one selected first."; }
+      const note = takes ? " The one that was here now ends where this starts." : moved ? " There was already a plate here, so it starts when that one ends." : "";
       const st = story.strip || {}, [name, ...role] = String(it.type === "vo" ? "" : it.speaker || "").replace(/^ANCHOR\s+/, "").split(",");
       const fields = { desk: format === "segment" ? "NEWS" : clipAnalysis ? "HILL" : "EXPLAINER", ...(kind === "locator" ? { place: st.place || "Place", detail: "" } : { name: name.trim() || "Full name", role: role.join(",").trim() || "Title", place: "", tag: "" }) };
-      applyCut((c) => ({ ...c, addPlates: [...(c.addPlates || []), { id, blockId: it.id, off: Math.min(off, Math.max(0, it.seconds - 5)), seconds: 5, pkg: kind, fields }] })); setSelected(id);
-      return kind === "locator" ? "Location added. Write the place." : "Name plate added. Check the name and title.";
+      applyCut((c) => ({ ...c, ...(takes ? { gfx: { ...(c.gfx || {}), [on.id]: { off: fr(on.at - it.at), seconds: fr(T - on.at) } } } : {}), addPlates: [...(c.addPlates || []), { id, blockId: it.id, off: fr(at0 - it.at), seconds: fr(Math.min(secs, room)), pkg: kind, fields }] })); setSelected(id);
+      return (kind === "locator" ? "Location added. Write the place." : "Name plate added. Check the name and title.") + note;
     },
     count: cutCount, canUndo: cutPast.current.length > 0, canRedo: cutFuture.current.length > 0,
     undo: () => { if (!cutPast.current.length) return; cutFuture.current.push(cut); saveCut(cutPast.current.pop()); },
@@ -361,6 +382,7 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
       } else if (o.blockId) {
         const blk = items.find((x) => x.id === o.blockId); if (!blk) return;
         // a shot the editor added: the second half is another one, carrying the same file on
+        if (o.over) { applyCut((c) => ({ ...c, addShots: (c.addShots || []).flatMap((x) => (x.id !== o.id ? [x] : [{ ...x, seconds: fr(T - o.at) }, { ...x, id: `n${uid()}`, off: fr((Number(x.off) || 0) + (T - o.at)), ...(x.src != null ? { src: fr(x.src + (T - o.at)) } : {}), seconds: fr(o.seconds - (T - o.at)), from: o.fileOf || o.id, skip: fr((o.mediaOffset || 0) + (T - o.at)) }])) })); return; }
         if (o.added) { applyCut((c) => ({ ...c, addShots: [...(c.addShots || []), { id: `n${uid()}`, blockId: o.blockId, off: fr(T - blk.at), from: o.fileOf || o.id, skip: fr((o.mediaOffset || 0) + (T - o.at)) }] })); return; }
         const base = o.fileOf || o.id, off = fr(T - blk.at);
         applyCut((c) => ({ ...c, split: { ...(c.split || {}), [base]: [...(((c.split || {})[base]) || []), off] } }));
@@ -414,7 +436,20 @@ export default function VoiceoverPanel({ ideas = null, onUsePackage = null, shar
       const done = (fn) => (v) => { ghost(null); if (v != null) applyCut(fn(fr(v))); };
       if (kind === "shot") {
         const it = items.find((x) => x.id === o.blockId); if (!it) return null;
-        const sib = plan.shots.filter((x) => x.blockId === o.blockId); const i = sib.findIndex((x) => x.id === o.id);
+        if (o.over) {
+          // over a source clip a shot has its own start and length, and moves freely between its neighbours
+          const near = plan.shots.filter((x) => x.over && x.id !== o.id), end = o.at + o.seconds, first = items.find((x) => x.type !== "vo" && (x.splitOf || x.id) === (it.splitOf || it.id));
+          const lo = Math.max(first.at, ...near.filter((x) => x.at < o.at).map((x) => x.at + x.seconds)), hi = Math.min(o.until, ...near.filter((x) => x.at > o.at).map((x) => x.at));
+          const put = (at, seconds) => (c) => { const p = items.find((x) => x.type !== "vo" && (x.splitOf || x.id) === (it.splitOf || it.id) && at >= x.at - 0.01 && at < x.at + x.seconds) || it;
+            return { ...c, addShots: (c.addShots || []).map((x) => (x.id === o.id ? { ...x, off: fr(at - p.at), ...(p.sourceIn != null ? { src: fr(p.sourceIn + (at - p.at)) } : {}), seconds: fr(seconds) } : x)) }; };
+          const show = (f) => (v) => ghost(v == null ? null : { [o.id]: f(v) });
+          return {
+            left: { value: o.at, min: lo, max: end - 0.5, ignore: [o.at], preview: show((v) => ({ at: v, seconds: end - v })), commit: done((v) => put(v, end - v)) },
+            right: { value: end, min: o.at + 0.5, max: hi, ignore: [end], preview: show((v) => ({ at: o.at, seconds: v - o.at })), commit: done((v) => put(o.at, v - o.at)) },
+            move: { value: o.at, min: lo, max: Math.max(lo, hi - o.seconds), ignore: [o.at, end], preview: show((v) => ({ at: v, seconds: o.seconds })), commit: done((v) => put(v, o.seconds)) },
+          };
+        }
+        const sib = plan.shots.filter((x) => !x.over && x.blockId === o.blockId); const i = sib.findIndex((x) => x.id === o.id);
         const prev = sib[i - 1], next = sib[i + 1];
         const set = (id) => (v) => (c) => ({ ...c, cut: { ...(c.cut || {}), [id]: fr(v - it.at) } });
         return {

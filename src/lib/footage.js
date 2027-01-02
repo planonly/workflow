@@ -31,6 +31,9 @@ function cover(ctx, src, sw, sh, w, h, zoom = 1, fr = null) {
   ctx.drawImage(src, (w - iw) / 2 + dx, (h - ih) * 0.4 + dy, iw, ih);
 }
 
+// the shot laid over a source clip at moment T, once it has a file
+export const overShot = (plan, files, T) => ((plan && plan.shots) || []).filter((x) => x.over && T >= x.at && T < x.at + x.seconds && files[slotOf(x, files).slot] && !files[slotOf(x, files).slot].unreadable).pop() || null;
+
 export function makeUnder({ plan, items, files }) {
   const shots = (plan && plan.shots) || [];
   const clips = (items || []).filter((it) => (it.type === "clip" || it.type === "open") && it.sourceIn != null);
@@ -60,6 +63,12 @@ export function makeUnder({ plan, items, files }) {
   // what plays at moment T of the video: { slot, offset, span } or null (skip: { clips, shots } hidden tracks)
   const at = (T, skip = {}) => {
     const c = skip.clips ? null : clips.find((it) => T >= it.at && T < it.at + it.seconds);
+    // a shot laid over a source clip: its picture, with the clip's own words going on under it (the clip itself until it has a file)
+    const o = skip.shots ? null : overShot(plan, files, T);
+    if (o) {
+      const f = slotOf(o, files), rate = files[f.slot].kind === "video" ? rateOf(plan, o.id, o.fileOf) : 1;
+      return { slot: f.slot, offset: (T - o.at) * rate + f.offset * (o.fileOf ? rateOf(plan, o.fileOf) : 1), span: o.seconds + f.offset, id: o.id, start: o.at, rate, ...(c ? { clip: c, words: c.sourceIn + (T - c.at), wordsSlot: soundSlot(c) } : {}) };
+    }
     if (c) {
       const src = c.sourceIn + (T - c.at);
       // only its picture swapped: the editor's file on screen, the source's own words under it
@@ -67,7 +76,7 @@ export function makeUnder({ plan, items, files }) {
       return { slot: pictureSlot(c), offset: src, span: null, id: c.id, start: c.at, clip: c, exact: true };
     }
     if (skip.shots) return null;
-    let s = null; for (const x of shots) if (T >= x.at && T < x.at + x.seconds) s = x;
+    let s = null; for (const x of shots) if (!x.over && T >= x.at && T < x.at + x.seconds) s = x;
     if (s) {
       // a clip plays at its own speed; a photo's slow push-in keeps the shot's time
       const f = slotOf(s, files), video = files[f.slot] && files[f.slot].kind === "video", rate = video ? rateOf(plan, s.id, s.fileOf) : 1, base = video && s.fileOf ? rateOf(plan, s.fileOf) : 1;
@@ -104,10 +113,10 @@ export function makeUnder({ plan, items, files }) {
     // every other video is paused; opt.sound: the source video's own sound is heard (A2), at opt.volume
     async draw(ctx, T, w, h, opt = {}) {
       const a = at(T, opt.skip || {});
-      if (opt.live) cache.forEach((m, slot) => { if (m && m.kind === "video" && (!a || (slot !== a.slot && !(a.words != null && opt.sound && slot === "source"))) && !m.el.paused) m.el.pause(); });
+      if (opt.live) cache.forEach((m, slot) => { if (m && m.kind === "video" && (!a || (slot !== a.slot && !(a.words != null && opt.sound && slot === (a.wordsSlot || "source")))) && !m.el.paused) m.el.pause(); });
       if (!a) return false;
       if (opt.live && opt.sound && a.words != null) {
-        const sm = await media("source");
+        const sm = await media(a.wordsSlot || "source");
         if (sm && sm.kind === "video") {
           const vol = opt.volumeOf ? opt.volumeOf(a.clip) : opt.volume;
           sm.el.muted = false; sm.el.volume = Math.max(0, Math.min(1, vol == null ? 1 : vol));

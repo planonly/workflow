@@ -3,7 +3,7 @@
 // V2 photos and clips; the animations (their green keyed over the footage); vertical-footage layouts; the
 // headline strip; the source credit of the footage on screen. Sound: the voice-over, the source clips'
 // own sound, and the music ducked under both.
-import { makeUnder, keyGreen } from "./footage";
+import { makeUnder, keyGreen, overShot } from "./footage";
 import { drawMorph } from "./morphTemplate";
 import { gainOf, dbGain, slotOf, pictureSlot, soundSlot } from "./voPlan";
 import { sfxBuffer } from "./sfx";
@@ -181,8 +181,9 @@ export async function makeCompositor({ plan, items, files, graphics, verticals =
       }
       if (footage && !covered) {
         // whose footage this is: the outlet's own clip (credited on the strip), or a file the editor credited
-        const clip = !hidden.V1 && items.find((it) => it.type !== "vo" && T >= it.at && T < it.at + it.seconds);
-        const s = !clip && plan.shots.filter((x) => T >= x.at && T < x.at + x.seconds).pop();
+        const over = hidden.V2 ? null : overShot(plan, files, T);
+        const clip = !over && !hidden.V1 && items.find((it) => it.type !== "vo" && T >= it.at && T < it.at + it.seconds);
+        const s = over || !clip && plan.shots.filter((x) => !x.over && T >= x.at && T < x.at + x.seconds).pop();
         const f = s && files[slotOf(s, files).slot];
         const mine = clip && clip.own && files[pictureSlot(clip)];
         const text = clip && clip.own ? (mine && mine.source ? `${clip.own.mode === "full" ? "SOURCE" : "FILE"}: ${mine.source}` : "") : clip ? (plan.credit ? `SOURCE: ${plan.credit}` : "") : f && f.source ? `FILE: ${f.source}` : "";
